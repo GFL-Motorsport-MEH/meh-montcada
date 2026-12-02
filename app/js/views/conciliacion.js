@@ -370,7 +370,7 @@ async function renderConciliacion(cont, ctx) {
     const selImp = porImp.map((p) => ({ p, chk: h('input', { type: 'checkbox', checked: true, 'aria-label': 'Conciliar esta pareja' }) }));
     const bloqueImp = selImp.length ? h('div', {}, h('p', {}, `Además, ${selImp.length} pagos sin la empresa en el concepto del banco, que coinciden en importe EXACTO y fecha cercana (±10 días) y son la única opción para ese pago. Desmarca los que no sean:`),
       h('ul', { class: 'lista-pares', style: 'list-style:none;padding-left:0;max-height:40vh;overflow:auto' }, selImp.map(({ p, chk }) => h('li', {}, h('label', { class: 'check small' }, chk,
-        h('span', {}, `${fmtFecha(p.gasto.fecha_pago || p.gasto.fecha_factura)} · ${p.gasto.empresa} «${p.gasto.concepto || ''}» ${fmtEUR2(p.gasto.cantidad)} ↔ ${fmtFecha(p.movs[0].fecha)} «${(p.movs[0].concepto || '').slice(0, 60)}»`, h('span', { class: 'line2' }, p.dias === 0 ? 'mismo día' : `${p.dias} día${p.dias === 1 ? '' : 's'} de diferencia`)))))) : null;
+        h('span', {}, `${fmtFecha(p.gasto.fecha_pago || p.gasto.fecha_factura)} · ${p.gasto.empresa} «${p.gasto.concepto || ''}» ${fmtEUR2(p.gasto.cantidad)} ↔ ${fmtFecha(p.movs[0].fecha)} «${(p.movs[0].concepto || '').slice(0, 60)}»`, h('span', { class: 'line2' }, p.dias === 0 ? 'mismo día' : `${p.dias} día${p.dias === 1 ? '' : 's'} de diferencia`))))))) : null;
     const POCOS = 14;
     const listaPares = h('ul', { class: 'lista-pares', style: 'max-height:50vh;overflow:auto' }, pares.slice(0, POCOS).map(itemPar));
     const masBtn = pares.length > POCOS ? h('button', { type: 'button', class: 'btn small', onclick: () => { clear(listaPares, pares.map(itemPar)); masBtn.remove(); } }, `Ver todas (${pares.length - POCOS} más)`) : null;
