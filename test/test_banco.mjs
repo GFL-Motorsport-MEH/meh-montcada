@@ -1,6 +1,6 @@
 // Pruebas de la lógica de conciliación (sin navegador): node test/test_banco.mjs
 import assert from 'node:assert/strict';
-import { aprenderAlias, claveConcepto, mismoCentro, motivoGasto, sugerirRemesas, esperadoRemesas, ingresadoRemesas, bancoDeCuenta, conciliar, conciliarDevoluciones, gastosParaMov, movsParaGasto, resumenConciliacion, restanteGasto, restanteMov } from '../app/js/banco.js';
+import { aprenderAlias, claveConcepto, mismoCentro, motivoGasto, sugerirRemesas, esperadoRemesas, ingresadoRemesas, bancoDeCuenta, conciliar, conciliarComisiones, conciliarDevoluciones, gastosParaMov, movsParaGasto, resumenConciliacion, restanteGasto, restanteMov } from '../app/js/banco.js';
 
 const g = (id, empresa, cantidad, f, extra = {}) => ({ id, empresa, cantidad, fecha_factura: f, check_banca: false, ...extra });
 const m = (id, concepto, importe, fecha, estado = 'pendiente') => ({ id, concepto, importe, fecha, estado });
@@ -111,3 +111,31 @@ ok(gastosParaMov(mh, [gh], [], '', { principal: MO }).map((x) => x.id).join() ==
 
 console.log(ing(mr, env, 'SABADELL') === 880 && asig({ id: 'b' }, mr) === 120 ? '  ok: la devolución del banco resta del ingresado' : '  FALLO: devolución');
 }
+
+// comisiones: un gasto mensual = muchos movimientos pequeños; solo si la suma es exacta
+{
+  const SAB = 'cs', C = (id, empresa, cantidad, f, concepto = 'Comisiones', centro = null) => ({ id, empresa, cantidad, fecha_factura: f, fecha_pago: f, tipo: 'Comisiones', concepto, check_banca: false, centro_id: centro });
+  const M = (id, concepto, importe, fecha, estado = 'pendiente') => ({ id, concepto, importe, fecha, estado, centro_id: null });
+  const movs = [
+    M('c1', 'COMISIONES . - 0001', -127.55, '2026-09-07'), M('i1', 'IMPUESTO SOBRE COMISION . - 0001', -28.24, '2026-09-08'),
+    M('d1', 'COMISIONES GASTOS GEST. DEV.', -6, '2026-09-10'), M('d2', 'VARIOS GASTOS CORREO DEV', -1.1, '2026-09-10'), M('imp', 'IMPAGADO RECIBOS DOMICIL. SEPA DEVOLUCION REC', -120, '2026-09-10'),
+    M('t1', 'COMISIONES 0360127617 02 MEH MONTCADA 6345920330 - 036012761702', -0.06, '2026-09-01'), M('t2', 'COMISIONES 0360127617 02 MEH MONTCADA 6346125822 - 036012761702', -9.18, '2026-09-02'),
+    M('s1', 'SERVICIO DE TPV 0360127617 02 MEH MONTCADA - ', -14.52, '2026-09-20'),
+    M('b1', 'COMISIONES SERVICIOS TELEMATICOS', -2.54, '2026-10-01'),
+  ];
+  const gs = [C('G1', 'Banc Sabadell', 162.89, '2026-09-30', 'Comisiones Domiciliaciones'), C('G2', 'Banc Sabadell', 9.24, '2026-09-30', 'Comisiones TPV'), C('G3', 'Banc Sabadell', 14.52, '2026-09-30', 'Servicio TPV'), C('G4', 'Banco BBVA', 2.54, '2026-09-30', 'Comisiones TPV')];
+  let r = conciliarComisiones(gs, movs, { banco: 'SABADELL' });
+  ok(r.pares.length === 3 && r.sin.length === 0, 'comisiones: 3 grupos exactos de Sabadell');
+  const g1 = r.pares.find((p) => p.gasto.id === 'G1');
+  ok(g1.movs.map((x) => x.id).sort().join() === 'c1,d1,d2,i1', 'comisiones: la devolución de recibos (120) no entra en el grupo');
+  ok(r.pares.find((p) => p.gasto.id === 'G2').movs.length === 2 && r.pares.find((p) => p.gasto.id === 'G3').movs.length === 1, 'comisiones: TPV por separado');
+  r = conciliarComisiones(gs, movs, { banco: 'BBVA' });
+  ok(r.pares.length === 1 && r.pares[0].movs[0].id === 'b1', 'comisiones BBVA: se cobra el día 1 del mes siguiente');
+  r = conciliarComisiones([C('G1', 'Banc Sabadell', 162.88, '2026-09-30')], movs, { banco: 'SABADELL' });
+  ok(r.pares.length === 0 && r.sin.length === 1, 'comisiones: 1 céntimo de diferencia -> no se concilia');
+  r = conciliarComisiones(gs, movs.map((x) => (x.id === 'c1' ? { ...x, estado: 'conciliado' } : x)), { banco: 'SABADELL' });
+  ok(!r.pares.some((p) => p.gasto.id === 'G1'), 'comisiones: movimientos ya conciliados no entran');
+  r = conciliarComisiones(gs, movs, { banco: 'SABADELL', enlaces: [{ movimiento_id: 'x', gasto_id: 'G1', importe: 10 }] });
+  ok(!r.pares.some((p) => p.gasto.id === 'G1'), 'comisiones: gasto ya enlazado no se vuelve a proponer');
+}
+console.log('  ok: comisiones por grupos (suma exacta)');

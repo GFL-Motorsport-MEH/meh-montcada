@@ -162,6 +162,50 @@ export function conciliarDevoluciones(gastos, movimientos, { ventana = 90, enlac
   return out;
 }
 
+// ---------- comisiones del banco ----------
+// Cada mes se registra UN gasto por tipo de comisión (p. ej. «Comisiones Domiciliaciones» de Sabadell) que en el banco son muchos
+// movimientos pequeños (comisión de cada remesa, impuesto sobre comisión, devoluciones de recibos, gastos de correo…).
+// Se agrupan por familia de concepto y se propone enlazar el grupo SOLO si la suma coincide EXACTAMENTE (al céntimo) con el gasto.
+const FAMILIAS_COMISION = [
+  ['tpv-comision', /^comisiones\s+\d/],                                                      // Sabadell: COMISIONES 0360… (tarjetas TPV)
+  ['tpv-servicio', /^servicio de tpv/],                                                       // Sabadell: servicio / inactividad de TPV
+  ['recibos', /^comisiones\s+\.|^impuesto sobre comision|gastos gest|gastos correo/],         // Sabadell: remesas, impuestos, devoluciones, correo
+  ['bbva-tpv', /servicios telematicos|liquidacion remesas de tarjetas/],                      // BBVA: comisión del TPV
+  ['tarjeta', /emision y mant|mantenimiento de una tarjeta/],                                 // BBVA: tarjeta de débito
+  ['liquidacion', /^liquidacion de comisiones/],                                              // BBVA: liquidación de comisiones y gastos
+];
+export const familiaComision = (mov) => { const t = normalizar(mov.concepto || ''); return FAMILIAS_COMISION.find(([, re]) => re.test(t))?.[0] || null; };
+const bancoDeGasto = (g) => { const t = normalizar(g.empresa || ''); return /bbva/.test(t) ? 'BBVA' : /sabadell/.test(t) ? 'SABADELL' : null; };
+const sumaDias = (iso, d) => { const t = new Date(iso + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
+export function conciliarComisiones(gastos, movimientos, { enlaces = [], principal = null, banco = null } = {}) {
+  const usados = new Set(), pares = [], sin = [];
+  const pend = movimientos.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && restanteMov(m, enlaces) > 0.009 && familiaComision(m));
+  const cand = gastos.filter((g) => g.tipo === 'Comisiones' && num(g.cantidad) > 0 && fechaGasto(g) && asignadoGasto(g, enlaces) < 0.005 && (!banco || bancoDeGasto(g) === banco))
+    .sort((a, b) => fechaGasto(a).localeCompare(fechaGasto(b)));
+  for (const g of cand) {
+    const objetivo = Math.round(num(g.cantidad) * 100), f = fechaGasto(g), ini = f.slice(0, 7) + '-01';
+    const fin = sumaDias(sumaDias(ini, 32).slice(0, 7) + '-01', -1), sig5 = sumaDias(fin, 5);
+    // el banco a veces cobra el día 1 del mes siguiente: se prueban el mes natural y el mes con los primeros días del siguiente
+    const ventanas = [[ini, fin], [ini, sig5], [sumaDias(ini, 1), sig5]];
+    const encontrados = new Map();   // clave del grupo de movimientos -> movimientos
+    for (const [d, h] of ventanas) {
+      const movs = pend.filter((m) => !usados.has(m.id) && m.fecha >= d && m.fecha <= h && mismoCentro(g, m, principal));
+      const fams = [...new Set(movs.map(familiaComision))];
+      for (let mask = 1; mask < (1 << fams.length); mask++) {
+        const set = new Set(fams.filter((_, i) => mask & (1 << i)));
+        const grupo = movs.filter((m) => set.has(familiaComision(m)));
+        if (Math.round(grupo.reduce((s, m) => s + restanteMov(m, enlaces), 0) * 100) === objetivo) encontrados.set(grupo.map((m) => m.id).sort().join('|'), grupo);
+      }
+    }
+    if (encontrados.size === 1) {
+      const movs = [...encontrados.values()][0];
+      movs.forEach((m) => usados.add(m.id));
+      pares.push({ gasto: g, gastos: [g], movs, grupo: true, asignaciones: movs.map((m) => ({ mov: m, gasto: g, importe: restanteMov(m, enlaces) })) });
+    } else sin.push({ gasto: g, motivo: encontrados.size ? 'hay más de una combinación posible' : 'ningún grupo de movimientos suma exactamente ese importe' });
+  }
+  return { pares, sin };
+}
+
 // Por qué un gasto se propone para un movimiento (para mostrarlo en la ventana de enlazar)
 export function motivoGasto(g, mov, enlaces = [], alias = null) {
   const imp = Math.abs(num(mov.importe)), rest = restanteGasto(g, enlaces), f = fechaGasto(g);
