@@ -3,7 +3,7 @@ import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, num, normaliza
 import * as db from '../db.js';
 import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as vincularCampo, FECHA_VACIA } from '../vista.js';
 import { registrarSeccion } from './control.js';
-import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarComisiones, comisionAbierta, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
+import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarPorImporte, conciliarComisiones, comisionAbierta, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
 import { abrirGastoForm } from './gasto-form.js';
 import { abrirFactura } from '../factura-archivo.js';
 import { formatoIBAN, ibanValido } from './config.js';
@@ -356,34 +356,41 @@ async function renderConciliacion(cont, ctx) {
     const { pares: coms, sin: comsSin } = conciliarComisiones(gastosCentro, movsCuenta, { enlaces, principal, banco: bancoDeCuenta(cuenta) });
     const movsUsados = new Set(coms.flatMap((p) => p.movs.map((x) => x.id))), gastosUsados = new Set(coms.map((p) => p.gasto.id));
     const pagos = conciliar(gastosCentro.filter((g) => !gastosUsados.has(g.id)), movsCuenta.filter((x) => !movsUsados.has(x.id)), { enlaces, principal, alias });
+    const usadosM = new Set([...movsUsados, ...pagos.flatMap((p) => p.movs.map((x) => x.id))]), usadosG = new Set([...gastosUsados, ...pagos.map((p) => p.gasto.id)]);
+    const porImp = conciliarPorImporte(gastosCentro.filter((g) => !usadosG.has(g.id)), movsCuenta.filter((x) => !usadosM.has(x.id)), { enlaces, principal });
     const devs = conciliarDevoluciones(gastosCentro, movsCuenta, { enlaces, principal, alias });
     const comsDudosas = comsSin.filter((x) => /comisi|tpv|domicili|tarjeta/.test(normalizar(`${x.gasto.concepto || ''}`)));
-    const pares = [...coms, ...pagos, ...devs];
+    const pares = [...coms, ...pagos, ...devs];   // lo seguro; las parejas «solo por importe y fecha» (porImp) se marcan una a una
     const rems = sugerirRemesas(envios, movsCuenta, { movRemesas: movRem, enlaces, cuentas: [cuenta] });
-    if (!pares.length && !rems.length) { toast(`No he encontrado nuevas coincidencias en ${cuenta.nombre}.` + (comsDudosas.length ? ` Comisiones sin cuadrar: ${comsDudosas.length}.` : '')); return; }
+    if (!pares.length && !rems.length && !porImp.length) { toast(`No he encontrado nuevas coincidencias en ${cuenta.nombre}.` + (comsDudosas.length ? ` Comisiones sin cuadrar: ${comsDudosas.length}.` : '')); return; }
     const linea = (p) => p.grupo
       ? `${fmtFecha(p.gasto.fecha_pago || p.gasto.fecha_factura)} · ${p.gasto.empresa} «${p.gasto.concepto}» ${fmtEUR2(p.gasto.cantidad)} ↔ ${p.movs.length} movimiento${p.movs.length === 1 ? '' : 's'} del banco que suman ${fmtEUR2(p.movs.reduce((a, x) => a + Math.abs(num(x.importe)), 0))}`
       : `${fmtFecha(p.gasto.fecha_pago || p.gasto.fecha_factura)} · ${p.gastos.map((g) => `${g.empresa} ${fmtEUR2(g.cantidad)}`).join(' + ')} ↔ ${p.movs.map((m) => `${fmtFecha(m.fecha)} ${fmtEUR2(m.importe)}`).join(' + ')}`;
     const itemPar = (p) => h('li', {}, p.grupo ? h('strong', {}, 'Comisiones · ') : p.movs[0] && num(p.movs[0].importe) > 0 ? h('strong', {}, 'Devolución · ') : null, linea(p));
+    const selImp = porImp.map((p) => ({ p, chk: h('input', { type: 'checkbox', checked: true, 'aria-label': 'Conciliar esta pareja' }) }));
+    const bloqueImp = selImp.length ? h('div', {}, h('p', {}, `Además, ${selImp.length} pagos sin la empresa en el concepto del banco, que coinciden en importe EXACTO y fecha cercana (±10 días) y son la única opción para ese pago. Desmarca los que no sean:`),
+      h('ul', { class: 'lista-pares', style: 'list-style:none;padding-left:0;max-height:40vh;overflow:auto' }, selImp.map(({ p, chk }) => h('li', {}, h('label', { class: 'check small' }, chk,
+        h('span', {}, `${fmtFecha(p.gasto.fecha_pago || p.gasto.fecha_factura)} · ${p.gasto.empresa} «${p.gasto.concepto || ''}» ${fmtEUR2(p.gasto.cantidad)} ↔ ${fmtFecha(p.movs[0].fecha)} «${(p.movs[0].concepto || '').slice(0, 60)}»`, h('span', { class: 'line2' }, p.dias === 0 ? 'mismo día' : `${p.dias} día${p.dias === 1 ? '' : 's'} de diferencia`)))))) : null;
     const POCOS = 14;
     const listaPares = h('ul', { class: 'lista-pares', style: 'max-height:50vh;overflow:auto' }, pares.slice(0, POCOS).map(itemPar));
     const masBtn = pares.length > POCOS ? h('button', { type: 'button', class: 'btn small', onclick: () => { clear(listaPares, pares.map(itemPar)); masBtn.remove(); } }, `Ver todas (${pares.length - POCOS} más)`) : null;
-    const ok = await confirmar({ titulo: `Conciliar automáticamente · ${cuenta.nombre}`, ok: `Conciliar ${pares.length + rems.length}`,
+    const ok = await confirmar({ titulo: `Conciliar automáticamente · ${cuenta.nombre}`, ok: porImp.length ? 'Conciliar lo marcado' : `Conciliar ${pares.length + rems.length}`,
       texto: h('div', {}, pares.length ? h('p', {}, `He encontrado ${pagos.length} pagos con su movimiento en esta cuenta (importe EXACTO, empresa reconocida en el concepto, ±20 días)${devs.length ? ` y ${devs.length} devoluciones (concepto «DEVOLUCIÓN») que cuadran con un abono` : ''}.`) : null,
         rems.length ? h('div', {}, h('p', {}, `Ingresos de remesas (${rems.length}):`), h('ul', { class: 'lista-pares' }, rems.map((r) => h('li', {}, `${r.mes} · ${NOMBRE_BANCO[r.banco]} · ${fmtEUR2(r.total)} ← ${r.movs.map((x) => `${fmtFecha(x.fecha)} ${fmtEUR2(x.importe)}`).join(' + ')}`)))) : null,
         coms.length ? h('p', { class: 'muted small' }, `Comisiones: ${coms.length} gasto${coms.length === 1 ? '' : 's'} mensual${coms.length === 1 ? '' : 'es'} con todos sus movimientos del banco (la suma coincide al céntimo).`) : null,
         comsDudosas.length ? h('div', { class: 'small' }, h('p', { class: 'muted' }, 'Comisiones que NO cuadran y se dejan para hacer a mano:'), h('ul', { class: 'lista-pares' }, comsDudosas.map((x) => h('li', {}, `${fmtFecha(x.gasto.fecha_pago || x.gasto.fecha_factura)} · ${x.gasto.empresa} «${x.gasto.concepto}» ${fmtEUR2(x.gasto.cantidad)} — ${x.motivo}`)))) : null,
-        listaPares, masBtn,
-        h('p', { class: 'muted small' }, 'Las comisiones de un mes solo se concilian cuando el mes ha acabado. Se marcará "Comprobado en el banco" en los gastos que queden cubiertos del todo. Los pagos múltiples y las coincidencias solo por importe se enlazan a mano.')) });
+        listaPares, masBtn, bloqueImp,
+        h('p', { class: 'muted small' }, 'Las comisiones de un mes solo se concilian cuando el mes ha acabado. Se marcará "Comprobado en el banco" en los gastos que queden cubiertos del todo. Los pagos múltiples se enlazan a mano.')) });
     if (!ok) return;
     try {
-      const filas = pares.flatMap((p) => p.asignaciones.map((x) => ({ movimiento_id: x.mov.id, gasto_id: (x.gasto || p.gasto).id, importe: x.importe })));
+      const todos = [...pares, ...selImp.filter((x) => x.chk.checked).map((x) => x.p)];
+      const filas = todos.flatMap((p) => p.asignaciones.map((x) => ({ movimiento_id: x.mov.id, gasto_id: (x.gasto || p.gasto).id, importe: x.importe })));
       if (filas.length) await guardarEnlaces({}, filas);
       if (rems.length) {
         const nuevas = await db.insertarMovRemesas(rems.flatMap((r) => r.asignaciones.map((x) => ({ movimiento_id: x.mov.id, curso_id: r.curso_id, mes: r.mes, banco: r.banco, remesa_nombre: x.remesa_nombre, importe: x.importe }))));
         movRem.push(...nuevas); await recalcular({ movIds: [...new Set(nuevas.map((x) => x.movimiento_id))], gastoIds: [] });
       }
-      toast(`${pares.length + rems.length} conciliaciones guardadas`);
+      toast(`${todos.length + rems.length} conciliaciones guardadas`);
       pintarCuentas(); pintar();
     } catch (ex) { toast('Error al conciliar: ' + ex.message, 'error'); }
   }

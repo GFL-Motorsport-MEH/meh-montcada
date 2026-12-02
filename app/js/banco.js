@@ -146,6 +146,28 @@ export function conciliar(gastos, movimientos, { ventana = 20, enlaces = [], pri
   return out;
 }
 
+// Segunda pasada: pagos sin la empresa en el concepto del banco (transferencias, «ADEUDO RECIBO …» con otro nombre…).
+// Solo importe EXACTO + fecha cercana (±ventana días) + mismo centro, y SOLO si la pareja es inequívoca por los dos lados:
+// el gasto tiene un único movimiento posible y el movimiento un único gasto posible. Sin combinaciones. Se excluyen nóminas, IRPF/SS
+// y comisiones (tienen su propio tratamiento). Quien lo usa debe dejar que se pueda desmarcar cada pareja antes de guardar.
+export function conciliarPorImporte(gastos, movimientos, { ventana = 10, enlaces = [], principal = null } = {}) {
+  const libres = movimientos.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && asignadoMov(m, enlaces) < 0.005 && restanteMov(m, enlaces) > 0.009)
+    .map((m) => ({ m, abs: Math.round(restanteMov(m, enlaces) * 100) }));
+  const propio = (g) => g.tipo === 'Nomina' || g.tipo === 'Comisiones' || /^\s*(irpf|ss\b|seg\w* social)/i.test(g.concepto || '');
+  const pend = gastos.filter((g) => num(g.cantidad) > 0 && fechaGasto(g) && !propio(g) && asignadoGasto(g, enlaces) < 0.005 && restanteGasto(g, enlaces) > 0.009);
+  const posibles = (g) => libres.filter((x) => x.abs === Math.round(restanteGasto(g, enlaces) * 100) && distFecha(g, x.m.fecha) <= ventana && mismoCentro(g, x.m, principal));
+  const out = [];
+  for (const g of pend) {
+    const c = posibles(g);
+    if (c.length !== 1) continue;
+    const x = c[0];
+    const gs = pend.filter((h2) => Math.round(restanteGasto(h2, enlaces) * 100) === x.abs && distFecha(h2, x.m.fecha) <= ventana && mismoCentro(h2, x.m, principal));
+    if (gs.length !== 1) continue;
+    out.push({ gasto: g, gastos: [g], movs: [x.m], soloImporte: true, dias: Math.round(distFecha(g, x.m.fecha)), asignaciones: [{ mov: x.m, gasto: g, importe: x.abs / 100 }] });
+  }
+  return out;
+}
+
 // Devoluciones: movimientos positivos cuyo concepto dice DEVOLUCIÓN se enlazan solos con el abono / nota de crédito (gasto negativo)
 // del mismo importe. Si hay varios posibles se prefiere el de la misma empresa y la fecha más cercana.
 export function conciliarDevoluciones(gastos, movimientos, { ventana = 90, enlaces = [], principal = null, alias = null } = {}) {

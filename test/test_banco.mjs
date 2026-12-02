@@ -1,6 +1,6 @@
 // Pruebas de la lógica de conciliación (sin navegador): node test/test_banco.mjs
 import assert from 'node:assert/strict';
-import { aprenderAlias, claveConcepto, mismoCentro, motivoGasto, sugerirRemesas, esperadoRemesas, ingresadoRemesas, bancoDeCuenta, conciliar, conciliarComisiones, conciliarDevoluciones, gastosParaMov, movsParaGasto, resumenConciliacion, restanteGasto, restanteMov } from '../app/js/banco.js';
+import { aprenderAlias, claveConcepto, mismoCentro, motivoGasto, sugerirRemesas, esperadoRemesas, ingresadoRemesas, bancoDeCuenta, conciliar, conciliarComisiones, conciliarPorImporte, conciliarDevoluciones, gastosParaMov, movsParaGasto, resumenConciliacion, restanteGasto, restanteMov } from '../app/js/banco.js';
 
 const g = (id, empresa, cantidad, f, extra = {}) => ({ id, empresa, cantidad, fecha_factura: f, check_banca: false, ...extra });
 const m = (id, concepto, importe, fecha, estado = 'pendiente') => ({ id, concepto, importe, fecha, estado });
@@ -149,4 +149,21 @@ console.log(ing(mr, env, 'SABADELL') === 880 && asig({ id: 'b' }, mr) === 120 ? 
   r = conciliarComisiones(gs, movs, { banco: 'SABADELL', enlaces: [{ movimiento_id: 'x', gasto_id: 'G1', importe: 10 }] });
   ok(!r.pares.some((p) => p.gasto.id === 'G1'), 'comisiones: gasto ya enlazado no se vuelve a proponer');
 }
+
+// segunda pasada: importe exacto + fecha cercana + pareja inequívoca, aunque el concepto no diga la empresa
+{
+  const G = (id, empresa, cantidad, f, extra = {}) => ({ id, empresa, cantidad, fecha_factura: f, fecha_pago: f, tipo: 'Factura', concepto: 'Servicio', check_banca: false, centro_id: null, ...extra });
+  const M = (id, concepto, importe, fecha, extra = {}) => ({ id, concepto, importe, fecha, estado: 'pendiente', centro_id: null, ...extra });
+  let r = conciliarPorImporte([G('a', 'Previntegral', 123.45, '2026-10-10')], [M('x', 'TRANSFERENCIA 8812 SL', -123.45, '2026-10-14')]);
+  ok(r.length === 1 && r[0].dias === 4 && r[0].soloImporte, 'por importe: exacto + fecha cercana + única opción');
+  ok(conciliarPorImporte([G('a', 'P', 123.45, '2026-10-10')], [M('x', 'T', -123.46, '2026-10-12')]).length === 0, 'por importe: 1 céntimo de diferencia no vale');
+  ok(conciliarPorImporte([G('a', 'P', 123.45, '2026-10-10')], [M('x', 'T', -123.45, '2026-11-20')]).length === 0, 'por importe: fecha lejana no vale');
+  ok(conciliarPorImporte([G('a', 'P', 50, '2026-10-10'), G('b', 'Q', 50, '2026-10-12')], [M('x', 'T', -50, '2026-10-11')]).length === 0, 'por importe: dos gastos posibles para un pago -> no');
+  ok(conciliarPorImporte([G('a', 'P', 50, '2026-10-10')], [M('x', 'T', -50, '2026-10-11'), M('y', 'U', -50, '2026-10-12')]).length === 0, 'por importe: dos pagos posibles para un gasto -> no');
+  ok(conciliarPorImporte([G('a', 'P', 50, '2026-10-10', { tipo: 'Nomina' }), G('b', 'Q', 40, '2026-10-10', { concepto: 'IRPF' }), G('c', 'R', 30, '2026-10-10', { tipo: 'Comisiones' })], [M('x', 'T', -50, '2026-10-11'), M('y', 'T', -40, '2026-10-11'), M('z', 'T', -30, '2026-10-11')]).length === 0, 'por importe: nóminas, IRPF y comisiones quedan fuera');
+  ok(conciliarPorImporte([G('a', 'P', 50, '2026-10-10', { centro_id: 'AL' })], [M('x', 'T', -50, '2026-10-11')], { principal: 'MO' }).length === 0, 'por importe: otro centro no vale');
+  ok(conciliarPorImporte([G('a', 'P', 50, '2026-10-10')], [M('x', 'T', -50, '2026-10-11', { estado: 'conciliado' })]).length === 0, 'por importe: movimiento ya conciliado no vale');
+  ok(conciliarPorImporte([G('a', 'P', 300, '2026-10-10')], [M('x', 'T', -100, '2026-10-11'), M('y', 'T', -200, '2026-10-11')]).length === 0, 'por importe: sin combinaciones de varios pagos');
+}
 console.log('  ok: comisiones por grupos (suma exacta)');
+console.log('  ok: pasada por importe y fecha');
