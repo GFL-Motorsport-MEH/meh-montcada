@@ -1,6 +1,6 @@
 // Escáner de facturas: lee un PDF o una foto, saca proveedor, NIF, fecha, nº e importe, y propone el gasto
 // completando la clasificación con la del último gasto de ese proveedor. Todo se hace en el navegador.
-import { h, clear, toast, fmtEUR2, fmtFecha, mesDeFecha, normalizar, num, tituloCategoria, capitalizar, importeEscrito } from '../ui.js';
+import { h, clear, toast, fmtEUR2, fmtFecha, mesDeFecha, MESES, hoyISO, normalizar, num, tituloCategoria, capitalizar, importeEscrito } from '../ui.js';
 import { subirFactura, escanerProveedores, escanerEmpresas, escanerSugerencia, escanerDuplicado, gastosDeEmpresaMes, getPlantillas } from '../db.js';
 import { analizarFactura, rutaSugerida, idPedido, tipoAbono, mejorNombre } from '../escaner-parse.js';
 import { esNomina, analizarNomina } from '../escaner-nomina.js';
@@ -120,6 +120,22 @@ const CONF = { alta: ['ok', 'Seguro'], media: ['warn', 'Revisar'], baja: ['bad',
 
 // Monta el escáner dentro de un contenedor. Al terminar llama a onDatos(datos, info) con el gasto propuesto
 // (los datos leídos + la clasificación del último gasto del proveedor) y el archivo ya subido.
+// Pago y mes de contabilización: «Pagado» sí/no, fecha de pago y mes en el que cuenta el gasto (por defecto, el de la fecha de pago
+// o, si no hay, el de la fecha de la factura; si se cambia a mano deja de seguirlas).
+function bloquePago(iFecha, pagadoIni = false) {
+  let mesTocado = false;
+  const sPagado = h('select', { 'aria-label': 'Pagado' }, h('option', { value: 'False', selected: !pagadoIni }, 'No, pendiente de pago'), h('option', { value: 'True', selected: pagadoIni }, 'Sí, ya está pagado'));
+  const iPago = h('input', { type: 'date', 'aria-label': 'Fecha de pago', disabled: !pagadoIni });
+  const sMes = h('select', { 'aria-label': 'Mes en que se contabiliza', onchange: () => { mesTocado = true; } }, MESES.map((m) => h('option', { value: m }, capitalizar(m))));
+  const auto = () => { if (!mesTocado) sMes.value = mesDeFecha(iPago.value || iFecha.value) || sMes.value; };
+  sPagado.addEventListener('change', () => { const on = sPagado.value === 'True'; iPago.disabled = !on; if (on && !iPago.value) iPago.value = hoyISO(); if (!on) iPago.value = ''; auto(); });
+  iPago.addEventListener('change', auto); iFecha.addEventListener('change', auto); iFecha.addEventListener('input', auto);
+  auto();
+  const fila = h('tr', {}, h('th', { scope: 'row' }, 'Pago y mes'), h('td', { colspan: 2 }, h('div', { class: 'escaner-tipopago' },
+    h('label', { class: 'small muted' }, 'Pagado', sPagado), h('label', { class: 'small muted' }, 'Fecha de pago', iPago), h('label', { class: 'small muted' }, 'Mes contable', sMes))));
+  return { fila, sPagado, iPago, sMes, pago: () => sPagado.value === 'True', fechaPago: () => (sPagado.value === 'True' ? iPago.value || null : null), mes: () => sMes.value };
+}
+
 export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar = () => {}, textoBoton = 'Revisar y crear el gasto' }) {
   const { state } = ctx;
   let cerrado = false;
@@ -255,6 +271,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     const sMet = selLista('metodo_pago', ultimo?.metodo_pago || '', 'Método de pago');
     const sPer = selLista('periodicidad', ultimo?.periodicidad || '', 'Periodicidad');
     const sCentro = h('select', { 'aria-label': 'Centro' }, state.centros.map((c) => h('option', { value: c.id, selected: c.id === centroId }, c.nombre)));
+    const bp = bloquePago(iFecha);
     const iNum = h('input', { type: 'text', value: r.numero || '', autocomplete: 'off', 'aria-label': 'Nº factura' });
     const iConcepto = h('input', { type: 'text', value: '', autocomplete: 'off', placeholder: 'Ej. Material oficina', 'aria-label': 'Concepto' });
     const iTotal = h('input', { type: 'text', inputmode: 'decimal', value: importeIni, placeholder: '0,00', autocomplete: 'off', 'aria-label': 'Importe total' });
@@ -321,7 +338,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       const importe = leerImporte(iTotal.value);
       if (Number.isNaN(importe)) { toast('El importe no es válido: escríbelo como 44,20.', 'error'); iTotal.focus(); return; }
       const fecha = iFecha.value || hoy;
-      const mes = mesDeFecha(fecha) || null;
+      const mes = bp.mes() || mesDeFecha(fecha) || null;
       const cursoFecha = state.cursos.find((c) => c.fecha_inicio <= fecha && fecha <= c.fecha_fin);
       const cat = state.taxonomia.find((c) => c.id === iCat.value);
       const sub = cat?.subcategorias.find((x) => x.id === iSub.value);
@@ -340,7 +357,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
         tipo: sTipo.value || 'Factura', periodicidad: sPer.value, metodo_pago: sMet.value,
         categoria_id: cat?.id || null, subcategoria_id: sub?.id || null,
         centro_id: sCentro.value || centroId, mes: mes || undefined, curso_id: (cursoFecha || ctx.cursoActual()).id,
-        link_factura: link, sin_factura: false,
+        link_factura: link, sin_factura: false, pago: bp.sPagado.value, fecha_pago: bp.fechaPago(),
         comentarios: `Escaneada${duplicado ? ' · OJO: posible duplicado' : ''}. OneDrive: Facturas & Nominas/${inpRuta.value}`,
       }, { file, link, duplicado, confianza: r.confianza, miniatura });
     }
@@ -361,6 +378,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
             filaEd('Proveedor', iEmp, r.confianza.empresa, r.empresa || '', r.empresaNueva && !ultimo ? '(nuevo)' : null, cbEmp),
             filaEd('NIF', iNif, r.confianza.nif, r.nif || ''),
             filaEd('Fecha factura', iFecha, r.confianza.fecha, r.fecha || ''),
+            bp.fila,
             filaEd('Nº factura', iNum, r.confianza.numero, r.numero || '', !r.numero && pedido ? `(sin nº: se usa el pedido ${pedido})` : null),
             h('tr', {}, h('th', { scope: 'row' }, 'Concepto'), h('td', { colspan: 2 }, iConcepto)),
             filaEd('Importe total (€)', iTotal, r.confianza.total, importeIni, r.base != null && r.base !== r.total ? `(base ${fmtEUR2(r.base)})` : null),
@@ -443,6 +461,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     for (const d of defs) { const pl = plDe(d); if (pl?.metodo_pago && [...d.selMet.options].some((o) => o.value === pl.metodo_pago)) d.selMet.value = pl.metodo_pago; }
     const centroIni = defs.map(plDe).find((pl) => pl?.centro_id)?.centro_id || ultimo?.centro_id || ctx.centroActual()?.id || ctx.centroPrincipal()?.id || null;
     const sCentro = h('select', { 'aria-label': 'Centro' }, state.centros.map((c) => h('option', { value: c.id, selected: c.id === centroIni }, c.nombre)));
+    const bp = bloquePago(iFecha);
     const btnCrear = h('button', { class: 'btn primary', type: 'button', onclick: crear }, textoCrear('Crear los gastos marcados'));
     async function crear() {
       const emp = iTrab.value.trim(), fecha = iFecha.value;
@@ -458,7 +477,8 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
         elegidos.push([d, v]);
       }
       if (!elegidos.length) { toast('No hay ningún gasto marcado.', 'error'); return; }
-      const mes = mesDeFecha(fecha);
+      const mes = bp.mes() || mesDeFecha(fecha);
+      const mesNomina = mesDeFecha(fecha);
       btnCrear.disabled = true; btnCrear.textContent = 'Subiendo la nómina…';
       let link = null;
       try { link = await subirFactura(file, 'general'); } catch (ex) { toast('No se ha podido subir la nómina (se crean los gastos sin adjunto): ' + ex.message, 'error'); }
@@ -466,10 +486,10 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       const lista = elegidos.map(([d, v]) => {
         const centroId = sCentro.value || centroIni;
         return {
-          fecha_factura: fecha, empresa: emp, factura_nr: `Sueldos ${capitalizar(mes)}`, cantidad: v, nif: n.nif || ultimo?.nif || '', iban: ultimo?.iban || '', swift: ultimo?.swift || '',
+          fecha_factura: fecha, empresa: emp, factura_nr: `Sueldos ${capitalizar(mesNomina)}`, cantidad: v, nif: n.nif || ultimo?.nif || '', iban: ultimo?.iban || '', swift: ultimo?.swift || '',
           concepto: d.concepto, tipo: 'Nomina', periodicidad: 'Mensual', metodo_pago: d.selMet.value || d.metodo,
           categoria_id: cat?.id || null, subcategoria_id: d.sub?.id || null, categoria_texto: cat ? tituloCategoria(cat.nombre) : null, subcategoria_texto: d.sub?.nombre || null,
-          pago: d.pago ? 'True' : 'False', fecha_pago: d.pago ? fecha : null, fiscontal: 'False', check_banca: false,
+          pago: bp.sPagado.value, fecha_pago: bp.fechaPago(), fiscontal: 'False', check_banca: false,
           centro_id: centroId, mes: mes || undefined, curso_id: cursoFecha.id, link_factura: link, sin_factura: !link,
           comentarios: `Escaneada (nómina de ${emp}).`,
         };
@@ -489,6 +509,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
             h('tr', {}, h('th', { scope: 'row' }, 'Trabajador'), h('td', { colspan: 2 }, cbTrab, hallado ? null : h('span', { class: 'muted small' }, ' no está en el listado: se creará con este nombre'))),
             state.centros.length > 1 ? h('tr', {}, h('th', { scope: 'row' }, 'Centro'), h('td', { colspan: 2 }, sCentro)) : null,
             h('tr', {}, h('th', { scope: 'row' }, 'Fecha (fin de mes)'), h('td', { colspan: 2 }, iFecha, !n.fecha ? h('span', { class: 'muted small' }, ' no se ha encontrado el periodo: ponlo a mano') : null)),
+            bp.fila,
             defs.map(fila))),
           h('div', { class: 'escaner-acciones' },
             h('button', { class: 'btn', type: 'button', onclick: inicio }, 'Otro documento'),
