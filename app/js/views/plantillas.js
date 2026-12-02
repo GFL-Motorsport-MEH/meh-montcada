@@ -272,7 +272,7 @@ export async function generarGastosDelMes(ctx, { curso, gastos, onCreados }) {
     const lista = plantillas.filter((p) => (!selGrupo.value || p.grupo === selGrupo.value) && (!centroSel || !p.centro_id || p.centro_id === centroSel.id)).sort(porOrden);
     filas = propuestaDesdePlantillas(lista, { curso, mes: selMes.value, existentes: gastos, centroPorDefecto: ctx.centroActual()?.id || ctx.centroPrincipal()?.id }).map((x) => ({
       ...x, chk: h('input', { type: 'checkbox', checked: !x.duplicado, 'aria-label': `Crear ${x.gasto.empresa} ${x.gasto.concepto}`, onchange: total }),
-      imp: h('input', { type: 'text', class: 'cell', inputmode: 'decimal', value: x.gasto.cantidad ? x.gasto.cantidad.toFixed(2).replace('.', ',') : '', 'aria-label': `Importe ${x.gasto.empresa}`, oninput: total }),
+      imp: h('input', { type: 'text', class: 'cell', inputmode: 'decimal', value: x.gasto.cantidad ? x.gasto.cantidad.toFixed(2).replace('.', ',') : '', 'aria-label': `Importe ${x.gasto.empresa}`, placeholder: 'sin importe', oninput: total }),
     }));
     clear(tbody, filas.map((x) => h('tr', { class: x.duplicado ? 'duplicado' : '' },
       h('td', { class: 'center' }, x.chk), h('td', {}, x.gasto.empresa, h('span', { class: 'line2' }, x.gasto.concepto)),
@@ -288,13 +288,14 @@ export async function generarGastosDelMes(ctx, { curso, gastos, onCreados }) {
   pintar();
   const ok = await confirmar({ titulo: `Generar gastos del mes · ${curso.nombre}`, ok: 'Crear gastos',
     texto: h('div', { class: 'generar' }, h('div', { class: 'generar-ctrl' }, h('label', { class: 'check small' }, 'Mes', selMes), h('label', { class: 'check small' }, selGrupo), resumen),
-      h('p', { class: 'muted small' }, 'Revisa los importes (las nóminas pueden variar). Los que ya existen en ese mes salen desmarcados.'),
+      h('p', { class: 'muted small' }, 'Revisa los importes (las nóminas pueden variar). Puedes dejar el importe en blanco y rellenarlo después (se crea con 0,00 €). Los que ya existen en ese mes salen desmarcados.'),
       h('div', { class: 'table-wrap generar-tabla' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['', 'Gasto', 'Fecha', 'Importe', ''].map((t, i) => h('th', { scope: 'col', class: i === 3 ? 'num' : '' }, t)))), tbody))) });
   if (!ok) return;
   const nuevos = [];
   for (const x of filas.filter((f) => f.chk.checked)) {
-    const v = leerImporte(x.imp.value);
-    if (v == null || Number.isNaN(v)) { toast(`Falta un importe válido para ${x.gasto.empresa}.`, 'error'); return; }
+    const v0 = leerImporte(x.imp.value);   // vacío = sin cantidad todavía (0): se rellena después
+    if (Number.isNaN(v0)) { toast(`El importe de ${x.gasto.empresa} no es válido.`, 'error'); return; }
+    const v = v0 ?? 0;
     const cat = ctx.state.taxonomia.find((c) => c.id === x.gasto.categoria_id);
     const sub = cat?.subcategorias.find((s) => s.id === x.gasto.subcategoria_id);
     nuevos.push({ ...x.gasto, cantidad: v, categoria_texto: cat ? tituloCategoria(cat.nombre) : null, subcategoria_texto: sub?.nombre || null });

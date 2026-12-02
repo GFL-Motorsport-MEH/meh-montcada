@@ -170,6 +170,7 @@ const FAMILIAS_COMISION = [
   ['tpv-comision', /^comisiones\s+\d/],                                                      // Sabadell: COMISIONES 0360… (tarjetas TPV)
   ['tpv-servicio', /^servicio de tpv/],                                                       // Sabadell: servicio / inactividad de TPV
   ['recibos', /^comisiones\s+\.|^impuesto sobre comision|gastos gest|gastos correo/],         // Sabadell: remesas, impuestos, devoluciones, correo
+  ['bbva-recibos', /liquidacion remesa adeudos|liquidacion impagados adeudos/],              // BBVA: comisión de cada remesa / impagado de recibos
   ['bbva-tpv', /servicios telematicos|liquidacion remesas de tarjetas/],                      // BBVA: comisión del TPV
   ['tarjeta', /emision y mant|mantenimiento de una tarjeta/],                                 // BBVA: tarjeta de débito
   ['liquidacion', /^liquidacion de comisiones/],                                              // BBVA: liquidación de comisiones y gastos

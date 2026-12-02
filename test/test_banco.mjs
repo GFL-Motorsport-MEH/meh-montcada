@@ -129,6 +129,15 @@ console.log(ing(mr, env, 'SABADELL') === 880 && asig({ id: 'b' }, mr) === 120 ? 
   const g1 = r.pares.find((p) => p.gasto.id === 'G1');
   ok(g1.movs.map((x) => x.id).sort().join() === 'c1,d1,d2,i1', 'comisiones: la devolución de recibos (120) no entra en el grupo');
   ok(r.pares.find((p) => p.gasto.id === 'G2').movs.length === 2 && r.pares.find((p) => p.gasto.id === 'G3').movs.length === 1, 'comisiones: TPV por separado');
+  // BBVA domiciliaciones: cada remesa y cada impagado son un movimiento; los del día 1 del mes siguiente van al mes siguiente
+  const bm = [M('r1', 'LIQUIDACION REMESA ADEUDOS DIRECTOS', -0.06, '2026-09-08'), M('r2', 'LIQUIDACION REMESA ADEUDOS DIRECTOS', -0.12, '2026-09-08'), M('r3', 'LIQUIDACION REMESA ADEUDOS DIRECTOS', -0.04, '2026-09-08'),
+    M('r4', 'LIQUIDACION REMESA ADEUDOS DIRECTOS', -0.15, '2026-09-09'), M('r5', 'LIQUIDACION IMPAGADOS ADEUDOS DIRECTOS', -0.15, '2026-09-15'),
+    M('o1', 'LIQUIDACION REMESA ADEUDOS DIRECTOS', -0.21, '2026-10-01'), M('o2', 'LIQUIDACION REMESA ADEUDOS DIRECTOS', -0.32, '2026-10-01'), M('o3', 'LIQUIDACION IMPAGADOS ADEUDOS DIRECTOS', -0.15, '2026-10-08'),
+    M('t0', 'COMISIONES SERVICIOS TELEMATICOS', -2.54, '2026-10-01'), M('t1', 'COMISIONES SERVICIOS TELEMATICOS', -1.09, '2026-11-03'), M('t2', 'LIQUIDACION REMESAS DE TARJETAS DE CREDITO', -10, '2026-11-03'), M('tj', 'COM. POR EMISIÓN Y MANT.DE UNA TARJETA DE DEBITO', -6.82, '2026-10-27')];
+  const bg = [C('S', 'Banco BBVA', 0.52, '2026-09-30', 'Comisiones Domiciliaciones'), C('S2', 'Banco BBVA', 2.54, '2026-09-30', 'Comisiones TPV'), C('O', 'Banco BBVA', 0.68, '2026-10-31', 'Comisiones Domiciliaciones'), C('O2', 'Banco BBVA', 11.09, '2026-10-31', 'Comisiones TPV'), C('O3', 'Banco BBVA', 6.82, '2026-10-31', 'Comision tarjeta')];
+  r = conciliarComisiones(bg, bm, { banco: 'BBVA', hoy: '2026-12-03' });
+  ok(r.pares.length === 5 && r.sin.length === 0, 'comisiones BBVA sept-oct: los 5 gastos cuadran');
+  ok(r.pares.find((p) => p.gasto.id === 'S').movs.length === 5 && r.pares.find((p) => p.gasto.id === 'O').movs.map((x) => x.id).sort().join() === 'o1,o2,o3', 'comisiones BBVA: remesas del día 1 van al mes de ese día');
   ok(conciliarComisiones(gs, movs, { banco: 'SABADELL', hoy: '2026-09-30' }).pares.length === 0, 'comisiones: el último día del mes aún no se concilia');
   ok(conciliarComisiones(gs, movs, { banco: 'SABADELL', hoy: '2026-10-01' }).pares.length === 3, 'comisiones: al día siguiente de acabar el mes sí');
   r = conciliarComisiones(gs, movs, { banco: 'BBVA' });

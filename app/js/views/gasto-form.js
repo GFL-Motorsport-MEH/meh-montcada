@@ -100,7 +100,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
   const lFecha = campo('Fecha factura', fFechaFactura, { req: true });
   const lEmpresa = campo('Empresa / proveedor', fEmpresa, { req: true });
   const lConcepto = campo('Concepto', fConcepto, { req: true, full: true });
-  const lCantidad = campo('Importe (€)', fCantidad, { req: true });
+  const lCantidad = campo('Importe (€)', fCantidad, { ayuda: 'Puede quedar en blanco (0,00 €) y rellenarse después' });
   const lCategoria = campo('Categoría', fCategoria, { req: true });
   const lSub = campo('Subcategoría', fSub, { req: true });
 
@@ -177,8 +177,8 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
     if (!fFechaFactura.value) fallo(lFecha, 'Pon la fecha de la factura.');
     if (!limpio(fEmpresa.value)) fallo(lEmpresa, 'Indica la empresa o proveedor.');
     if (!limpio(fConcepto.value)) fallo(lConcepto, 'Describe el gasto.');
-    const cantidad = importeEscrito(fCantidad.value);
-    if (cantidad === null || !Number.isFinite(cantidad)) fallo(lCantidad, 'Pon un importe válido.');
+    const cantidad = importeEscrito(fCantidad.value) ?? 0;   // en blanco = sin cantidad todavía (0,00 €)
+    if (!Number.isFinite(cantidad)) fallo(lCantidad, 'Pon un importe válido.');
     else if (Math.abs(cantidad) >= 1e10) fallo(lCantidad, 'Importe demasiado grande.');
     if (!fCategoria.value) fallo(lCategoria, 'Elige una categoría.');
     if (!fSub.value) fallo(lSub, 'Elige una subcategoría.');
