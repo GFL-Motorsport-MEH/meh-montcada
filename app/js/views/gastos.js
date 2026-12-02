@@ -78,6 +78,13 @@ export async function renderGastos(view, ctx) {
   const barra = h('div', { class: 'barra-seleccion', hidden: true });
   // columna «Registrado» (fecha y hora de alta del gasto): oculta; un clic la muestra
   let verReg = !!leerV('gastos.verReg', false);
+  // «Sumar importes»: con el modo activo (o con Ctrl/⌘ + clic) cada clic en un importe lo suma o lo quita de la selección
+  let modoSuma = false;
+  const btnSuma = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false', title: 'Haz clic en los importes que quieras sumar (por ejemplo para cuadrarlos con el banco). También vale Ctrl/⌘ + clic en cualquier momento.', onclick: () => {
+    modoSuma = !modoSuma;
+    btnSuma.setAttribute('aria-pressed', String(modoSuma)); btnSuma.textContent = modoSuma ? 'Sumando… (terminar)' : 'Sumar importes';
+    tablaG.classList.toggle('modo-suma', modoSuma);
+  } }, 'Sumar importes');
   const btnReg = h('button', { type: 'button', class: 'btn', 'aria-pressed': String(verReg), title: 'Muestra u oculta la fecha y hora en que se registró cada gasto', onclick: () => {
     verReg = !verReg; guardarV('gastos.verReg', verReg); restablecerAnchos();   // cambia el nº de columnas visibles
     tbody.closest('table')?.classList.toggle('ver-reg', verReg);
@@ -436,7 +443,7 @@ export async function renderGastos(view, ctx) {
 
   function fila(g) {
     const chk = h('input', { type: 'checkbox', checked: seleccion.has(g.id), 'aria-label': `Seleccionar ${g.empresa || ''} ${g.concepto || ''}`,
-      onchange: () => { if (chk.checked) seleccion.add(g.id); else seleccion.delete(g.id); pintarBarra(); } });
+      onchange: () => { if (chk.checked) seleccion.add(g.id); else seleccion.delete(g.id); importe.classList.toggle('imp-sel', chk.checked); pintarBarra(); } });
 
     // contable (mes del curso)
     const selMes = h('select', { class: 'gc', 'aria-label': etq('Mes contable', g) }, MESES.map((m) => h('option', { value: m, selected: m === g.mes }, etiquetaContable(m))));
@@ -492,6 +499,15 @@ export async function renderGastos(view, ctx) {
     const importe = celdaTexto(g, 'cantidad', { cls: 'gc-num', label: 'Importe', formato: (v) => fmtEUR2(num(v)).replace(/\s?€/, ''),
       leer: (t) => { const n = importeEscrito(t); if (n === null || !Number.isFinite(n)) { toast('Importe no válido.', 'error'); return undefined; } return n; } });
 
+    const marcaImp = () => importe.classList.toggle('imp-sel', seleccion.has(g.id));
+    marcaImp();
+    importe.addEventListener('mousedown', (e) => { if (modoSuma || e.ctrlKey || e.metaKey) e.preventDefault(); }, true);
+    importe.addEventListener('click', (e) => {
+      if (!(modoSuma || e.ctrlKey || e.metaKey)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (seleccion.has(g.id)) seleccion.delete(g.id); else seleccion.add(g.id);
+      chk.checked = seleccion.has(g.id); marcaImp(); pintarBarra();
+    }, true);
     const tr = h('tr', { class: ['clickable', ...clasesColor(g)].join(' '), dataset: { id: g.id }, title: tituloColor(g) },
       h('td', { class: 'col-check' }, chk),
       celdaFecha(g, 'fecha_factura', 'Fecha factura'),
@@ -631,6 +647,7 @@ export async function renderGastos(view, ctx) {
     h('div', { class: 'section-head' },
       h('div', {}, h('h2', {}, `Gastos · ${curso.nombre}`), titulo, pendPago, btnUltimo),
       h('div', { class: 'section-actions' },
+        btnSuma,
         btnReg,
         btnAncho,
         h('button', { class: 'btn', onclick: exportar }, 'Exportar CSV'),

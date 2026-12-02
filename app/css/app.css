@@ -845,3 +845,9 @@ th.ord-auto:hover { color: var(--text-primary); }
 th.ord-auto .ord-flecha { font-size: 9px; color: var(--text-secondary); white-space: nowrap; }
 .btn-eliminar-cuenta { display: block; margin: 10px 0 0 auto; padding: 0; border: 0; background: none; font: inherit; font-size: 11px; color: var(--text-muted, #8a8f98); text-decoration: underline; cursor: pointer; opacity: .7; }
 .btn-eliminar-cuenta:hover, .btn-eliminar-cuenta:focus-visible { color: var(--bad, #c0392b); opacity: 1; }
+
+/* «Sumar importes»: importes elegidos a mano */
+td.imp-sel { background: var(--accent-soft, #dbeafe); box-shadow: inset 0 0 0 2px var(--accent, #2563eb); }
+td.imp-sel input { font-weight: 600; }
+table.modo-suma td:has(> input.gc-num) { cursor: copy; }
+table.modo-suma td:has(> input.gc-num) input { cursor: copy; pointer-events: none; }
