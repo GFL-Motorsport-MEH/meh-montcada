@@ -177,10 +177,17 @@ const FAMILIAS_COMISION = [
 export const familiaComision = (mov) => { const t = normalizar(mov.concepto || ''); return FAMILIAS_COMISION.find(([, re]) => re.test(t))?.[0] || null; };
 const bancoDeGasto = (g) => { const t = normalizar(g.empresa || ''); return /bbva/.test(t) ? 'BBVA' : /sabadell/.test(t) ? 'SABADELL' : null; };
 const sumaDias = (iso, d) => { const t = new Date(iso + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
-export function conciliarComisiones(gastos, movimientos, { enlaces = [], principal = null, banco = null } = {}) {
+// Una comisión mensual solo se concilia cuando el mes ya ha acabado (hasta entonces el banco sigue cargando movimientos)
+export const hoyISO = () => new Date().toISOString().slice(0, 10);
+export function comisionAbierta(g, hoy = hoyISO()) {
+  if (g.tipo !== 'Comisiones' || !fechaGasto(g)) return false;
+  const ini = fechaGasto(g).slice(0, 7) + '-01';
+  return hoy <= sumaDias(sumaDias(ini, 32).slice(0, 7) + '-01', -1);
+}
+export function conciliarComisiones(gastos, movimientos, { enlaces = [], principal = null, banco = null, hoy = hoyISO() } = {}) {
   const usados = new Set(), pares = [], sin = [];
   const pend = movimientos.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && restanteMov(m, enlaces) > 0.009 && familiaComision(m));
-  const cand = gastos.filter((g) => g.tipo === 'Comisiones' && num(g.cantidad) > 0 && fechaGasto(g) && asignadoGasto(g, enlaces) < 0.005 && (!banco || bancoDeGasto(g) === banco))
+  const cand = gastos.filter((g) => g.tipo === 'Comisiones' && num(g.cantidad) > 0 && fechaGasto(g) && asignadoGasto(g, enlaces) < 0.005 && !comisionAbierta(g, hoy) && (!banco || bancoDeGasto(g) === banco))
     .sort((a, b) => fechaGasto(a).localeCompare(fechaGasto(b)));
   for (const g of cand) {
     const objetivo = Math.round(num(g.cantidad) * 100), f = fechaGasto(g), ini = f.slice(0, 7) + '-01';

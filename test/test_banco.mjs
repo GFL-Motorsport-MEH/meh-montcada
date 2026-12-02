@@ -129,6 +129,8 @@ console.log(ing(mr, env, 'SABADELL') === 880 && asig({ id: 'b' }, mr) === 120 ? 
   const g1 = r.pares.find((p) => p.gasto.id === 'G1');
   ok(g1.movs.map((x) => x.id).sort().join() === 'c1,d1,d2,i1', 'comisiones: la devolución de recibos (120) no entra en el grupo');
   ok(r.pares.find((p) => p.gasto.id === 'G2').movs.length === 2 && r.pares.find((p) => p.gasto.id === 'G3').movs.length === 1, 'comisiones: TPV por separado');
+  ok(conciliarComisiones(gs, movs, { banco: 'SABADELL', hoy: '2026-09-30' }).pares.length === 0, 'comisiones: el último día del mes aún no se concilia');
+  ok(conciliarComisiones(gs, movs, { banco: 'SABADELL', hoy: '2026-10-01' }).pares.length === 3, 'comisiones: al día siguiente de acabar el mes sí');
   r = conciliarComisiones(gs, movs, { banco: 'BBVA' });
   ok(r.pares.length === 1 && r.pares[0].movs[0].id === 'b1', 'comisiones BBVA: se cobra el día 1 del mes siguiente');
   r = conciliarComisiones([C('G1', 'Banc Sabadell', 162.88, '2026-09-30')], movs, { banco: 'SABADELL' });

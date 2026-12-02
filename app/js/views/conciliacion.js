@@ -3,7 +3,7 @@ import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, num, normaliza
 import * as db from '../db.js';
 import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as vincularCampo, FECHA_VACIA } from '../vista.js';
 import { registrarSeccion } from './control.js';
-import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarComisiones, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
+import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarComisiones, comisionAbierta, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
 import { abrirGastoForm } from './gasto-form.js';
 import { abrirFactura } from '../factura-archivo.js';
 import { formatoIBAN, ibanValido } from './config.js';
@@ -374,7 +374,7 @@ async function renderConciliacion(cont, ctx) {
         coms.length ? h('p', { class: 'muted small' }, `Comisiones: ${coms.length} gasto${coms.length === 1 ? '' : 's'} mensual${coms.length === 1 ? '' : 'es'} con todos sus movimientos del banco (la suma coincide al céntimo).`) : null,
         comsDudosas.length ? h('div', { class: 'small' }, h('p', { class: 'muted' }, 'Comisiones que NO cuadran y se dejan para hacer a mano:'), h('ul', { class: 'lista-pares' }, comsDudosas.map((x) => h('li', {}, `${fmtFecha(x.gasto.fecha_pago || x.gasto.fecha_factura)} · ${x.gasto.empresa} «${x.gasto.concepto}» ${fmtEUR2(x.gasto.cantidad)} — ${x.motivo}`)))) : null,
         listaPares, masBtn,
-        h('p', { class: 'muted small' }, 'Se marcará "Comprobado en el banco" en los gastos que queden cubiertos del todo. Los pagos múltiples y las coincidencias solo por importe se enlazan a mano.')) });
+        h('p', { class: 'muted small' }, 'Las comisiones de un mes solo se concilian cuando el mes ha acabado. Se marcará "Comprobado en el banco" en los gastos que queden cubiertos del todo. Los pagos múltiples y las coincidencias solo por importe se enlazan a mano.')) });
     if (!ok) return;
     try {
       const filas = pares.flatMap((p) => p.asignaciones.map((x) => ({ movimiento_id: x.mov.id, gasto_id: (x.gasto || p.gasto).id, importe: x.importe })));
@@ -402,7 +402,7 @@ async function renderConciliacion(cont, ctx) {
       ayuda: pago ? 'Solo salen las facturas de este centro con el mismo importe o con la empresa en el concepto. Marca todas las que paga este movimiento (puede ser 1 o varias). Si una factura se paga en 2 o más pagos, enlaza cada pago por separado con el importe que cubre.'
         : 'Marca el abono o nota de crédito que devuelve este ingreso. Busca por empresa o importe.',
       opciones: [['otrosCentros', 'Incluir otros centros']],
-      buscar: (q, op) => { const l = gastosParaMov(m, todosGastos(), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } return l.map(info); },
+      buscar: (q, op) => { const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || !comisionAbierta(g)), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } return l.map(info); },
     });
     if (!elegidos) return;
     try {
