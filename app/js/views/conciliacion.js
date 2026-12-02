@@ -5,6 +5,7 @@ import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as 
 import { registrarSeccion } from './control.js';
 import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
 import { abrirGastoForm } from './gasto-form.js';
+import { abrirFactura } from '../factura-archivo.js';
 import { formatoIBAN, ibanValido } from './config.js';
 
 const ESTADOS = [['pendiente', 'Pendientes'], ['conciliado', 'Conciliados'], ['ignorado', 'Ignorados'], ['', 'Todos']];
@@ -128,7 +129,8 @@ async function renderConciliacion(cont, ctx) {
           if (chk.checked) { const v = r2(Math.min(c.restante, Math.max(pendiente(), 0)) || c.restante); sel.set(c.id, v); imp.value = v; imp.disabled = false; } else { sel.delete(c.id); imp.value = ''; imp.disabled = true; }
           pintarTotal();
         } });
-        return h('label', { class: 'check small cand' }, chk, h('span', {}, c.texto, c.restante !== undefined && c.parcial ? h('span', { class: 'muted' }, ` (por cubrir ${fmtEUR2(c.restante)})`) : null, c.motivo ? h('span', { class: 'line2' }, c.motivo) : null), imp);
+        const ver = c.link ? h('button', { type: 'button', class: 'btn small btn-ver-factura', title: 'Abrir la factura en otra pestaña', onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); abrirFactura(c.link); } }, 'Ver factura') : null;
+        return h('label', { class: 'check small cand' }, chk, h('span', {}, c.texto, c.restante !== undefined && c.parcial ? h('span', { class: 'muted' }, ` (por cubrir ${fmtEUR2(c.restante)})`) : null, c.motivo ? h('span', { class: 'line2' }, c.motivo) : null, ver), imp);
       }) : h('p', { class: 'muted small' }, opciones.length ? 'No hay candidatos claros (mismo importe o empresa reconocida). Escribe en el buscador o marca «otros centros».' : 'No hay nada que encaje. Prueba con otra búsqueda.'));
       pintarTotal();
     }
@@ -385,7 +387,7 @@ async function renderConciliacion(cont, ctx) {
     const previos = new Map(enlaces.filter((e) => e.movimiento_id === m.id).map((e) => [e.gasto_id, num(e.importe)]));
     const previoDe = (g) => previos.get(g.id) || 0;
     const principal = ctx.centroPrincipal()?.id || null, alias = aprenderAlias(enlaces, movs, todosGastos());
-    const info = (g) => ({ id: g.id, texto: textoGasto(g), motivo: pago ? motivoGasto(g, m, enlaces, alias) : '', restante: Math.round((restanteGasto(g, enlaces) + previoDe(g)) * 100) / 100, parcial: asignadoGasto(g, enlaces) - previoDe(g) > 0.009 });
+    const info = (g) => ({ id: g.id, link: String(g.link_factura || '').trim() || null, texto: textoGasto(g), motivo: pago ? motivoGasto(g, m, enlaces, alias) : '', restante: Math.round((restanteGasto(g, enlaces) + previoDe(g)) * 100) / 100, parcial: asignadoGasto(g, enlaces) - previoDe(g) > 0.009 });
     const elegidos = await elegirEnlaces({
       titulo: pago ? 'Enlazar pago con facturas' : 'Enlazar ingreso con abonos / notas de crédito', ancla: Math.abs(num(m.importe)) - asigRem(m), previos,
       cabecera: textoMov(m),
