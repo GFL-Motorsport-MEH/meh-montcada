@@ -247,7 +247,7 @@ async function renderConciliacion(cont, ctx) {
   const remesasEl = h('div', {});
   function pintarRemesas() {
     const lista = enviosOrden().slice(0, 8);
-    if (!lista.length) { clear(remesasEl); return; }
+    if (!lista.length && !movRem.length) { clear(remesasEl); return; }
     const filas = [];
     let hayPend = false;
     for (const e of lista) for (const b of ['SABADELL', 'BBVA']) {
@@ -263,6 +263,17 @@ async function renderConciliacion(cont, ctx) {
           filas.push(h('tr', { class: 'muted small' }, h('td', {}, ''), h('td', {}, `· ${r.remesa_nombre}`), h('td', { class: 'num' }, fmtEUR2(num(r.total))), h('td', { class: 'num' }, fmtEUR2(ri)), h('td', { class: 'num' }, fmtEUR2(rd)), h('td', {}, ''), h('td', {}, '')));
         }
       }
+    }
+    // meses ya conciliados con los ingresos del banco pero sin envío guardado (no hay «esperado» con que comparar)
+    const cubiertos = new Set(lista.flatMap((e) => ['SABADELL', 'BBVA'].filter((b) => esperadoRemesas(e, b) > 0).map((b) => `${e.curso_id}|${e.mes}|${b}`)));
+    const idxMes = (m) => ['septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto'].indexOf(m);
+    const sinEnvio = new Map();
+    for (const x of movRem) { const k = `${x.curso_id}|${x.mes}|${x.banco}`; if (!cubiertos.has(k)) sinEnvio.set(k, (sinEnvio.get(k) || 0) + num(x.importe)); }
+    for (const [k, tot] of [...sinEnvio.entries()].sort((a, b) => idxMes(b[0].split('|')[1]) - idxMes(a[0].split('|')[1]) || a[0].localeCompare(b[0]))) {
+      const [curso_id, mes, b] = k.split('|');
+      const dev = movRem.filter((x) => x.curso_id === curso_id && x.mes === mes && x.banco === b && num(x.importe) < 0).reduce((s, x) => s - num(x.importe), 0);
+      filas.push(h('tr', {}, h('td', {}, etiquetaEnvio({ mes, curso_id })), h('td', {}, NOMBRE_BANCO[b]), h('td', { class: 'num muted' }, '—'), h('td', { class: 'num' }, fmtEUR2(r2c(tot)), dev > 0.001 ? h('div', { class: 'muted small' }, `(incl. − ${fmtEUR2(dev)} devueltos)`) : null),
+        h('td', { class: 'num muted' }, '—'), h('td', {}, h('span', { class: 'pill ok', title: 'Conciliado con lo cobrado en el banco; no hay remesa enviada guardada con que compararlo' }, 'Conciliado sin envío')), h('td', {}, '')));
     }
     clear(remesasEl, h('details', { class: 'card abonos-pend', open: hayPend }, h('summary', {}, `Remesas: esperado frente a ingresado en el banco${hayPend ? ' (hay diferencias o sin ingreso)' : ' ✓'}`),
       h('p', { class: 'muted small' }, 'Lo esperado es lo guardado con «REMESAS ENVIADAS» en la pestaña Remesas. Se comparan solo los totales por mes y banco. Si el banco devolvió recibos (impagados), enlaza ese movimiento negativo con «Devolución de remesa» y se resta del ingresado.'),
