@@ -29,6 +29,14 @@ async function renderConciliacion(cont, ctx) {
   const r2c = (n) => Math.round(n * 100) / 100;
   const asigRem = (m) => asignadoRemesasMov(m, movRem);
   const TOL = 0.10;   // margen de céntimos: a veces el banco y las facturas se descuadran unos céntimos
+  // Busca entre `extras` el grupo (hasta 4) cuya suma cierra la diferencia `dif` dentro del margen; null si no hay o hay varias opciones
+  function cierraDif(extras, dif) {
+    if (dif <= TOL) return null;
+    const lista = extras.slice(0, 24), res = [];
+    const rec = (i, sel, suma) => { if (res.length > 1) return; if (sel.length && Math.abs(suma - dif) <= TOL) { res.push([...sel]); return; } if (sel.length >= 4 || i >= lista.length) return; for (let j = i; j < lista.length; j++) { sel.push(lista[j]); rec(j + 1, sel, suma + num(lista[j].cantidad)); sel.pop(); } };
+    rec(0, [], 0);
+    return res.length === 1 ? res[0] : null;
+  }
   const asigDev = (m) => r2c(devs.filter((d) => d.movimiento_id === m.id).reduce((s, d) => s + num(d.importe), 0));
   // El enlace con el pago original (devoluciones) es una segunda vista del mismo importe: solo cuenta para completar si no hay abono / remesas enlazados
   const restTotal = (m) => r2c(restanteMov(m, enlaces) - asigRem(m) - (enlaces.some((e) => e.movimiento_id === m.id) || movRem.some((x) => x.movimiento_id === m.id) ? 0 : asigDev(m)));   // lo que falta por cubrir de un movimiento (facturas/abonos + remesas)
@@ -435,19 +443,32 @@ async function renderConciliacion(cont, ctx) {
       const tot = r2c(ssPrev.reduce((s, g) => s + num(g.cantidad), 0)), dif = r2c(Math.abs(num(m.importe)) - tot);
       cabeceraSS = ` — Seguridad Social de ${MESES_N[d.getMonth()]}: ${ssPrev.length} gastos, total ${fmtEUR2(tot)} · pagado ${fmtEUR2(Math.abs(num(m.importe)))} · ${Math.abs(dif) <= TOL ? (Math.abs(dif) < 0.005 ? 'cuadra' : `diferencia de ${fmtEUR2(Math.abs(dif))}, dentro del margen`) : `diferencia ${fmtEUR2(dif)}`}`;
       if (!previos.size) for (const g of ssPrev) { const r = r2c(restanteGasto(g, enlaces)); if (r > 0.009) previos.set(g.id, r); }
+      // si falta dinero, mirar SS de meses anteriores sin pagar (a veces se paga a la vez una regularización)
+      const antes = todosGastos().filter((g) => g.subcategoria_texto === 'Seguridad Social' && (g.fecha_factura || g.fecha_pago || '') < `${prev}-01` && (g.fecha_factura || g.fecha_pago || '') >= `${new Date(d.getFullYear(), d.getMonth() - 3, 1, 12).toISOString().slice(0, 7)}-01` && num(g.cantidad) > 0 && restanteGasto(g, enlaces) > 0.009);
+      const cierre = !previos.size || [...previos.keys()].every((k) => ssPrev.some((g) => g.id === k)) ? cierraDif(antes, dif) : null;
+      if (cierre) { for (const g of cierre) { previos.set(g.id, r2c(restanteGasto(g, enlaces))); ssPrev.push(g); } cabeceraSS += ` · cuadra añadiendo SS de meses anteriores (${cierre.map((g) => `${g.empresa} ${fmtEUR2(num(g.cantidad))}`).join(', ')})`; }
+      else if (antes.length && dif > TOL) ssPrev.push(...antes);
     }
     // IRPF (modelo 111): se paga en enero, abril, julio y octubre y corresponde al total del trimestre anterior. El concepto del banco es genérico («CARGO POR PAGO DE IMPUESTOS - TRIBUTOS»)
     let motivoGrupo = 'Seguridad Social del mes anterior';
     if (!esSSmov && pago && /cargo por pago de impuestos|tributos/.test(normalizar(m.concepto || '')) && [0, 3, 6, 9].includes(Number(m.fecha.slice(5, 7)) - 1)) {
       const mesFin = Number(m.fecha.slice(5, 7)) - 1, anioFin = Number(m.fecha.slice(0, 4));
       const mesesT = [1, 2, 3].map((k) => { const d = new Date(anioFin, mesFin - k, 1, 12); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
-      ssPrev = todosGastos().filter((g) => /^irpf/i.test(g.subcategoria_texto || '') && mesesT.includes((g.fecha_factura || g.fecha_pago || '').slice(0, 7)) && num(g.cantidad) > 0)
+      const esIRPF = (g) => /^irpf/i.test(g.subcategoria_texto || '') || /^irpf/i.test((g.concepto || '').trim());   // incluye el IRPF de las facturas de notaría
+      ssPrev = todosGastos().filter((g) => esIRPF(g) && mesesT.includes((g.fecha_factura || g.fecha_pago || '').slice(0, 7)) && num(g.cantidad) > 0)
         .sort((a, b) => num(b.cantidad) - num(a.cantidad));
+      const desdeAnt = new Date(anioFin, mesFin - 9, 1, 12).toISOString().slice(0, 10);   // IRPF de facturas de trimestres anteriores que aún no se ha pagado
+      const antesIRPF = todosGastos().filter((g) => esIRPF(g) && !mesesT.includes((g.fecha_factura || g.fecha_pago || '').slice(0, 7)) && (g.fecha_factura || g.fecha_pago || '') >= desdeAnt && (g.fecha_factura || g.fecha_pago || '') < `${mesesT[0]}-01` && num(g.cantidad) > 0 && !(g.check_banca && g.subcategoria_texto === 'IRPF Trabajadores') && restanteGasto(g, enlaces) > 0.009);
       const tot = r2c(ssPrev.reduce((s, g) => s + num(g.cantidad), 0)), imp = Math.abs(num(m.importe)), dif = r2c(imp - tot);
       const otros = movs.filter((x) => x.id !== m.id && num(x.importe) < 0 && /cargo por pago de impuestos|tributos/.test(normalizar(x.concepto || '')) && x.fecha.slice(0, 7) === m.fecha.slice(0, 7));
       motivoGrupo = 'IRPF del trimestre anterior';
       cabeceraSS = ` — IRPF del trimestre ${mesesT.map((x) => MESES_N[Number(x.slice(5)) - 1]).reverse().join(', ')}: ${ssPrev.length} gastos, total ${fmtEUR2(tot)} · este cargo ${fmtEUR2(imp)} · ${Math.abs(dif) <= TOL ? 'cuadra' : `diferencia ${fmtEUR2(dif)}`}${otros.length ? `. Ojo: este mes hay otros cargos de impuestos (${otros.map((x) => fmtEUR2(Math.abs(num(x.importe)))).join(', ')}) que pueden ser de otro modelo` : ''}`;
       if (!previos.size && Math.abs(dif) <= TOL) for (const g of ssPrev) { const r = r2c(restanteGasto(g, enlaces)); if (r > 0.009) previos.set(g.id, r); }
+      else if (!previos.size && dif > TOL) {
+        const cierre = cierraDif(antesIRPF, dif);
+        if (cierre) { for (const g of [...ssPrev, ...cierre]) { const r = r2c(restanteGasto(g, enlaces)); if (r > 0.009) previos.set(g.id, r); } ssPrev.push(...cierre); cabeceraSS += ` · cuadra añadiendo IRPF de facturas de trimestres anteriores (${cierre.map((g) => `${g.empresa} ${fmtEUR2(num(g.cantidad))}`).join(', ')})`; }
+        else if (antesIRPF.length) { ssPrev.push(...antesIRPF); cabeceraSS += ` · abajo salen también ${antesIRPF.length} IRPF de trimestres anteriores sin pagar (${fmtEUR2(r2c(antesIRPF.reduce((a, g) => a + num(g.cantidad), 0)))} en total) por si el resto es IRPF de facturas`; }
+      }
     }
     const elegidos = await elegirEnlaces({
       titulo: pago ? 'Enlazar pago con facturas' : 'Enlazar ingreso con abonos / notas de crédito', ancla: Math.abs(num(m.importe)) - asigRem(m), previos,
