@@ -368,6 +368,7 @@ export async function renderPagos(view, ctx) {
   pintar(); pintarPie(); pintarKpis(); aplicaMet(); pintarFlechas();
   clear(view,
     cabecera(`Pagos · ${curso.nombre}`, 'Por mes: cuantía · P (pagado) · R (recibo hecho). Arrastra o usa Ctrl/Mayús+clic para elegir varias celdas.', mesSel, btnGen, btnWp, btnPrecios, zoomBox, h('a', { class: 'btn small', href: '#/ac_pagos_importar' }, 'Importar del CRM'), ctx.veAlgo('fact') ? h('a', { class: 'btn small', href: '#/ingresos', title: 'El cuadro de Ingresos se rellena con los pagos marcados aquí' }, 'Ver Resumen de Pagos →') : null),
+    (() => { const d = cuotas.filter((c) => c.concepto === 'otro' && esDup(c)); return d.length ? h('div', { class: 'banner warn' }, `Hay ${d.length} cobro${d.length === 1 ? '' : 's'} «otro» repetido${d.length === 1 ? '' : 's'} (mismo alumno, mes e importe que su mensualidad) que no se cuenta${d.length === 1 ? '' : 'n'} en los totales: ${d.map((c) => `${nombreFila(alPor.get(c.alumno_id) || {})} · ${capitalizar(c.mes)} · ${fmtEUR2(c.importe)}`).join('; ')}. Bórralos en la ficha del alumno si sobran.`) : null; })(),
     sinInsc ? h('div', { class: 'banner warn' }, `${sinInsc} alumnos inscritos todavía no tienen cuota fijada en este curso: escribe su cuota en la fila (si no aparecen aquí, ábrelos desde Alumnos).`) : null,
     kpisEl,
     h('div', { class: 'filters filters-4' }, ctlQ, ctlModo, ctlNivel, ctlRecibo),
