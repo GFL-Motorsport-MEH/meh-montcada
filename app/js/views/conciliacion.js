@@ -436,13 +436,26 @@ async function renderConciliacion(cont, ctx) {
       cabeceraSS = ` — Seguridad Social de ${MESES_N[d.getMonth()]}: ${ssPrev.length} gastos, total ${fmtEUR2(tot)} · pagado ${fmtEUR2(Math.abs(num(m.importe)))} · ${Math.abs(dif) <= TOL ? (Math.abs(dif) < 0.005 ? 'cuadra' : `diferencia de ${fmtEUR2(Math.abs(dif))}, dentro del margen`) : `diferencia ${fmtEUR2(dif)}`}`;
       if (!previos.size) for (const g of ssPrev) { const r = r2c(restanteGasto(g, enlaces)); if (r > 0.009) previos.set(g.id, r); }
     }
+    // IRPF (modelo 111): se paga en enero, abril, julio y octubre y corresponde al total del trimestre anterior. El concepto del banco es genérico («CARGO POR PAGO DE IMPUESTOS - TRIBUTOS»)
+    let motivoGrupo = 'Seguridad Social del mes anterior';
+    if (!esSSmov && pago && /cargo por pago de impuestos|tributos/.test(normalizar(m.concepto || '')) && [0, 3, 6, 9].includes(Number(m.fecha.slice(5, 7)) - 1)) {
+      const mesFin = Number(m.fecha.slice(5, 7)) - 1, anioFin = Number(m.fecha.slice(0, 4));
+      const mesesT = [1, 2, 3].map((k) => { const d = new Date(anioFin, mesFin - k, 1, 12); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+      ssPrev = todosGastos().filter((g) => /^irpf/i.test(g.subcategoria_texto || '') && mesesT.includes((g.fecha_factura || g.fecha_pago || '').slice(0, 7)) && num(g.cantidad) > 0)
+        .sort((a, b) => num(b.cantidad) - num(a.cantidad));
+      const tot = r2c(ssPrev.reduce((s, g) => s + num(g.cantidad), 0)), imp = Math.abs(num(m.importe)), dif = r2c(imp - tot);
+      const otros = movs.filter((x) => x.id !== m.id && num(x.importe) < 0 && /cargo por pago de impuestos|tributos/.test(normalizar(x.concepto || '')) && x.fecha.slice(0, 7) === m.fecha.slice(0, 7));
+      motivoGrupo = 'IRPF del trimestre anterior';
+      cabeceraSS = ` — IRPF del trimestre ${mesesT.map((x) => MESES_N[Number(x.slice(5)) - 1]).reverse().join(', ')}: ${ssPrev.length} gastos, total ${fmtEUR2(tot)} · este cargo ${fmtEUR2(imp)} · ${Math.abs(dif) <= TOL ? 'cuadra' : `diferencia ${fmtEUR2(dif)}`}${otros.length ? `. Ojo: este mes hay otros cargos de impuestos (${otros.map((x) => fmtEUR2(Math.abs(num(x.importe)))).join(', ')}) que pueden ser de otro modelo` : ''}`;
+      if (!previos.size && Math.abs(dif) <= TOL) for (const g of ssPrev) { const r = r2c(restanteGasto(g, enlaces)); if (r > 0.009) previos.set(g.id, r); }
+    }
     const elegidos = await elegirEnlaces({
       titulo: pago ? 'Enlazar pago con facturas' : 'Enlazar ingreso con abonos / notas de crédito', ancla: Math.abs(num(m.importe)) - asigRem(m), previos,
       cabecera: textoMov(m) + cabeceraSS,
       ayuda: pago ? 'Solo salen las facturas de este centro con el mismo importe o con la empresa en el concepto. Marca todas las que paga este movimiento (puede ser 1 o varias). Si una factura se paga en 2 o más pagos, enlaza cada pago por separado con el importe que cubre.'
         : 'Marca el abono o nota de crédito que devuelve este ingreso. Busca por empresa o importe.',
       opciones: [['otrosCentros', 'Incluir otros centros']],
-      buscar: (q, op) => { if (esSSmov && !(q || '').trim()) return ssPrev.map((g) => ({ ...info(g), motivo: 'Seguridad Social del mes anterior' })); const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || (!comisionAbierta(g) && (num(m.importe) > 0 || !!familiaComision(m) || g.tipo !== 'Comisiones'))), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } return l.map(info); },
+      buscar: (q, op) => { if (ssPrev.length && !(q || '').trim()) return ssPrev.map((g) => ({ ...info(g), motivo: motivoGrupo })); const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || (!comisionAbierta(g) && (num(m.importe) > 0 || !!familiaComision(m) || g.tipo !== 'Comisiones'))), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } return l.map(info); },
     });
     if (!elegidos) return;
     try {
