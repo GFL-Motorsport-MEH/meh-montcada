@@ -218,6 +218,32 @@ export function selColor(items, valor, { vacio, onchange, disabled, label } = {}
   return s;
 }
 
+// filtro de selección múltiple con casillas y colores de la lista. valor = «A|B|C» (cadena, para guardarse con el resto de filtros); '∅' = sin indicar
+export function multiColor(items, valor, { etiqueta, sinIndicar, onchange } = {}) {
+  const elegidos = new Set(String(valor || '').split('|').filter(Boolean));
+  const opciones = [...(sinIndicar ? [{ valor: '∅', texto: sinIndicar }] : []), ...items.map((x) => ({ valor: x.valor, texto: x.valor, color: x.color }))];
+  const textoDe = (v) => opciones.find((o) => o.valor === v)?.texto || v;
+  const btn = h('button', { type: 'button', class: 'btn small ms-btn', 'aria-haspopup': 'true', 'aria-expanded': 'false' });
+  const panel = h('div', { class: 'ms-panel', hidden: true });
+  const el = h('span', { class: 'ms' }, btn, panel);
+  const marcas = new Map();
+  const pintarBtn = () => { btn.textContent = !elegidos.size ? `${etiqueta} (todos)` : elegidos.size === 1 ? `${etiqueta}: ${textoDe([...elegidos][0])}` : `${etiqueta}: ${elegidos.size} elegidos`; btn.append(' ▾'); btn.classList.toggle('ms-act', !!elegidos.size); };
+  const emitir = () => { pintarBtn(); onchange?.([...elegidos].join('|')); };
+  const todos = h('button', { type: 'button', class: 'btn small ghost', onclick: () => { elegidos.clear(); marcas.forEach((c) => { c.checked = false; }); emitir(); } }, 'Quitar selección');
+  panel.append(h('div', { class: 'ms-cab' }, todos), ...opciones.map((o) => {
+    const c = h('input', { type: 'checkbox', checked: elegidos.has(o.valor) }); marcas.set(o.valor, c);
+    c.addEventListener('change', () => { if (c.checked) elegidos.add(o.valor); else elegidos.delete(o.valor); emitir(); });
+    return h('label', { class: 'ms-op' }, c, o.color ? pillColor(o.texto, o.color) : h('span', {}, o.texto));
+  }));
+  const abrir = (v) => { panel.hidden = !v; btn.setAttribute('aria-expanded', String(v)); };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); abrir(panel.hidden); });
+  const fuera = (e) => { if (!el.isConnected) { document.removeEventListener('click', fuera); return; } if (!el.contains(e.target)) abrir(false); };
+  document.addEventListener('click', fuera);
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { abrir(false); btn.focus(); } });
+  pintarBtn();
+  return el;
+}
+
 // buscador de alumnos: un campo con lista desplegable; getAlumno() devuelve el elegido
 export function buscadorAlumno(alumnos, { valorId, placeholder = 'Escribe apellido o nombre…', soloActivos = false } = {}) {
   const lista = soloActivos ? alumnos.filter((a) => a.estado === 'inscrito' || a.estado === 'prematricula') : alumnos;

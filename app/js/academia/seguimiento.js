@@ -2,7 +2,7 @@
 import { vista as vistaEstado, leerV, guardarV, vincular, escuchar, crearAviso, busqueda } from '../vista.js';
 import { h, clear, cargando, toast, confirmar, fmtFecha, normalizar } from '../ui.js';
 import * as api from './api.js';
-import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, pill, pillColor, selColor, colorLista, edad, edadNumerica, nivelPorEdad, PALETA_LISTAS, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
+import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, pill, pillColor, selColor, multiColor, numero, colorLista, edad, edadNumerica, nivelPorEdad, PALETA_LISTAS, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 
 let vista = 'contactos'; // se recuerda al refrescar (se lee al pintar)
 
@@ -18,14 +18,14 @@ export async function renderSeguimiento(view, ctx) {
   if (!verContactos) vista = 'notas';
   const recargar = () => { refrescar(); };
   const cont = h('div');
-  const f = vistaEstado('seguimiento.f', { q: '', sit: '', con: '', tipo: '' });
+  const f = vistaEstado('seguimiento.f', { q: '', sit: '', con: '', tipo: '', arch: '' });
   if (!['contactos', 'notas'].includes(vista)) vista = 'contactos';
   const seg = h('div', { class: 'segmented', role: 'tablist' }, [...(verContactos ? [['contactos', 'Contactos (captación)']] : []), ['notas', 'Anotaciones de alumnos']].map(([k, l]) =>
     h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('seguimiento.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); f.q = ''; pintar(); } }, l)));
   const buscar = vincular(f, 'q', h('input', { type: 'search', placeholder: 'Buscar…', oninput: (e) => { f.q = e.target.value; pintarLista(); } }));
   const aviso = crearAviso({
-    obtener: () => (vista === 'contactos' ? [['Búsqueda', busqueda(f.q)], ['Situación', f.sit], ['Cómo nos conoció', f.con]] : [['Búsqueda', busqueda(f.q)], ['Tipo', f.tipo]]),
-    limpiar: () => { f.q = ''; f.sit = ''; f.con = ''; f.tipo = ''; pintar(); },
+    obtener: () => (vista === 'contactos' ? [['Búsqueda', busqueda(f.q)], ['Situación', f.sit.split('|').filter(Boolean).join(', ')], ['Cómo nos conoció', f.con.split('|').filter(Boolean).map((v) => (v === '∅' ? 'sin indicar' : v)).join(', ')], ['Archivados', f.arch === 'si' ? 'solo archivados' : f.arch === 'todos' ? 'activos y archivados' : '']] : [['Búsqueda', busqueda(f.q)], ['Tipo', f.tipo]]),
+    limpiar: () => { f.q = ''; f.sit = ''; f.con = ''; f.tipo = ''; f.arch = ''; pintar(); },
   });
   escuchar(f, () => aviso.actualizar());
   const filtroSel = h('span', { style: 'display:contents' });
@@ -34,7 +34,8 @@ export async function renderSeguimiento(view, ctx) {
   function pintarLista() {
     const q = normalizar(f.q);
     if (vista === 'contactos') {
-      const filas = contactos.filter((c) => (!f.sit || c.situacion === f.sit) && (!f.con || c.como_nos_conocio === f.con) && (!q || normalizar(`${c.nombre} ${c.telefono || ''} ${c.comentarios || ''}`).includes(q))).sort((a, b) => (b.fecha_contacto || '').localeCompare(a.fecha_contacto || ''));
+      const sits = new Set(f.sit.split('|').filter(Boolean)); const cons = new Set(f.con.split('|').filter(Boolean));
+      const filas = contactos.filter((c) => (f.arch === 'si' ? !!c.archivado : f.arch === 'todos' ? true : !c.archivado) && (!sits.size || sits.has(c.situacion)) && (!cons.size || cons.has(c.como_nos_conocio || '∅')) && (!q || normalizar(`${c.nombre} ${c.telefono || ''} ${c.comentarios || ''}`).includes(q))).sort((a, b) => (b.fecha_contacto || '').localeCompare(a.fecha_contacto || ''));
       // desplegable de color dentro de la tabla (si puede editar); cambia el valor al momento sin abrir la ficha
       const celda = (c, campo, items, vacio) => (editor
         ? h('span', { onclick: (e) => e.stopPropagation() }, selColor(items, c[campo] || '', { vacio, label: campo, onchange: async (e) => {
@@ -63,6 +64,7 @@ export async function renderSeguimiento(view, ctx) {
         { t: 'Cómo nos conoció', s: (c) => c.como_nos_conocio || '', v: (c) => celda(c, 'como_nos_conocio', ls.como_conocio, '—') },
         { t: 'Alumno relacionado', s: (c) => (alPorId.get(c.alumno_referente_id) ? nombreAlumno(alPorId.get(c.alumno_referente_id)) : ''), v: (c) => (alPorId.get(c.alumno_referente_id) ? nombreAlumno(alPorId.get(c.alumno_referente_id)) : '') },
         { t: 'Situación', s: (c) => c.situacion || '', v: (c) => celda(c, 'situacion', ls.situacion_contacto) },
+        ...(editor ? [{ t: 'Archivar', v: (c) => h('button', { type: 'button', class: 'btn small ghost', title: c.archivado ? 'Vuelve a mostrar este contacto en la lista de activos' : 'Oculta este contacto de la lista (se puede restaurar desde «Solo archivados»)', onclick: async (e) => { e.stopPropagation(); await archivar([c], !c.archivado); } }, c.archivado ? 'Restaurar' : 'Archivar') }] : []),
       ], filas, { onClick: (c) => abrirContacto(c, { ls, alumnos, ctx, recargar }), vacio: 'No hay contactos.' }));
     } else {
       const filas = anotaciones.filter((n) => (!f.tipo || n.tipo === f.tipo) && (!q || normalizar(`${nombreAlumno(n.alumno)} ${n.texto}`).includes(q))).sort((a, b) => (b.fecha + b.created_at).localeCompare(a.fecha + a.created_at)).slice(0, 300);
@@ -72,16 +74,34 @@ export async function renderSeguimiento(view, ctx) {
       ], filas, { vacio: 'No hay anotaciones. Se escriben desde la ficha del alumno o con «+ Nueva anotación».' }));
     }
   }
+  async function archivar(lista, valor) {
+    try {
+      await api.updMany('ac_contactos', lista.map((c) => c.id), { archivado: valor, archivado_en: valor ? new Date().toISOString() : null });
+      lista.forEach((c) => { c.archivado = valor; c.archivado_en = valor ? new Date().toISOString() : null; });
+      toast(valor ? `${lista.length} contacto${lista.length === 1 ? '' : 's'} archivado${lista.length === 1 ? '' : 's'}.` : 'Contacto restaurado.'); pintarLista();
+    } catch (ex) { toast(ex.message, 'error'); }
+  }
+  function abrirArchivarAntiguos() {
+    const d = drawer({ titulo: 'Archivar contactos antiguos', ancho: 420 });
+    const n = numero(12, { placeholder: 'meses' }); const info = h('p', { class: 'small' });
+    const candidatos = () => { const lim = new Date(); lim.setMonth(lim.getMonth() - Number(n.value || 0)); const iso = lim.toISOString().slice(0, 10); return contactos.filter((c) => !c.archivado && c.fecha_contacto && c.fecha_contacto < iso); };
+    const act = () => { info.textContent = `${candidatos().length} contacto(s) activos con fecha de contacto de hace más de ${n.value || 0} meses.`; };
+    n.addEventListener('input', act); act();
+    d.cuerpo.append(h('label', { class: 'field' }, h('span', {}, 'Archivar los contactados hace más de (meses)'), n), info, h('p', { class: 'small muted' }, 'No se borra nada: quedan en «Solo archivados» y se pueden restaurar. Desde allí un administrador puede borrarlos del todo.'));
+    d.pie.append(h('span'), guardarBoton('Archivar', async () => { const l = candidatos(); if (!l.length) { toast('No hay contactos que archivar con ese criterio.'); return; } await archivar(l, true); d.cerrar(); }));
+  }
   function pintar() {
     clear(filtroSel, vista === 'contactos' ? [
-      selColor(ls.situacion_contacto, f.sit, { vacio: 'Todas las situaciones', onchange: (e) => { f.sit = e.target.value; pintarLista(); } }),
-      selColor(ls.como_conocio, f.con, { vacio: 'Cómo nos conoció (todos)', onchange: (e) => { f.con = e.target.value; pintarLista(); } }),
+      multiColor(ls.situacion_contacto, f.sit, { etiqueta: 'Situación', onchange: (v) => { f.sit = v; pintarLista(); } }),
+      multiColor(ls.como_conocio, f.con, { etiqueta: 'Cómo nos conoció', sinIndicar: '— sin indicar —', onchange: (v) => { f.con = v; pintarLista(); } }),
+      sel([['', 'Contactos activos'], ['si', 'Solo archivados'], ['todos', 'Activos y archivados']], f.arch, { onchange: (e) => { f.arch = e.target.value; pintarLista(); } }),
     ] : sel([['', 'Todos los tipos'], ...['nota', 'llamada', 'familia', 'incidencia', 'pago', 'progreso', 'tutoría'].map((s) => [s, s])], f.tipo, { onchange: (e) => { f.tipo = e.target.value; pintarLista(); } }));
     pintarLista();
   }
   const nuevo = editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => (vista === 'contactos' ? abrirContacto(null, { ls, alumnos, ctx, recargar }) : abrirNota({ alumnos, ctx, recargar })) }, '+ Nuevo') : null;
+  const antiguos = editor && verContactos ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirArchivarAntiguos() }, 'Archivar antiguos…') : null;
   const gestionar = verContactos && puedeListas ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirListas({ recargar }) }, '⚙ Listas') : null;
-  clear(view, cabecera('Seguimiento', verContactos ? 'Captación de nuevos alumnos y notas del día a día' : 'Notas del día a día de tus alumnos', verContactos ? seg : null, gestionar, nuevo), h('div', { class: 'filters filters-3b' }, buscar, filtroSel), aviso, lista);
+  clear(view, cabecera('Seguimiento', verContactos ? 'Captación de nuevos alumnos y notas del día a día' : 'Notas del día a día de tus alumnos', verContactos ? seg : null, antiguos, gestionar, nuevo), h('div', { class: 'filters filters-4' }, buscar, filtroSel), aviso, lista);
   pintar();
 }
 
@@ -138,7 +158,10 @@ function abrirContacto(c, { ls, alumnos, ctx, recargar, preset = {} }) {
   });
   guardar.disabled = !ctx.edita('ac_seguimiento');
   const borrar = c && ctx.esAdmin() ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmar({ titulo: 'Borrar contacto', texto: c.nombre, ok: 'Borrar', peligro: true })) { try { await api.del('ac_contactos', c.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } } }, 'Borrar') : h('span');
-  d.pie.append(borrar, guardar);
+  const arch = c && ctx.edita('ac_seguimiento') ? h('button', { class: 'btn', type: 'button', title: c.archivado ? 'Vuelve a mostrar este contacto en la lista de activos' : 'Oculta este contacto de la lista; se puede restaurar', onclick: async () => {
+    try { const v = !c.archivado; await api.upd('ac_contactos', c.id, { archivado: v, archivado_en: v ? new Date().toISOString() : null }); toast(v ? 'Contacto archivado.' : 'Contacto restaurado.'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); }
+  } }, c.archivado ? 'Restaurar' : 'Archivar') : null;
+  d.pie.append(h('span', { style: 'display:flex;gap:8px' }, borrar, arch), guardar);
 }
 
 // ---------- editor de las listas «Situación» y «Cómo nos conoció» ----------

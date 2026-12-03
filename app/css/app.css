@@ -857,3 +857,10 @@ table.modo-suma td:has(> input.gc-num) input { cursor: copy; pointer-events: non
 
 .ayuda-boton { position: fixed; z-index: 3000; max-width: 300px; padding: 8px 10px; border-radius: 8px; background: var(--text, #222); color: var(--bg, #fff); font-size: 12.5px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; opacity: 0; transition: opacity .15s; }
 .ayuda-boton.visible { opacity: 1; }
+
+.ms { position: relative; display: inline-block; }
+.ms-btn.ms-act { border-color: var(--primary, #2563eb); }
+.ms-panel { position: absolute; z-index: 200; top: calc(100% + 4px); left: 0; min-width: 240px; max-height: 320px; overflow: auto; padding: 8px; background: var(--surface, #fff); border: 1px solid var(--border, #ccc); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.ms-panel[hidden] { display: none; }
+.ms-cab { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.ms-op { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; }
