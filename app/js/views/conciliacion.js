@@ -29,7 +29,8 @@ async function renderConciliacion(cont, ctx) {
   const r2c = (n) => Math.round(n * 100) / 100;
   const asigRem = (m) => asignadoRemesasMov(m, movRem);
   const asigDev = (m) => r2c(devs.filter((d) => d.movimiento_id === m.id).reduce((s, d) => s + num(d.importe), 0));
-  const restTotal = (m) => r2c(restanteMov(m, enlaces) - asigRem(m) - asigDev(m));   // lo que falta por cubrir de un movimiento (facturas/abonos + remesas)
+  // El enlace con el pago original (devoluciones) es una segunda vista del mismo importe: solo cuenta para completar si no hay abono / remesas enlazados
+  const restTotal = (m) => r2c(restanteMov(m, enlaces) - asigRem(m) - (enlaces.some((e) => e.movimiento_id === m.id) || movRem.some((x) => x.movimiento_id === m.id) ? 0 : asigDev(m)));   // lo que falta por cubrir de un movimiento (facturas/abonos + remesas)
   const nombreCentro = (id) => ctx.tituloCentro(state.centros.find((c) => c.id === id)?.nombre || '');
   const nombreCuenta = (id) => cuentas.find((c) => c.id === id)?.nombre || '—';
   const f = vista('conciliacion.f', { cuenta: '', estado: 'pendiente', tipo: 'pagos', q: '', fecha: { ...FECHA_VACIA } });
@@ -442,7 +443,7 @@ async function renderConciliacion(cont, ctx) {
     const info = (p) => ({ id: p.id, texto: `${fmtFecha(p.fecha)} · ${nombreCuenta(p.cuenta_id)} · ${p.concepto || ''} · ${fmtEUR2(num(p.importe))}`, restante: r2c(Math.abs(num(p.importe)) - devuelto(p.id)), parcial: devuelto(p.id) > 0.009 });
     const imp = Math.abs(num(m.importe)), ref = new Date(m.fecha).getTime();
     const elegidos = await elegirEnlaces({
-      titulo: 'Enlazar devolución con el pago original', ancla: imp - enlaces.filter((e) => e.movimiento_id === m.id).reduce((s, e) => s + num(e.importe), 0) - asigRem(m), previos, cabecera: textoMov(m),
+      titulo: 'Enlazar devolución con el pago original', ancla: imp, previos, cabecera: textoMov(m),
       ayuda: 'Marca el pago del banco que se devuelve (puede ser más de uno). Salen los pagos de los 180 días anteriores; busca por concepto o importe.',
       buscar: (q) => {
         const t = normalizar((q || '').trim());
