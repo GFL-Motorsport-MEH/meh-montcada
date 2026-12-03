@@ -8,6 +8,7 @@ import { aNumero } from '../facturacion.js';
 
 // método -> [valor en ingresos_metodo, valor en facturación, campo manual del banco]
 const n2 = (v) => fmtEUR2(v).replace(/\s?€/, '');
+const AUTO_BANCO = { Domiciliaciones: 'domiciliacion', 'TPV / tarjeta': 'tpv', Transferencias: 'transferencia' };   // el efectivo es caja: se escribe a mano
 const METODOS = [
   ['Domiciliaciones', 'DOMICILIACION', 'Domiciliacion bancaria', 'banco_domiciliacion'],
   ['TPV / tarjeta', 'TPV / TARJETA', 'Tarjeta', 'banco_tpv'],
@@ -25,15 +26,15 @@ async function renderFactcheck(cont, ctx) {
   const [ay, am] = pers.at(-1).split('-').map(Number);
   const hasta = `${pers.at(-1)}-${String(new Date(ay, am, 0).getDate()).padStart(2, '0')}`;
   // facturación y banco llegan ya sumados por mes (no se descargan las líneas)
-  const [ingresos, metodosIng, manual, factTot, bancoTot] = await Promise.all([ctx.ingresosPagos(curso.id, curso.nombre), db.getIngresosMetodo(curso.id), db.getFactcheckManual(),
-    db.getFactcheckFacturacion(desde, hasta), db.getFactcheckBanco(desde, hasta)]);
+  const [ingresos, metodosIng, manual, factTot, bancoTot, bancoMet] = await Promise.all([ctx.ingresosPagos(curso.id, curso.nombre), db.getIngresosMetodo(curso.id), db.getFactcheckManual(),
+    db.getFactcheckFacturacion(desde, hasta), db.getFactcheckBanco(desde, hasta), db.getFactcheckBancoMetodo(desde, hasta)]);
   const ingCentro = ctx.ingresosDelCentro(ingresos);
   const delPeriodo = new Set(periodos.map((p) => p.periodo));
   const valManual = (periodo, campo) => manual.find((x) => x.periodo === periodo && x.campo === campo)?.valor;
 
   // datos automáticos por mes natural (YYYY-MM)
   function calcular() {
-    const d = new Map(periodos.map((p) => [p.periodo, { ing: 0, fact: 0, bancoAuto: 0, m: Object.fromEntries(METODOS.map(([k]) => [k, { ing: 0, fact: 0 }])) }]));
+    const d = new Map(periodos.map((p) => [p.periodo, { ing: 0, fact: 0, bancoAuto: 0, m: Object.fromEntries(METODOS.map(([k]) => [k, { ing: 0, fact: 0, banco: 0 }])) }]));
     for (const p of periodos) {
       const x = d.get(p.periodo);
       x.ing = ingCentro.filter((r) => (r.mes || '').toLowerCase() === p.mes && !/welcome/i.test(r.tipo || '')).reduce((s, r) => s + num(r.cantidad), 0);
@@ -48,6 +49,11 @@ async function renderFactcheck(cont, ctx) {
       const x = d.get(b.periodo); if (!x) continue;
       if (state.centroId && (b.centro_id || ctx.centroPrincipal()?.id) !== state.centroId) continue;
       x.bancoAuto += num(b.total);
+    }
+    for (const b of bancoMet) {
+      const x = d.get(b.periodo); if (!x) continue;
+      if (state.centroId && (b.centro_id || ctx.centroPrincipal()?.id) !== state.centroId) continue;
+      const k = Object.keys(AUTO_BANCO).find((n) => AUTO_BANCO[n] === b.metodo); if (k) x.m[k].banco += num(b.total);
     }
     return d;
   }
@@ -107,7 +113,7 @@ async function renderFactcheck(cont, ctx) {
         editable ? celdaManual(per, 'banco_total', d.get(per).bancoAuto) : eurTd(banco),
         dif(fact, ing), dif(banco, fact),
         METODOS.flatMap(([k, , , campo]) => [eurTd(sumar(f.pers, (p, x) => x.m[k].ing), 'grupo-ini'), eurTd(sumar(f.pers, (p, x) => x.m[k].fact)),
-          editable ? celdaManual(per, campo) : eurTd(sumar(f.pers, (p) => valManual(p, campo)))]));
+          editable ? celdaManual(per, campo, d.get(per).m[k].banco) : eurTd(sumar(f.pers, (p, x) => valManual(p, campo) ?? x.m[k].banco))]));
     });
     const tot = (fn) => periodos.reduce((s, p) => s + num(fn(p.periodo, d.get(p.periodo))), 0);
     const tIng = tot((p, x) => x.ing), tFact = tot((p, x) => x.fact), tBanco = tot((p, x) => bancoTotal(p, x));
@@ -119,7 +125,7 @@ async function renderFactcheck(cont, ctx) {
           METODOS.flatMap(([nom]) => [h('th', { class: 'num grupo-ini' }, 'Alumnos'), h('th', { class: 'num' }, 'Facturación'), h('th', { class: 'num' }, nom === 'Efectivo' ? 'Caja' : 'Banco')]))),
       h('tbody', {}, cuerpo),
       h('tfoot', {}, h('tr', { class: 'total' }, h('th', { scope: 'row', class: 'sticky-col' }, 'Total curso'), eurTd(tIng), eurTd(tFact), eurTd(tBanco), dif(tFact, tIng), dif(tBanco, tFact),
-        METODOS.flatMap(([k, , , campo]) => [eurTd(tot((p, x) => x.m[k].ing), 'grupo-ini'), eurTd(tot((p, x) => x.m[k].fact)), eurTd(tot((p) => valManual(p, campo)))])))))));
+        METODOS.flatMap(([k, , , campo]) => [eurTd(tot((p, x) => x.m[k].ing), 'grupo-ini'), eurTd(tot((p, x) => x.m[k].fact)), eurTd(tot((p, x) => valManual(p, campo) ?? x.m[k].banco))])))))));
     nota.textContent = 'Control alumnos = cuadrícula de Ingresos (sin Welcome pack) y cobros por modalidad. Facturación = líneas del CRM por fecha de pago (columna Cantidad). '
       + 'Banco = cobros importados en Conciliación bancaria; en vista mensual puedes escribir el importe a mano (sustituye al automático, que se ve en gris) y el desglose por método.';
     return { tIng, tFact, tBanco };

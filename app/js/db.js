@@ -245,6 +245,9 @@ export async function getFactcheckFacturacion(desde, hasta) {
 export async function getFactcheckBanco(desde, hasta) {
   return check(await supabase.rpc('factcheck_banco', { p_desde: desde, p_hasta: hasta })) || [];
 }
+export async function getFactcheckBancoMetodo(desde, hasta) {
+  return check(await supabase.rpc('factcheck_banco_metodo', { p_desde: desde, p_hasta: hasta })) || [];
+}
 export async function getFacturacion() {
   return selectAll('facturacion', FACT_COLS, (q) => q.order('fecha_pago', { ascending: false }).order('id', { ascending: true }));
 }
@@ -382,6 +385,15 @@ export async function actualizarMovimientos(ids, cambios) {
 }
 // Enlaces movimiento <-> gasto (un pago puede cubrir varias facturas y una factura puede pagarse en varios pagos)
 const MG_COLS = 'id,movimiento_id,gasto_id,importe';
+// Movimientos del banco enlazados a un gasto (para «ver con qué pago se ha conciliado»)
+export async function getVinculosGasto(gastoId) {
+  const enl = check(await supabase.from('movimiento_gastos').select('movimiento_id,importe').eq('gasto_id', gastoId));
+  if (!enl.length) return [];
+  const movs = check(await supabase.from('movimientos_banco').select('id,fecha,concepto,importe,cuenta_id').in('id', enl.map((e) => e.movimiento_id)));
+  const cuentas = check(await supabase.from('cuentas_bancarias').select('id,nombre'));
+  return enl.map((e) => { const m = movs.find((x) => x.id === e.movimiento_id) || {}; return { importe: e.importe, fecha: m.fecha, concepto: m.concepto, mov_importe: m.importe, cuenta: cuentas.find((c) => c.id === m.cuenta_id)?.nombre }; })
+    .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+}
 export async function getMovGastos() {
   return selectAll('movimiento_gastos', MG_COLS, (q) => q.order('id', { ascending: true }));
 }

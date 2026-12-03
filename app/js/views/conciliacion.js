@@ -5,6 +5,7 @@ import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as 
 import { registrarSeccion } from './control.js';
 import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarPorImporte, conciliarComisiones, comisionAbierta, familiaComision, tipoCobro, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
 import { abrirGastoForm } from './gasto-form.js';
+import { verGastosDeMov } from '../vinculos.js';
 import { abrirFactura } from '../factura-archivo.js';
 import { formatoIBAN, ibanValido } from './config.js';
 
@@ -547,7 +548,7 @@ async function renderConciliacion(cont, ctx) {
           !misRem.length && (!pago || /devol|impag|rechaz|retroc/.test(normalizar(m.concepto || ''))) ? h('button', { class: 'btn small', onclick: () => remesasDeMov(m) }, pago ? 'Devolución de remesa' : 'Remesas') : null,
           pago && !parcial ? h('button', { class: 'btn small', onclick: () => crearGasto(m) }, 'Crear gasto') : null,
           parcial ? h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Quitar enlaces') : h('button', { class: 'btn small ghost', title: 'Traspaso entre cuentas, pago sin factura… o ignorar el movimiento', onclick: () => sinFactura(m) }, 'Sin factura / ignorar')]
-        : [m.estado === 'conciliado' ? h('button', { class: 'btn small', onclick: () => (misRem.length ? remesasDeMov(m) : vincular(m)) }, 'Editar') : null, h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Deshacer')];
+        : [m.estado === 'conciliado' ? h('button', { class: 'btn small', title: 'Ver con qué gastos o remesas está conciliado', onclick: () => verGastosDeMov(m, { enlaces, gastoPorId, movRem, nombreBanco: NOMBRE_BANCO }) }, 'Ver') : null, m.estado === 'conciliado' ? h('button', { class: 'btn small', onclick: () => (misRem.length ? remesasDeMov(m) : vincular(m)) }, 'Editar') : null, h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Deshacer')];
       if (m.estado === 'ignorado' || (m.estado === 'conciliado' && !mis.length && !misRem.length)) acciones.unshift(h('button', { class: 'btn small', onclick: () => editarComentario(m) }, m.notas ? 'Comentario' : 'Añadir comentario'));
       const enlacesTxt = mis.map((e) => { const g = porId.get(e.gasto_id); return g ? `↔ ${g.empresa}${g.factura_nr ? ' ' + g.factura_nr : ''} · ${g.concepto || ''} (${fmtEUR2(num(e.importe))}${Math.abs(num(g.cantidad)) - num(e.importe) > 0.01 ? ` de ${fmtEUR2(Math.abs(num(g.cantidad)))}` : ''})` : null; }).filter(Boolean);
       for (const x of misRem) enlacesTxt.push(`↔ Remesas ${x.mes} ${NOMBRE_BANCO[x.banco]}${x.remesa_nombre ? ' ' + x.remesa_nombre : ''} (${fmtEUR2(num(x.importe))})`);

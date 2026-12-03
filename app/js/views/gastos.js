@@ -4,6 +4,7 @@ import { h, clear, fmtEUR2, fmtFecha, fmtFechaCorta, num, MESES, MESES_CORTO, ca
 import { ordenGuardado, guardarOrden } from '../orden-compartido.js';
 import * as om from '../orden-multi.js';
 import { abrirGastoForm } from './gasto-form.js';
+import { verPagosDeGasto } from '../vinculos.js';
 import { vista, leerV, guardarV, filtroFecha, pasaFecha, fechaActiva, describirFecha, crearAviso, FECHA_VACIA } from '../vista.js';
 import { crearGastos, moverGastosACentro, actualizarGasto, getListas, agrupar, getGastosPendientes } from '../db.js';
 import { generarGastosDelMes } from './plantillas.js';
@@ -423,7 +424,7 @@ export async function renderGastos(view, ctx) {
   function celdaCheck(g, campo, label, { valor = (v) => !!v, cambios = (on) => ({ [campo]: on }) } = {}) {
     const chk = h('input', { type: 'checkbox', checked: valor(g[campo]), 'aria-label': etq(label, g) });
     chk.addEventListener('change', async () => { chk.disabled = true; if (!(await guardar(g, cambios(chk.checked), chk))) chk.checked = !chk.checked; chk.disabled = false; tituloGestoria(); });
-    const td = h('td', { class: 'center' }, chk);
+    const td = h('td', { class: 'center' }, chk, campo === 'check_banca' ? h('button', { type: 'button', class: 'link-btn small', title: 'Ver con qué pago o abono del banco está conciliado', 'aria-label': etq('Ver conciliación', g), onclick: (e) => { e.stopPropagation(); verPagosDeGasto(g); } }, '↔') : null);
     const tituloGestoria = () => { if (campo === 'fiscontal') td.title = esVerdad(g.fiscontal) ? `Enviada a la gestoría${g.fiscontal_fecha ? ' el ' + fmtFecha(g.fiscontal_fecha) : ''}` : 'Sin enviar a la gestoría'; };
     tituloGestoria();
     return td;

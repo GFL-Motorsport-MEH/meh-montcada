@@ -1,0 +1,33 @@
+// Ventana de consulta: con qué pago/abono del banco está conciliado un gasto, o con qué gastos y remesas está conciliado un movimiento.
+import { h, confirmar, fmtEUR2, fmtFecha, num } from './ui.js';
+import * as db from './db.js';
+
+function tabla(cab, filas) {
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, cab.map((t, i) => h('th', { scope: 'col', class: t === 'Importe' || t === 'Cubre' ? 'num' : '' }, t)))),
+    h('tbody', {}, filas.map((f) => h('tr', {}, f.map((c, i) => h('td', { class: cab[i] === 'Importe' || cab[i] === 'Cubre' ? 'num' : '' }, c)))))));
+}
+const mostrar = (titulo, contenido) => confirmar({ titulo, ok: 'Cerrar', texto: contenido });
+
+// Gasto -> movimientos del banco con los que se ha conciliado
+export async function verPagosDeGasto(g) {
+  let filas = [];
+  try { filas = await db.getVinculosGasto(g.id); } catch (ex) { await mostrar('Conciliación del gasto', h('p', {}, `No se ha podido consultar: ${ex.message}`)); return; }
+  const cab = h('p', { class: 'muted small' }, `${g.empresa || ''} ${g.factura_nr || ''} · ${g.concepto || ''} · ${fmtEUR2(num(g.cantidad))}`);
+  if (!filas.length) { await mostrar('Conciliación del gasto', h('div', {}, cab, h('p', {}, g.check_banca ? 'Está marcado como comprobado en el banco, pero sin detalle de movimientos enlazados.' : 'Este gasto no está conciliado con ningún movimiento del banco.'))); return; }
+  const total = filas.reduce((s, x) => s + num(x.importe), 0);
+  await mostrar(num(g.cantidad) < 0 ? 'Abono conciliado con' : 'Pagos conciliados con este gasto', h('div', {}, cab,
+    tabla(['Fecha', 'Cuenta', 'Movimiento del banco', 'Importe', 'Cubre'], filas.map((x) => [fmtFecha(x.fecha), x.cuenta || '', x.concepto || '', fmtEUR2(num(x.mov_importe)), fmtEUR2(num(x.importe))])),
+    h('p', { class: 'muted small' }, `Total cubierto: ${fmtEUR2(total)}${Math.abs(Math.abs(num(g.cantidad)) - Math.abs(total)) > 0.009 ? ` de ${fmtEUR2(Math.abs(num(g.cantidad)))}` : ''}`)));
+}
+
+// Movimiento -> gastos y remesas con los que se ha conciliado (datos ya cargados en la conciliación)
+export async function verGastosDeMov(m, { enlaces, gastoPorId, movRem, nombreBanco = {} }) {
+  const mis = enlaces.filter((e) => e.movimiento_id === m.id);
+  const rems = movRem.filter((x) => x.movimiento_id === m.id);
+  const cab = h('p', { class: 'muted small' }, `${fmtFecha(m.fecha)} · ${m.concepto || ''} · ${fmtEUR2(num(m.importe))}`);
+  const partes = [cab];
+  if (mis.length) partes.push(tabla(['Fecha factura', 'Empresa / nº', 'Concepto', 'Importe', 'Cubre'], mis.map((e) => { const g = gastoPorId().get(e.gasto_id); return g ? [fmtFecha(g.fecha_factura || g.fecha_pago), `${g.empresa || ''} ${g.factura_nr || ''}`, g.concepto || '', fmtEUR2(num(g.cantidad)), fmtEUR2(num(e.importe))] : ['', 'Gasto no encontrado', '', '', fmtEUR2(num(e.importe))]; })));
+  if (rems.length) partes.push(tabla(['Mes', 'Banco', 'Concepto', 'Importe', 'Cubre'], rems.map((x) => [x.mes, nombreBanco[x.banco] || x.banco, 'Ingreso de remesas', fmtEUR2(num(x.importe)), fmtEUR2(num(x.importe))])));
+  if (!mis.length && !rems.length) partes.push(h('p', {}, m.notas ? `Sin gastos enlazados. Comentario: ${m.notas}` : (m.estado === 'conciliado' ? 'Conciliado sin gastos enlazados (por total del mes o a mano).' : 'Este movimiento no tiene gastos enlazados.')));
+  await mostrar('Conciliado con', h('div', {}, partes));
+}
