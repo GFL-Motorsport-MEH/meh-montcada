@@ -3,10 +3,10 @@ import { h, confirmar, fmtEUR2, fmtFecha, num } from './ui.js';
 import * as db from './db.js';
 
 function tabla(cab, filas) {
-  return h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, cab.map((t, i) => h('th', { scope: 'col', class: t === 'Importe' || t === 'Cubre' ? 'num' : '' }, t)))),
+  return h('div', { class: 'table-wrap', style: 'overflow-x:auto' }, h('table', { class: 'data', style: 'width:100%;white-space:normal;font-size:.9em' }, h('thead', {}, h('tr', {}, cab.map((t, i) => h('th', { scope: 'col', class: t === 'Importe' || t === 'Cubre' ? 'num' : '' }, t)))),
     h('tbody', {}, filas.map((f) => h('tr', {}, f.map((c, i) => h('td', { class: cab[i] === 'Importe' || cab[i] === 'Cubre' ? 'num' : '' }, c)))))));
 }
-const mostrar = (titulo, contenido) => confirmar({ titulo, ok: 'Cerrar', texto: contenido });
+const mostrar = (titulo, contenido) => confirmar({ titulo, ok: 'Cerrar', texto: h('div', { class: 'ver-vinculos' }, contenido) });
 
 // Gasto -> movimientos del banco con los que se ha conciliado
 export async function verPagosDeGasto(g) {

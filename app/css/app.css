@@ -851,3 +851,6 @@ td.imp-sel { background: var(--accent-soft, #dbeafe); box-shadow: inset 0 0 0 2p
 td.imp-sel input { font-weight: 600; }
 table.modo-suma td:has(> input.gc-num) { cursor: copy; }
 table.modo-suma td:has(> input.gc-num) input { cursor: copy; pointer-events: none; }
+
+/* ventana «ver con qué está conciliado»: ancha para que no se corten las columnas */
+.dialog:has(.ver-vinculos) { width: min(980px, 94vw); }
