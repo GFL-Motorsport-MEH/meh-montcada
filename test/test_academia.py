@@ -283,6 +283,13 @@ try:
         }""")
         check(res == 860, f"Activities octubre cuenta 860 (cobrado en Pagos sustituye a lo guardado; duplicado «otro»+mensualidad cuenta una vez); salió {res}")
 
+        page.evaluate("""() => { const m = window.__mock.db; const base = m.ac_cuotas.find((c) => c.concepto === 'mensualidad' && c.estado === 'pagado');
+          m.ac_cuotas.push({ id: 'bono-1', curso_id: base.curso_id, alumno_id: base.alumno_id, concepto: 'otro', mes: 'octubre', estado: 'pagado', importe: 125 }); }""")
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_remesas"); ir(page, "ac_pagos")
+        extra = page.locator("table.ac-pg tr.ac-extra")
+        check(extra.count() >= 1 and "Bono 1 to 1" in extra.first.locator("td.ac-nom").inner_text() and "125" in extra.first.inner_text(), "Pagos: el alumno con un cobro «otro» (bono 1 to 1) sale en una segunda fila con ese pago")
+
         print("8. remesa")
         ir(page, "ac_remesas_mensuales")
         page.locator(".section-actions select").first.select_option("noviembre")

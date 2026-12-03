@@ -42,7 +42,9 @@ export async function renderPagos(view, ctx) {
   const sinInsc = alumnos.filter((a) => a.estado === 'inscrito' && !inscPor.has(a.id)).length;
   const precioWp = (a) => { const p = precios.find((x) => norm(x.nivel) === norm(a.nivel) && norm(a.nivel)); return p ? Number(p.importe) : null; };
   const importeDefecto = (a, col) => (col.c === 'welcome_pack' ? precioWp(a) ?? Number(inscPor.get(a.id)?.welcome_pack || 0) : Number(inscPor.get(a.id)?.cuota_mensual || 0));
-  const cuotaDe = (a, ci) => cuotaPor.get(`${a.id}|${COLS[ci].c}|${COLS[ci].m}`);
+  // Segunda fila del alumno con sus cobros de concepto «otro» (p. ej. bonos de clases 1 to 1, que se cobran aparte cuando se acaba el bono): así se ven de un vistazo
+  const conOtro = new Set(cuotas.filter((c) => c.concepto === 'otro').map((c) => c.alumno_id));
+  const cuotaDe = (a, ci) => (a._extra ? (COLS[ci].c === 'mensualidad' ? cuotaPor.get(`${a.id}|otro|${COLS[ci].m}`) : undefined) : cuotaPor.get(`${a.id}|${COLS[ci].c}|${COLS[ci].m}`));
 
   let rows = []; const celdas = new Map(); const seleccion = new Set();
   let ancla = null; let arrastrando = false;
@@ -77,7 +79,7 @@ export async function renderPagos(view, ctx) {
   }
 
   // ---------- celdas ----------
-  const claveSel = (a, ci) => `${a.id}|${ci}`;
+  const claveSel = (a, ci) => `${a.id}${a._extra ? '#otro' : ''}|${ci}`;
   function pintaCelda(a, ci) {
     const td = celdas.get(claveSel(a, ci)); if (!td) return;
     const c = cuotaDe(a, ci);
@@ -96,7 +98,7 @@ export async function renderPagos(view, ctx) {
   const repintar = (lista) => { const ids = new Set(lista.map((c) => c.id)); for (const a of rows) COLS.forEach((_, ci) => { const c = cuotaDe(a, ci); if (c && ids.has(c.id)) pintaCelda(a, ci); }); pintarPie(); pintarKpis(); };
 
   // ---------- acciones (sobre una celda o sobre toda la selección) ----------
-  const selCuotas = () => [...seleccion].map((k) => { const [id, ci] = k.split('|'); return cuotaPor.get(`${id}|${COLS[ci].c}|${COLS[ci].m}`); }).filter(Boolean);
+  const selCuotas = () => [...seleccion].map((k) => { const [id, ci] = k.split('|'); if (id.endsWith('#otro')) return COLS[ci].c === 'mensualidad' ? cuotaPor.get(`${id.slice(0, -5)}|otro|${COLS[ci].m}`) : undefined; return cuotaPor.get(`${id}|${COLS[ci].c}|${COLS[ci].m}`); }).filter(Boolean);
   async function aplicarA(a, ci, fn) {
     const c = cuotaDe(a, ci); if (!c) return;
     const lista = seleccion.has(claveSel(a, ci)) && seleccion.size > 1 ? selCuotas() : [c];
@@ -120,8 +122,8 @@ export async function renderPagos(view, ctx) {
   async function crearCeldas() {
     const nuevas = [];
     for (const k of seleccion) {
-      const [id, ci] = k.split('|'); const a = rows.find((x) => x.id === id); const col = COLS[ci];
-      if (!a || cuotaPor.has(`${id}|${col.c}|${col.m}`)) continue;
+      const [id, ci] = k.split('|'); const a = rows.find((x) => x.id === id && !x._extra); const col = COLS[ci];
+      if (!a || id.endsWith('#otro') || cuotaPor.has(`${id}|${col.c}|${col.m}`)) continue;
       nuevas.push({ alumno_id: id, curso_id: curso.id, concepto: col.c, mes: col.m, importe: importeDefecto(a, col), metodo_pago: a.metodo_pago || null, nivel: col.c === 'welcome_pack' ? a.nivel || null : null });
     }
     if (!nuevas.length) return;
@@ -228,9 +230,12 @@ export async function renderPagos(view, ctx) {
       && (!f.modo || a.metodo_pago === f.modo) && (!f.nivel || a.nivel === f.nivel)
       && (!f.soloPend || cuotas.some((c) => c.alumno_id === a.id && c.estado === 'pendiente' && (c.mes === '' || MESES.indexOf(c.mes) <= mi)))
       && (!f.recibo || cuotas.some((c) => c.alumno_id === a.id && c.estado === 'pagado' && !c.recibo_hecho)))
-      .sort(comparar);
+      .sort(comparar).flatMap((a) => (conOtro.has(a.id) ? [a, Object.assign(Object.create(a), { _extra: true })] : [a]));
     celdas.clear(); seleccion.clear(); ancla = null; pintarBarra();
-    clear(cuerpo, rows.map((a, r) => h('tr', { class: esBaja(a) ? 'ac-baja' : '', title: esBaja(a) ? 'Baja' : null },
+    clear(cuerpo, rows.map((a, r) => a._extra ? h('tr', { class: 'ac-extra' + (esBaja(a) ? ' ac-baja' : ''), title: 'Cobros aparte (bonos 1 to 1 y otros conceptos)' },
+      h('td', { class: 'ac-id muted' }), h('td', { class: 'ac-nom muted', title: nombreFila(a) }, '↳ Bono 1 to 1 / otros'), h('td'), h('td'), h('td'), h('td'),
+      COLS.map((_, ci) => { const td = h('td', { class: 'ac-cel', 'data-r': String(r), 'data-c': String(ci) }); celdas.set(claveSel(a, ci), td); return td; }))
+      : h('tr', { class: esBaja(a) ? 'ac-baja' : '', title: esBaja(a) ? 'Baja' : null },
       h('td', { class: 'ac-id muted' }, a.num ? (esOtro(a) ? String(Number(a.num)) : String(Math.round(a.num))) : ''),
       h('td', { class: 'ac-nom', title: nombreFila(a) }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); abrirFicha(a, ctx, refrescar); } }, nombreFila(a))),
       h('td', { class: 'ac-niv', title: [a.modalidad, a.nivel].filter(Boolean).join(' · ') }, a.nivel || ''),
