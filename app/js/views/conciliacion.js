@@ -3,7 +3,7 @@ import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, num, normaliza
 import * as db from '../db.js';
 import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as vincularCampo, FECHA_VACIA } from '../vista.js';
 import { registrarSeccion } from './control.js';
-import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarPorImporte, conciliarComisiones, comisionAbierta, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
+import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarPorImporte, conciliarComisiones, comisionAbierta, familiaComision, tipoCobro, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
 import { abrirGastoForm } from './gasto-form.js';
 import { abrirFactura } from '../factura-archivo.js';
 import { formatoIBAN, ibanValido } from './config.js';
@@ -409,7 +409,7 @@ async function renderConciliacion(cont, ctx) {
       ayuda: pago ? 'Solo salen las facturas de este centro con el mismo importe o con la empresa en el concepto. Marca todas las que paga este movimiento (puede ser 1 o varias). Si una factura se paga en 2 o más pagos, enlaza cada pago por separado con el importe que cubre.'
         : 'Marca el abono o nota de crédito que devuelve este ingreso. Busca por empresa o importe.',
       opciones: [['otrosCentros', 'Incluir otros centros']],
-      buscar: (q, op) => { const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || !comisionAbierta(g)), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } return l.map(info); },
+      buscar: (q, op) => { const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || (!comisionAbierta(g) && (num(m.importe) > 0 || !!familiaComision(m) || g.tipo !== 'Comisiones'))), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } return l.map(info); },
     });
     if (!elegidos) return;
     try {
@@ -490,7 +490,7 @@ async function renderConciliacion(cont, ctx) {
   vincularCampo(f, 'fecha', fFecha);
   const aviso = crearAviso({
     obtener: () => [['Búsqueda', f.q.trim() ? `«${f.q.trim()}»` : ''], ['Cuenta', f.cuenta ? nombreCuenta(f.cuenta) : ''], ['Estado', f.estado ? ESTADOS.find(([v]) => v === f.estado)?.[1] : ''],
-      ['Tipo', f.tipo ? (f.tipo === 'pagos' ? 'Pagos (gastos)' : 'Cobros (ingresos)') : ''], ['Fecha', describirFecha(f.fecha)]],
+      ['Tipo', f.tipo ? (f.tipo === 'pagos' ? 'Pagos (gastos)' : f.tipo === 'comisiones' ? 'Comisiones bancarias' : 'Cobros (ingresos)') : ''], ['Fecha', describirFecha(f.fecha)]],
     limpiar: () => { f.q = ''; fQ.value = ''; f.cuenta = ''; f.estado = ''; f.tipo = ''; f.fecha = { ...FECHA_VACIA }; pintarFiltros(); pintar(); },
   });
   function pintarFiltros() {
@@ -498,7 +498,7 @@ async function renderConciliacion(cont, ctx) {
       h('select', { 'aria-label': 'Cuenta', onchange: (e) => { f.cuenta = e.target.value; pintar(); } }, h('option', { value: '' }, 'Todas las cuentas'), cuentas.map((c) => h('option', { value: c.id, selected: c.id === f.cuenta }, c.nombre))),
       h('select', { 'aria-label': 'Estado', onchange: (e) => { f.estado = e.target.value; pintar(); } }, ESTADOS.map(([v, t]) => h('option', { value: v, selected: v === f.estado }, t))),
       h('select', { 'aria-label': 'Tipo de movimiento', onchange: (e) => { f.tipo = e.target.value; pintar(); } },
-        [['pagos', 'Pagos (gastos)'], ['cobros', 'Cobros (ingresos)'], ['', 'Pagos y cobros']].map(([v, t]) => h('option', { value: v, selected: v === f.tipo }, t))),
+        [['pagos', 'Pagos (gastos)'], ['comisiones', 'Comisiones bancarias'], ['cobros', 'Cobros (ingresos)'], ['', 'Todo']].map(([v, t]) => h('option', { value: v, selected: v === f.tipo }, t))),
       fFecha);
   }
   const contador = h('div', { class: 'count' });
@@ -509,7 +509,7 @@ async function renderConciliacion(cont, ctx) {
   function filtrados() {
     const q = normalizar(f.q.trim());
     return movs.filter((m) => (!f.cuenta || m.cuenta_id === f.cuenta) && (!f.estado || m.estado === f.estado)
-      && (!f.tipo || (f.tipo === 'pagos' ? num(m.importe) < 0 : num(m.importe) > 0))
+      && (!f.tipo || (f.tipo === 'comisiones' ? !!familiaComision(m) : f.tipo === 'pagos' ? num(m.importe) < 0 && !familiaComision(m) : num(m.importe) > 0))
       && (!state.centroId || (m.centro_id || ctx.centroPrincipal()?.id) === state.centroId)
       && pasaFecha(m.fecha, f.fecha)
       && (!q || normalizar(`${m.concepto} ${num(m.importe).toFixed(2).replace('.', ',')} ${m.importe}`).includes(q)))
@@ -518,14 +518,18 @@ async function renderConciliacion(cont, ctx) {
   function pintar() {
     aviso.actualizar();
     pintarRemesas();
+    pintarCobros();
     const lista = filtrados();
     const porId = gastoPorId();
     contador.textContent = `${lista.length} movimientos · ${fmtEUR2(lista.reduce((s, m) => s + num(m.importe), 0))}`;
-    const sinBanco = todosGastos().filter((g) => !g.check_banca && num(g.cantidad) > 0);
+    const sinBanco = todosGastos().filter((g) => !g.check_banca && num(g.cantidad) > 0 && g.tipo !== 'Comisiones');
+    const comsPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && familiaComision(m));
+    const comsGastosPend = todosGastos().filter((g) => g.tipo === 'Comisiones' && !g.check_banca && num(g.cantidad) > 0);
     const abonosPend = todosGastos().filter((g) => esAbono(g) && restanteGasto(g, enlaces) > 0.009).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
     const devPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) > 0 && esDevolucion(m) && restanteMov(m, enlaces) > 0.009);
     clear(resumenGastos, h('span', { class: 'chip' }, `Gastos sin confirmar en el banco: ${sinBanco.length} · ${fmtEUR2(sinBanco.reduce((s, g) => s + num(g.cantidad), 0))}`),
-      h('span', { class: 'chip' }, `Pagos del banco sin gasto: ${movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0).length}`),
+      h('span', { class: 'chip' }, `Pagos del banco sin gasto: ${movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && !familiaComision(m)).length}`),
+      comsPend.length || comsGastosPend.length ? h('button', { class: 'chip', type: 'button', title: 'Ver solo las comisiones bancarias', onclick: () => { f.tipo = 'comisiones'; f.estado = 'pendiente'; pintarFiltros(); pintar(); } }, `Comisiones: ${comsPend.length} movimientos · ${comsGastosPend.length} gastos mensuales sin conciliar`) : null,
       h('span', { class: 'chip' }, `Abonos sin ingreso en el banco: ${abonosPend.length} · ${fmtEUR2(abonosPend.reduce((s, g) => s + restanteGasto(g, enlaces), 0))}`),
       devPend.length ? h('span', { class: 'chip' }, `Devoluciones del banco sin abono: ${devPend.length}`) : null);
     clear(abonosEl, abonosPend.length ? h('details', { class: 'card abonos-pend' }, h('summary', {}, `Abonos / notas de crédito pendientes de cobrar (${abonosPend.length})`),
@@ -558,6 +562,34 @@ async function renderConciliacion(cont, ctx) {
     }) : h('tr', {}, h('td', { colspan: 6, class: 'empty' }, movs.length ? 'Ningún movimiento con estos filtros.' : 'Aún no hay extractos importados. Añade la cuenta e importa un CSV o Excel del banco.')));
     clear(pie, h('span', {}, lista.length > limite ? `Mostrando ${limite} de ${lista.length}` : ''), lista.length > limite ? h('button', { class: 'btn', onclick: () => { limite += 300; pintar(); } }, 'Mostrar más') : null);
   }
+  // Cobros por TPV y transferencia: se concilian por el total del mes y se comparan con lo cobrado según el CRM (Facturación)
+  const cobrosEl = h('div', {});
+  let crmTot = null;
+  const METODO_CRM = { tpv: 'Tarjeta', transferencia: 'Transferencia' };
+  async function pintarCobros() {
+    const meses = [...new Set(movs.filter((m) => tipoCobro(m) && m.estado !== 'ignorado').map((m) => m.fecha.slice(0, 7)))].sort().reverse().slice(0, 4);
+    if (!meses.length) { clear(cobrosEl); return; }
+    if (!crmTot) { try { crmTot = await db.getFactcheckFacturacion(`${meses.at(-1)}-01`, `${meses[0]}-31`); } catch { crmTot = []; } }
+    const filas = [];
+    for (const mes of meses) for (const tipo of ['tpv', 'transferencia']) {
+      const ms = movs.filter((m) => m.fecha.slice(0, 7) === mes && tipoCobro(m) === tipo && m.estado !== 'ignorado' && (!f.cuenta || m.cuenta_id === f.cuenta));
+      if (!ms.length) continue;
+      const banco = ms.reduce((s, m) => s + num(m.importe), 0);
+      const crm = crmTot.filter((l) => l.periodo === mes && l.metodo_pago === METODO_CRM[tipo]).reduce((s, l) => s + num(l.total), 0);
+      const pend = ms.filter((m) => m.estado === 'pendiente');
+      const dif = Math.round((banco - crm) * 100) / 100;
+      filas.push(h('tr', {}, h('td', {}, mes), h('td', {}, tipo === 'tpv' ? 'TPV' : 'Transferencias'), h('td', { class: 'num' }, String(ms.length)), h('td', { class: 'num' }, fmtEUR2(banco)), h('td', { class: 'num' }, fmtEUR2(crm)),
+        h('td', { class: `num ${Math.abs(dif) < 0.005 ? 'pos' : ''}` }, Math.abs(dif) < 0.005 ? 'Coincide' : fmtEUR2(dif)),
+        h('td', {}, pend.length ? h('button', { class: 'btn small', onclick: async () => {
+          const txt = `${pend.length} movimientos de ${tipo === 'tpv' ? 'TPV' : 'transferencias'} de ${mes} (${fmtEUR2(pend.reduce((s, m) => s + num(m.importe), 0))}) se darán por conciliados por el total del mes.${Math.abs(dif) >= 0.005 ? ` Hay una diferencia de ${fmtEUR2(dif)} con el CRM.` : ''}`;
+          if (!await confirmar({ titulo: 'Conciliar por total', ok: 'Conciliar', texto: txt })) return;
+          try { refrescarMovs(await db.actualizarMovimientos(pend.map((m) => m.id), { estado: 'conciliado', gasto_id: null })); pintarCuentas(); pintar(); toast('Movimientos conciliados por total'); } catch (ex) { toast(ex.message, 'error'); }
+        } }, `Conciliar ${pend.length} pendientes`) : h('span', { class: 'pill ok' }, 'Conciliado'))));
+    }
+    clear(cobrosEl, filas.length ? h('details', { class: 'card abonos-pend' }, h('summary', {}, 'Cobros por TPV y transferencia: total del mes frente al CRM'),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Mes', 'Tipo', 'Mov.', 'Banco', 'CRM', 'Diferencia', ''].map((t, i) => h('th', { scope: 'col', class: i >= 2 && i <= 5 ? 'num' : '' }, t)))), h('tbody', {}, filas))),
+      h('p', { class: 'muted small' }, 'El CRM suma todos los centros; usa el filtro de cuenta para comparar una sola cuenta.')) : null);
+  }
   function exportar() {
     descargarCSV('movimientos_banco.csv', [['Fecha', 'Cuenta', 'Concepto', 'Importe', 'Estado', 'Gasto vinculado', 'Centro'],
       ...filtrados().map((m) => { const por = gastoPorId(); const vinc = enlaces.filter((e) => e.movimiento_id === m.id).map((e) => { const g = por.get(e.gasto_id); return g ? `${g.empresa} ${g.factura_nr || ''} · ${g.concepto || ''} (${num(e.importe).toFixed(2).replace('.', ',')})` : ''; }).filter(Boolean).join(' + '); return [fmtFecha(m.fecha), nombreCuenta(m.cuenta_id), m.concepto, num(m.importe).toFixed(2).replace('.', ','), m.estado, vinc, nombreCentro(m.centro_id) || ctx.tituloCentro(ctx.centroPrincipal()?.nombre)]; })]);
@@ -569,7 +601,7 @@ async function renderConciliacion(cont, ctx) {
         h('button', { class: 'btn', onclick: exportar }, 'Exportar CSV'),
         h('button', { class: 'btn', onclick: () => archivo.click() }, 'Importar extracto'),
         h('button', { class: 'btn primary', onclick: autoConciliar }, 'Conciliar automáticamente'))),
-    cuentasEl, resumenGastos, abonosEl, remesasEl, filtrosEl, aviso,
+    cuentasEl, resumenGastos, abonosEl, remesasEl, cobrosEl, filtrosEl, aviso,
     h('div', { class: 'table-wrap' }, h('table', { class: 'data tabla-movs' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Fecha'), h('th', { scope: 'col' }, 'Concepto'), h('th', { scope: 'col', class: 'num' }, 'Importe'),
         state.centros.length > 1 ? h('th', { scope: 'col' }, 'Centro') : null, h('th', { scope: 'col' }, 'Estado'), h('th', { scope: 'col' }, ''))),

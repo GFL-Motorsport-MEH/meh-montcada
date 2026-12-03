@@ -6,7 +6,7 @@ import * as db from '../db.js';
 import { registrarSeccion, faltaFactura } from './control.js';
 import { crearZip, crearXlsx, descargarBlob } from '../zip.js';
 import { parsearN43, cuentaN43, esN43 } from '../n43.js';
-import { ponerClaves, resumenConciliacion, asignadoGasto, restanteGasto, esAbono } from '../banco.js';
+import { ponerClaves, tipoCobro, resumenConciliacion, asignadoGasto, restanteGasto, esAbono } from '../banco.js';
 
 const NOMBRES_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export const rangoPeriodo = (p) => { const [y, m] = p.split('-').map(Number); const fin = new Date(Date.UTC(y, m, 0)).getUTCDate(); return [`${p}-01`, `${p}-${String(fin).padStart(2, '0')}`]; };
@@ -114,6 +114,11 @@ export function hojasPaquete(d, ctx) {
     ['Cobrado según facturación (total de recibos pagados del mes)', cobrado, ''],
     ['Entradas en los bancos del mes', bancoIn, 'Movimientos importados en Conciliación'],
     ['Diferencia cobrado - banco', r2(cobrado - bancoIn), 'Efectivo, TPV que entra otro mes, etc.'],
+    ...[['tpv', 'Tarjeta', 'TPV'], ['transferencia', 'Transferencia', 'Transferencias']].flatMap(([t, met, nom]) => {
+      const b = r2(d.movs.filter((m) => tipoCobro(m) === t && m.estado !== 'ignorado').reduce((s, m) => s + num(m.importe), 0));
+      const c = r2(d.ingresos.filter((f) => f.fecha_pago && f.metodo_pago === met).reduce((s, f) => s + num(f.total), 0));
+      return [[`   ${nom}: cobrado en el banco`, b, 'Total del mes (conciliado por total)'], [`   ${nom}: cobrado según CRM`, c, ''], [`   ${nom}: diferencia banco - CRM`, r2(b - c), Math.abs(b - c) < 0.005 ? 'Coincide' : 'Revisar']];
+    }),
     [],
     ['Gastos pagados en el mes (según gastos)', pagadoGastos, ''],
     ['Salidas en los bancos del mes', bancoOut, ''],
