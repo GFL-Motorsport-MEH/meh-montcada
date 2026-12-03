@@ -1,6 +1,6 @@
-// Ayuda en todos los botones: si se deja el ratón encima más de 3 segundos aparece una descripción de para qué sirve.
+// Ayuda en todos los botones: si se deja el ratón encima más de 2 segundos aparece una descripción de para qué sirve.
 // Texto: data-ayuda del botón → su title/aria-label → el diccionario de abajo (por el texto del botón) → una frase genérica con su texto.
-const ESPERA_MS = 3000;
+const ESPERA_MS = 2000;
 
 const DICCIONARIO = [
   [/^(guardar|guardar cambios|guardar ajustes|guardar notas|guardar precios|guardar formulario|guardar gasto|guardar contraseña)/i, 'Guarda lo que has escrito o cambiado en esta pantalla.'],
