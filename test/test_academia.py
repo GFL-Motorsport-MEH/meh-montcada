@@ -809,6 +809,18 @@ try:
         check(len([x for x in db(page, "ac_alumno_grupo") if x["grupo_id"] == g91[0]["id"]]) == 2, "dos alumnos asignados")
         check(any(p["nombre"] == "Nuria" for p in db(page, "ac_profesoras")), "profesora Nuria creada")
 
+        print("12a. Control: botón Imprimir en facturas pendientes")
+        page.evaluate("""() => { const m = window.__mock.db; const cid = m.cursos[m.cursos.length - 1].id;
+          m.gastos.push({ id: 'g-p1', curso_id: cid, empresa: 'Papelería Sol', concepto: 'Material', fecha_factura: '2026-11-03', metodo_pago: 'Tarjeta', cantidad: 42.5, link_factura: null, sin_factura: null },
+                        { id: 'g-p2', curso_id: cid, empresa: 'Limpiezas Norte', concepto: 'Noviembre', fecha_factura: '2026-11-30', metodo_pago: 'Transferencia', cantidad: 180, link_factura: null, sin_factura: null }); }""")
+        ir(page, "ac_remesas"); ir(page, "control"); page.wait_for_timeout(800)
+        check(page.get_by_role("button", name="Imprimir").count() == 1, "Control · Facturas pendientes tiene el botón Imprimir")
+        page.emulate_media(media="print"); page.wait_for_timeout(200)
+        check(page.locator(".solo-imprimir").is_visible() and "Facturas pendientes de entregar" in page.locator(".solo-imprimir").inner_text(), "al imprimir sale el título con la fecha")
+        check(not page.get_by_role("button", name="Imprimir").is_visible() and not page.locator(".control-cuerpo .filters").is_visible(), "al imprimir no salen botones ni filtros")
+        check(page.locator("table.tabla-falta tbody tr").count() == 2 and not page.locator("table.tabla-falta td.acciones-falta input").first.is_visible(), "al imprimir salen las facturas pendientes sin los campos de edición")
+        page.emulate_media(media="screen"); page.wait_for_timeout(100)
+
         print("12b. Seguimiento: situación y cómo nos conoció son desplegables de colores con listas editables")
         ir(page, "ac_seguimiento")
         page.get_by_role("button", name="+ Nuevo").click(); page.wait_for_timeout(300)

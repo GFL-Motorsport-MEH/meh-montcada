@@ -163,7 +163,8 @@ async function renderFaltaFact(cont, ctx) {
 
   clear(cont,
     h('div', { class: 'section-head' }, h('div', {}, h('h2', {}, 'Facturas pendientes'), contador),
-      h('div', { class: 'section-actions' }, btnMasivo, h('button', { class: 'btn', onclick: exportar }, 'Exportar CSV'))),
+      h('div', { class: 'section-actions' }, btnMasivo, h('button', { class: 'btn', type: 'button', onclick: () => window.print(), title: 'Imprime la lista tal como se ve ahora (con los filtros y el orden elegidos), para pasarla a quien tiene que traer las facturas' }, 'Imprimir'), h('button', { class: 'btn', onclick: exportar }, 'Exportar CSV'))),
+    h('div', { class: 'solo-imprimir' }, h('strong', {}, 'Facturas pendientes de entregar'), ` · impreso el ${fmtFecha(new Date().toISOString().slice(0, 10))}`),
     h('p', { class: 'muted small' }, 'Gastos de todos los cursos sin enlace a la factura y sin marcar "sin factura" (hoja FaltaFACT). Pega el enlace o marca que no hay factura.'),
     h('div', { class: 'filters filters-4' }, h('div', { class: 'search' }, fQ), fCurso, fMet, fFecha),
     aviso,

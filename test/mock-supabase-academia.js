@@ -54,6 +54,7 @@ class Q {
   select(cols, opts) { this.cols = cols || '*'; this.ret = true; if (opts?.count) this.cnt = true; return this; }
   eq(c, v) { this.f.push((r) => r[c] === v); return this; }
   is(c, v) { this.f.push((r) => (r[c] ?? null) === v); return this; }
+  neq(c, v) { this.f.push((r) => r[c] !== v); return this; }
   or(txt) { // solo «col.is.null,col.eq.valor»
     const ps = String(txt).split(',').map((x) => x.split('.'));
     this.f.push((r) => ps.some(([c, op, v]) => (op === 'is' ? (r[c] ?? null) === null : r[c] === v)));

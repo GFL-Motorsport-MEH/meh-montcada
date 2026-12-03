@@ -864,3 +864,18 @@ table.modo-suma td:has(> input.gc-num) input { cursor: copy; pointer-events: non
 .ms-panel[hidden] { display: none; }
 .ms-cab { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .ms-op { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; }
+
+/* Control · Facturas pendientes: impresión (lista para pasar a quien tiene que traer las facturas) */
+.solo-imprimir { display: none; }
+@media print {
+  .solo-imprimir { display: block; font-size: 13px; margin-bottom: 6px; }
+  .section-head h2, .section-head .section-actions, .tabla-falta ~ *, .control-cuerpo > .muted, .control-cuerpo .filters, .control-cuerpo .muted.small { display: none !important; }
+  .control-cuerpo .section-head { margin-bottom: 4px; }
+  .control-cuerpo .section-head .count { font-size: 11px; }
+  table.tabla-falta { width: 100%; min-width: 0; font-size: 10px; border-collapse: collapse; }
+  table.tabla-falta th, table.tabla-falta td { border: 1px solid #999; padding: 4px 6px; }
+  table.tabla-falta .c-chk, table.tabla-falta th.sortable .flecha { display: none; }
+  table.tabla-falta td.acciones-falta > * { display: none !important; }
+  table.tabla-falta td.acciones-falta { min-width: 150px; }
+  table.tabla-falta .line2 { display: block; color: #444; }
+}
