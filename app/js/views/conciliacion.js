@@ -28,6 +28,7 @@ async function renderConciliacion(cont, ctx) {
   const gastoPorId = () => new Map(todosGastos().map((g) => [g.id, g]));
   const r2c = (n) => Math.round(n * 100) / 100;
   const asigRem = (m) => asignadoRemesasMov(m, movRem);
+  const TOL = 0.10;   // margen de céntimos: a veces el banco y las facturas se descuadran unos céntimos
   const asigDev = (m) => r2c(devs.filter((d) => d.movimiento_id === m.id).reduce((s, d) => s + num(d.importe), 0));
   // El enlace con el pago original (devoluciones) es una segunda vista del mismo importe: solo cuenta para completar si no hay abono / remesas enlazados
   const restTotal = (m) => r2c(restanteMov(m, enlaces) - asigRem(m) - (enlaces.some((e) => e.movimiento_id === m.id) || movRem.some((x) => x.movimiento_id === m.id) ? 0 : asigDev(m)));   // lo que falta por cubrir de un movimiento (facturas/abonos + remesas)
@@ -78,7 +79,7 @@ async function renderConciliacion(cont, ctx) {
       const mis = enlaces.filter((e) => e.movimiento_id === id);
       const conRem = movRem.some((x) => x.movimiento_id === id);
       const conDev = devs.some((d) => d.movimiento_id === id);
-      const completo = (mis.length > 0 || conRem || conDev) && Math.abs(restTotal(m)) <= 0.01;
+      const completo = (mis.length > 0 || conRem || conDev) && Math.abs(restTotal(m)) <= TOL;
       const estado = completo ? 'conciliado' : (m.estado === 'ignorado' && !mis.length && !conRem && !conDev ? 'ignorado' : 'pendiente');
       const gasto_id = mis[0]?.gasto_id || null;
       if (m.estado !== estado || (m.gasto_id || null) !== gasto_id) { const k = `${estado}|${gasto_id || ''}`; if (!porEstado.has(k)) porEstado.set(k, { estado, gasto_id, ids: [] }); porEstado.get(k).ids.push(id); }
@@ -88,7 +89,7 @@ async function renderConciliacion(cont, ctx) {
     const porId = gastoPorId();
     for (const id of gastoIds) {
       const g = porId.get(id); if (!g) continue;
-      const completo = asignadoGasto(g, enlaces) > 0.009 && Math.abs(restanteGasto(g, enlaces)) <= 0.01;
+      const completo = asignadoGasto(g, enlaces) > 0.009 && Math.abs(restanteGasto(g, enlaces)) <= TOL;
       if (completo && !g.check_banca) marcar.push(id); else if (!completo && g.check_banca) desmarcar.push(id);
     }
     if (marcar.length) refrescarGastos(await db.marcarGastosBanca(marcar, true));
@@ -121,8 +122,8 @@ async function renderConciliacion(cont, ctx) {
     const r2 = (n) => Math.round(n * 100) / 100;
     function pintarTotal() {
       const suma = r2([...sel.values()].reduce((a, b) => a + (Number(b) || 0), 0)), dif = r2(ancla - suma);
-      total.className = `small ${Math.abs(dif) <= 0.01 ? '' : dif < 0 ? 'critical' : 'muted'}`;
-      total.textContent = `Asignado ${fmtEUR2(suma)} de ${fmtEUR2(ancla)}` + (Math.abs(dif) <= 0.01 ? ' ✓' : dif > 0 ? ` · falta ${fmtEUR2(dif)} (queda como parcial)` : ` · sobran ${fmtEUR2(-dif)}: baja algún importe`);
+      total.className = `small ${Math.abs(dif) <= TOL ? '' : dif < 0 ? 'critical' : 'muted'}`;
+      total.textContent = `Asignado ${fmtEUR2(suma)} de ${fmtEUR2(ancla)}` + (Math.abs(dif) <= TOL ? (Math.abs(dif) > 0.004 ? ` ✓ (diferencia de ${fmtEUR2(Math.abs(dif))}, dentro del margen)` : ' ✓') : dif > 0 ? ` · falta ${fmtEUR2(dif)} (queda como parcial)` : ` · sobran ${fmtEUR2(-dif)}: baja algún importe`);
     }
     function pintarLista() {
       const items = new Map();
@@ -152,9 +153,9 @@ async function renderConciliacion(cont, ctx) {
       const filas = [...sel].map(([id, importe]) => ({ id, importe: Number(importe) }));
       const suma = r2(filas.reduce((a, f) => a + f.importe, 0));
       if (filas.some((f) => !(f.importe > 0))) { toast('Pon un importe mayor que 0 en cada elemento marcado.', 'error'); continue; }
-      const pasa = filas.find((f) => conocidos.get(f.id) && f.importe > conocidos.get(f.id).restante + 0.01);
+      const pasa = filas.find((f) => conocidos.get(f.id) && f.importe > conocidos.get(f.id).restante + TOL);
       if (pasa) { toast(`«${conocidos.get(pasa.id).texto}» solo tiene ${fmtEUR2(conocidos.get(pasa.id).restante)} por cubrir.`, 'error'); continue; }
-      if (suma > ancla + 0.01) { toast(`Lo asignado (${fmtEUR2(suma)}) supera el importe a cubrir (${fmtEUR2(ancla)}).`, 'error'); continue; }
+      if (suma > ancla + TOL) { toast(`Lo asignado (${fmtEUR2(suma)}) supera el importe a cubrir (${fmtEUR2(ancla)}).`, 'error'); continue; }
       return filas;
     }
   }
@@ -422,13 +423,26 @@ async function renderConciliacion(cont, ctx) {
     const previoDe = (g) => previos.get(g.id) || 0;
     const principal = ctx.centroPrincipal()?.id || null, alias = aprenderAlias(enlaces, movs, todosGastos());
     const info = (g) => ({ id: g.id, link: String(g.link_factura || '').trim() || null, texto: textoGasto(g), motivo: pago ? motivoGasto(g, m, enlaces, alias) : '', restante: Math.round((restanteGasto(g, enlaces) + previoDe(g)) * 100) / 100, parcial: asignadoGasto(g, enlaces) - previoDe(g) > 0.009 });
+    // Seguridad Social (cotización 001): se paga a mes vencido; se compara con el total de «SS mes» del mes anterior
+    const MESES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const esSSmov = pago && /seguridad social.*cotizacion 001/.test(normalizar(m.concepto || ''));
+    let ssPrev = [], cabeceraSS = '';
+    if (esSSmov) {
+      const d = new Date(`${m.fecha.slice(0, 7)}-01T12:00:00`); d.setMonth(d.getMonth() - 1);
+      const prev = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      ssPrev = todosGastos().filter((g) => g.subcategoria_texto === 'Seguridad Social' && (g.fecha_factura || g.fecha_pago || '').slice(0, 7) === prev && num(g.cantidad) > 0)
+        .sort((a, b) => num(b.cantidad) - num(a.cantidad));
+      const tot = r2c(ssPrev.reduce((s, g) => s + num(g.cantidad), 0)), dif = r2c(Math.abs(num(m.importe)) - tot);
+      cabeceraSS = ` — Seguridad Social de ${MESES_N[d.getMonth()]}: ${ssPrev.length} gastos, total ${fmtEUR2(tot)} · pagado ${fmtEUR2(Math.abs(num(m.importe)))} · ${Math.abs(dif) <= TOL ? (Math.abs(dif) < 0.005 ? 'cuadra' : `diferencia de ${fmtEUR2(Math.abs(dif))}, dentro del margen`) : `diferencia ${fmtEUR2(dif)}`}`;
+      if (!previos.size) for (const g of ssPrev) { const r = r2c(restanteGasto(g, enlaces)); if (r > 0.009) previos.set(g.id, r); }
+    }
     const elegidos = await elegirEnlaces({
       titulo: pago ? 'Enlazar pago con facturas' : 'Enlazar ingreso con abonos / notas de crédito', ancla: Math.abs(num(m.importe)) - asigRem(m), previos,
-      cabecera: textoMov(m),
+      cabecera: textoMov(m) + cabeceraSS,
       ayuda: pago ? 'Solo salen las facturas de este centro con el mismo importe o con la empresa en el concepto. Marca todas las que paga este movimiento (puede ser 1 o varias). Si una factura se paga en 2 o más pagos, enlaza cada pago por separado con el importe que cubre.'
         : 'Marca el abono o nota de crédito que devuelve este ingreso. Busca por empresa o importe.',
       opciones: [['otrosCentros', 'Incluir otros centros']],
-      buscar: (q, op) => { const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || (!comisionAbierta(g) && (num(m.importe) > 0 || !!familiaComision(m) || g.tipo !== 'Comisiones'))), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } return l.map(info); },
+      buscar: (q, op) => { if (esSSmov && !(q || '').trim()) return ssPrev.map((g) => ({ ...info(g), motivo: 'Seguridad Social del mes anterior' })); const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || (!comisionAbierta(g) && (num(m.importe) > 0 || !!familiaComision(m) || g.tipo !== 'Comisiones'))), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } return l.map(info); },
     });
     if (!elegidos) return;
     try {
