@@ -32,7 +32,7 @@ export async function renderPagos(view, ctx) {
   const f = vistaEstado('pagos.f', { q: '', soloPend: false, modo: '', nivel: '', recibo: '' });
   // orden por varias columnas: el último clic manda y los anteriores desempatan (p. ej. ID y luego Modo pago → por modo y, dentro, por ID)
   let pila = [{ k: 'nombre', dir: 1 }];
-  { const g = ordenGuardado('pagos'); const l = g?.pila ? om.deGuardado(g.pila, (k) => (typeof k === 'string' ? k : null)) : (g && g.k ? [{ k: g.k, dir: g.dir === -1 ? -1 : 1 }] : []); if (l.length) pila = l; }
+  { const g = ordenGuardado('pagos'); const l = g?.pila ? om.deGuardado(g.pila, (k) => (typeof k === 'string' ? k : null)) : (g && g.k ? [{ k: g.k, dir: g.dir === -1 ? -1 : 1 }] : []); if (g?.pila) pila = l; else if (l.length) pila = l; }
   const RANGO = { pendiente: 0, devuelto: 1, pagado: 2, exento: 3 };
   const esOtro = (a) => Number(a.num) > 0 && Number(a.num) < 1; // filas 0.x del Excel: Camps, Scape Room, Story Time, Other, Recogidas (conceptos, no alumnos: nunca son baja)
   const esBaja = (a) => !esOtro(a) && (a.estado === 'baja' || a.estado === 'antiguo' || /baja/i.test(a.metodo_pago || '')); // en gris, como en el Excel
@@ -66,15 +66,16 @@ export async function renderPagos(view, ctx) {
   const mini = (k, l) => { kv[k] = h('b', {}); return h('span', { class: 'ac-mini' }, l + ': ', kv[k]); };
   let verMet = (() => { try { return localStorage.getItem('ac_pagos_met') !== '0'; } catch { return true; } })();
   const btnMet = h('button', { type: 'button', class: 'btn small', title: 'Mostrar u ocultar el resumen por método de pago', onclick: () => { verMet = !verMet; try { localStorage.setItem('ac_pagos_met', verMet ? '1' : '0'); } catch { /* sin almacenamiento */ } aplicaMet(); } });
-  const aplicaMet = () => { for (const r of filasMet) r.hidden = !verMet; btnMet.textContent = verMet ? 'Ocultar resumen por método' : 'Mostrar resumen por método'; btnMet.setAttribute('aria-pressed', String(verMet)); };
-  const kpisEl = h('div', { class: 'ac-minis' }, mini('rec', 'Recibos por hacer'), mini('al', 'Alumnos (sin 1 to 1, 0.x ni Empresas)'), btnMet);
+  const aplicaMet = () => { for (const r of filasMet) r.hidden = !verMet; btnMet.textContent = verMet ? 'Ocultar resumen por método' : 'Mostrar resumen por método'; btnMet.setAttribute('aria-pressed', String(verMet)); const cr = resumen.querySelector('.ac-caret'); if (cr) cr.textContent = verMet ? '▾' : '▸'; };
+  const ordenEl = h('span', { class: 'ac-orden' });
+  const kpisEl = h('div', { class: 'ac-minis' }, mini('rec', 'Recibos por hacer'), mini('al', 'Alumnos (sin 1 to 1, 0.x ni Empresas)'), ordenEl, btnMet);
   // alumnos contables: ID distinto, sin 0.x (conceptos), sin 1 to 1 ni Empresas
   const contable = (a) => !esOtro(a) && !/^(1\s*to\s*1|empresas?)$/i.test((a.modalidad || '').trim());
   const METS = [['Domiciliacion', /^domicil/i], ['Transferencia', /^transf/i], ['TPV / Tarjeta', /^(tpv|tarjeta)/i], ['Efectivo', /^efect/i], ['Otros / sin método', null]];
   const metIdx = (c) => { const m = (c.metodo_pago || '').trim(); const i = METS.findIndex(([, re]) => re && re.test(m)); return i < 0 ? METS.length - 1 : i; };
   const filasMet = METS.map(([n]) => h('tr', { class: 'ac-resumen ac-met' }));
   function pintarMetodos() {
-    const col = (c) => { const t = totales(c); return h('th', { class: 'num' + (t.total ? '' : ' vacio'), title: `Cobrado ${fmtEUR2(t.pagado)} de ${fmtEUR2(t.total)}` }, t.total ? [h('b', {}, fmtN(t.pagado)), h('span', { class: 'ac-de' }, `/${fmtN(t.total)}`)] : ''); };
+    const col = (c) => { const t = totales(c); return h('th', { class: 'num' + (t.total ? (t.pagado >= t.total - 0.005 ? ' ok' : ' falta') : ' vacio'), title: `Cobrado ${fmtEUR2(t.pagado)} de ${fmtEUR2(t.total)}` }, t.total ? [h('b', {}, fmtN(t.pagado)), h('span', { class: 'ac-de' }, fmtN(t.total))] : ''); };
     METS.forEach(([n], i) => clear(filasMet[i], h('th', { colspan: 6, class: 'l' }, n), COLS.map((k) => col(cuotas.filter((c) => metIdx(c) === i && (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro')) && c.mes === k.m)))));
   }
   function pintarKpis() {
@@ -84,8 +85,8 @@ export async function renderPagos(view, ctx) {
   }
   const resumen = h('tr', { class: 'ac-resumen' });
   function pintarPie() {
-    const col = (c) => { const t = totales(c); return h('th', { class: 'num', title: `Cobrado ${fmtEUR2(t.pagado)} de ${fmtEUR2(t.total)} · pendiente ${fmtEUR2(t.total - t.pagado)}` }, h('b', {}, fmtN(t.pagado)), h('span', { class: 'ac-de' }, `/${fmtN(t.total)}`)); };
-    clear(resumen, h('th', { colspan: 6, class: 'l' }, 'Cobrado / total (€)'), COLS.map((k) => col(cuotas.filter((c) => (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro')) && c.mes === k.m))));
+    const col = (c) => { const t = totales(c); return h('th', { class: 'num' + (t.total ? (t.pagado >= t.total - 0.005 ? ' ok' : ' falta') : ' vacio'), title: `Cobrado ${fmtEUR2(t.pagado)} de ${fmtEUR2(t.total)} · pendiente ${fmtEUR2(t.total - t.pagado)}` }, t.total ? [h('b', {}, fmtN(t.pagado)), h('span', { class: 'ac-de' }, fmtN(t.total))] : ''); };
+    clear(resumen, h('th', { colspan: 6, class: 'l ac-tog', title: 'Mostrar u ocultar el desglose por método de pago', onclick: () => btnMet.click() }, 'Cobrado / total (€) ', h('span', { class: 'ac-caret' }, verMet ? '▾' : '▸')), COLS.map((k) => col(cuotas.filter((c) => (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro')) && c.mes === k.m))));
   }
 
   // ---------- celdas ----------
@@ -234,8 +235,18 @@ export async function renderPagos(view, ctx) {
     return cmpPila(x, y) || porNombre(x, y);
   }
   const cabs = new Map();
-  function ordenar(k) { pila = om.pulsar(pila, k, 1); cmpPila = om.comparar(pila, cmpCol); guardarOrden('pagos', { k: pila[0].k, dir: pila[0].dir, pila }); pintarFlechas(); pintar(); }
-  function pintarFlechas() { for (const [k, th] of cabs) { th.querySelector('.ac-fl').textContent = om.flecha(pila, k); th.setAttribute('aria-sort', om.ariaSort(pila, k)); } }
+  // Clic: solo esa columna (▲ → ▼ → sin orden). Mayús/Ctrl+clic: añade la columna como criterio de desempate.
+  function ordenar(k, e) {
+    if (e && (e.shiftKey || e.ctrlKey || e.metaKey)) pila = om.pulsar(pila, k, 1, true);
+    else { const u = pila.length === 1 && pila[0].k === k ? pila[0] : null; pila = !u ? [{ k, dir: 1 }] : u.dir === 1 ? [{ k, dir: -1 }] : []; }
+    aplicarOrden();
+  }
+  function aplicarOrden() { cmpPila = om.comparar(pila, cmpCol); guardarOrden('pagos', { k: pila[0]?.k ?? null, dir: pila[0]?.dir ?? 1, pila }); pintarFlechas(); pintar(); }
+  function pintarFlechas() {
+    for (const [k, th] of cabs) { th.querySelector('.ac-fl').textContent = om.flecha(pila, k); th.setAttribute('aria-sort', om.ariaSort(pila, k)); }
+    const nom = (k) => (cabs.get(k)?.firstChild?.textContent || String(k)).trim();
+    clear(ordenEl, pila.length ? [h('span', {}, 'Orden: ' + pila.map((x) => nom(x.k) + (x.dir > 0 ? ' ▲' : ' ▼')).join(' · ')), h('button', { type: 'button', class: 'btn small', title: 'Quitar todo el orden', onclick: () => { pila = []; aplicarOrden(); } }, '✕ Quitar orden')] : h('span', { class: 'ac-orden-sin' }, 'Sin orden (clic en una cabecera; Mayús+clic para añadir criterios)'));
+  }
   function pintar() {
     const q = normalizar(f.q); const mi = MESES.indexOf(mesActual());
     rows = filasBase.filter((a) => (!q || normalizar(nombreAlumno(a)).includes(q) || String(a.num || '') === f.q.trim())
@@ -338,7 +349,7 @@ export async function renderPagos(view, ctx) {
     }));
   }
 
-  const th = (k, t, cls, extra) => { const el = h('th', { class: 'ac-ord ' + (cls || ''), title: 'Clic para ordenar', onclick: () => ordenar(k) }, t, h('span', { class: 'ac-fl' }), extra || null); cabs.set(k, el); return el; };
+  const th = (k, t, cls, extra) => { const el = h('th', { class: 'ac-ord ' + (cls || ''), title: 'Clic: ordenar ▲ → ▼ → sin orden · Mayús+clic: añadir criterio', onclick: (e) => ordenar(k, e) }, t, h('span', { class: 'ac-fl' }), extra || null); cabs.set(k, el); return el; };
   const tb = h('table', { class: 'data ac-pg' },
     h('colgroup', {}, ['38px', '210px', '60px', '64px', '96px', '54px'].map((w) => h('col', { style: `width:${w}` })), COLS.map(() => h('col'))),
     h('thead', {}, ...filasMet, resumen, h('tr', {}, th('num', 'ID'), th('nombre', 'Alumno', 'l'), th('nivel', 'Nivel'), th('curso', 'Curso'), th('modo', 'Modo pago'), th('cuota', 'Cuota'),
@@ -354,7 +365,7 @@ export async function renderPagos(view, ctx) {
   const aviso = avisoFiltros(f, { claves: ['q', 'modo', 'nivel', 'recibo', 'soloPend'],
     etiquetas: { q: 'Búsqueda', modo: 'Modo de pago', nivel: 'Nivel', recibo: 'Recibos', soloPend: 'Solo con pagos pendientes hasta este mes' },
     formato: { q: busqueda, recibo: (v) => (v ? 'cobrados sin recibo hecho' : '') }, alLimpiar: () => pintar() });
-  pintar(); pintarPie(); pintarKpis(); aplicaMet();
+  pintar(); pintarPie(); pintarKpis(); aplicaMet(); pintarFlechas();
   clear(view,
     cabecera(`Pagos · ${curso.nombre}`, 'Por mes: cuantía · P (pagado) · R (recibo hecho). Arrastra o usa Ctrl/Mayús+clic para elegir varias celdas.', mesSel, btnGen, btnWp, btnPrecios, zoomBox, h('a', { class: 'btn small', href: '#/ac_pagos_importar' }, 'Importar del CRM'), ctx.veAlgo('fact') ? h('a', { class: 'btn small', href: '#/ingresos', title: 'El cuadro de Ingresos se rellena con los pagos marcados aquí' }, 'Ver Resumen de Pagos →') : null),
     sinInsc ? h('div', { class: 'banner warn' }, `${sinInsc} alumnos inscritos todavía no tienen cuota fijada en este curso: escribe su cuota en la fila (si no aparecen aquí, ábrelos desde Alumnos).`) : null,
