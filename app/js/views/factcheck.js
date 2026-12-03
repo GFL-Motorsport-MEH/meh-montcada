@@ -116,7 +116,7 @@ async function renderFactcheck(cont, ctx) {
         h('tr', {}, h('th', { class: 'sticky-col', rowspan: 2 }, modo === 'mes' ? 'Mes' : 'Trimestre'), h('th', { colspan: 5, class: 'grupo' }, 'Ingresos totales (€)'),
           METODOS.map(([k]) => h('th', { colspan: 3, class: 'grupo grupo-ini' }, k))),
         h('tr', {}, ['Control alumnos', 'Facturación', 'Banco', 'Fact. − alumnos', 'Banco − fact.'].map((t) => h('th', { class: 'num' }, t)),
-          METODOS.flatMap(() => [h('th', { class: 'num grupo-ini' }, 'Alumnos'), h('th', { class: 'num' }, 'Facturación'), h('th', { class: 'num' }, 'Banco')]))),
+          METODOS.flatMap(([nom]) => [h('th', { class: 'num grupo-ini' }, 'Alumnos'), h('th', { class: 'num' }, 'Facturación'), h('th', { class: 'num' }, nom === 'Efectivo' ? 'Caja' : 'Banco')]))),
       h('tbody', {}, cuerpo),
       h('tfoot', {}, h('tr', { class: 'total' }, h('th', { scope: 'row', class: 'sticky-col' }, 'Total curso'), eurTd(tIng), eurTd(tFact), eurTd(tBanco), dif(tFact, tIng), dif(tBanco, tFact),
         METODOS.flatMap(([k, , , campo]) => [eurTd(tot((p, x) => x.m[k].ing), 'grupo-ini'), eurTd(tot((p, x) => x.m[k].fact)), eurTd(tot((p) => valManual(p, campo)))])))))));
