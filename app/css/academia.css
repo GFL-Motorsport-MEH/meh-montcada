@@ -542,3 +542,6 @@ tr.ac-resumen.ac-met th b { display: inline; font-size: 10px; }
 tr.ac-resumen.ac-met .ac-de { display: inline; font-size: 8px; }
 tr.ac-met[hidden] { display: none; }
 .ac-minis .btn { margin-left: auto; padding: 1px 8px; font-size: 11px; }
+
+table.ac-pg td.ac-nom button.ac-mas { margin-left: 6px; padding: 0 5px; line-height: 1.2; border: 1px solid var(--border, #ccc); border-radius: 4px; background: transparent; color: var(--text-muted); cursor: pointer; opacity: .35; }
+table.ac-pg tr:hover td.ac-nom button.ac-mas { opacity: 1; }

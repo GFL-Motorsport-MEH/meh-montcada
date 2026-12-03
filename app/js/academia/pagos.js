@@ -43,8 +43,15 @@ export async function renderPagos(view, ctx) {
   const precioWp = (a) => { const p = precios.find((x) => norm(x.nivel) === norm(a.nivel) && norm(a.nivel)); return p ? Number(p.importe) : null; };
   const importeDefecto = (a, col) => (col.c === 'welcome_pack' ? precioWp(a) ?? Number(inscPor.get(a.id)?.welcome_pack || 0) : Number(inscPor.get(a.id)?.cuota_mensual || 0));
   // Segunda fila del alumno con sus cobros de concepto «otro» (p. ej. bonos de clases 1 to 1, que se cobran aparte cuando se acaba el bono): así se ven de un vistazo
-  const conOtro = new Set(cuotas.filter((c) => c.concepto === 'otro').map((c) => c.alumno_id));
-  const cuotaDe = (a, ci) => (a._extra ? (COLS[ci].c === 'mensualidad' ? cuotaPor.get(`${a.id}|otro|${COLS[ci].m}`) : undefined) : cuotaPor.get(`${a.id}|${COLS[ci].c}|${COLS[ci].m}`));
+  // (solo los alumnos que tienen un cobro «otro» distinto de la mensualidad; las filas 0.x ya muestran su cobro en la fila principal; con el botón + de la fila se añade a mano)
+  const alPor = new Map(alumnos.map((a) => [a.id, a]));
+  const esDup = (c) => { const m = cuotaPor.get(`${c.alumno_id}|mensualidad|${c.mes}`); return !!m && Number(m.importe) === Number(c.importe) && m.estado === c.estado; };
+  const conOtro = new Set(cuotas.filter((c) => c.concepto === 'otro' && !esOtro(alPor.get(c.alumno_id) || {}) && !esDup(c)).map((c) => c.alumno_id));
+  const cuotaDe = (a, ci) => {
+    const col = COLS[ci];
+    if (a._extra) return col.c === 'mensualidad' ? cuotaPor.get(`${a.id}|otro|${col.m}`) : undefined;
+    return cuotaPor.get(`${a.id}|${col.c}|${col.m}`) || (esOtro(a) && col.c === 'mensualidad' ? cuotaPor.get(`${a.id}|otro|${col.m}`) : undefined);
+  };
 
   let rows = []; const celdas = new Map(); const seleccion = new Set();
   let ancla = null; let arrastrando = false;
@@ -122,9 +129,11 @@ export async function renderPagos(view, ctx) {
   async function crearCeldas() {
     const nuevas = [];
     for (const k of seleccion) {
-      const [id, ci] = k.split('|'); const a = rows.find((x) => x.id === id && !x._extra); const col = COLS[ci];
-      if (!a || id.endsWith('#otro') || cuotaPor.has(`${id}|${col.c}|${col.m}`)) continue;
-      nuevas.push({ alumno_id: id, curso_id: curso.id, concepto: col.c, mes: col.m, importe: importeDefecto(a, col), metodo_pago: a.metodo_pago || null, nivel: col.c === 'welcome_pack' ? a.nivel || null : null });
+      const [rid, ci] = k.split('|'); const extra = rid.endsWith('#otro'); const id = extra ? rid.slice(0, -5) : rid; const a = rows.find((x) => x.id === id && !x._extra); const col = COLS[ci];
+      if (!a || (extra && col.c !== 'mensualidad')) continue;
+      const concepto = extra ? 'otro' : col.c;
+      if (cuotaPor.has(`${id}|${concepto}|${col.m}`)) continue;
+      nuevas.push({ alumno_id: id, curso_id: curso.id, concepto, mes: col.m, importe: extra ? 0 : importeDefecto(a, col), metodo_pago: a.metodo_pago || null, nivel: concepto === 'welcome_pack' ? a.nivel || null : null });
     }
     if (!nuevas.length) return;
     const creadas = await api.insMany('ac_cuotas', nuevas, { onConflict: 'alumno_id,curso_id,concepto,mes', ignorar: true });
@@ -230,14 +239,15 @@ export async function renderPagos(view, ctx) {
       && (!f.modo || a.metodo_pago === f.modo) && (!f.nivel || a.nivel === f.nivel)
       && (!f.soloPend || cuotas.some((c) => c.alumno_id === a.id && c.estado === 'pendiente' && (c.mes === '' || MESES.indexOf(c.mes) <= mi)))
       && (!f.recibo || cuotas.some((c) => c.alumno_id === a.id && c.estado === 'pagado' && !c.recibo_hecho)))
-      .sort(comparar).flatMap((a) => (conOtro.has(a.id) ? [a, Object.assign(Object.create(a), { _extra: true })] : [a]));
+      .sort(comparar).flatMap((a) => (conOtro.has(a.id) && !esOtro(a) ? [a, Object.assign(Object.create(a), { _extra: true })] : [a]));
     celdas.clear(); seleccion.clear(); ancla = null; pintarBarra();
     clear(cuerpo, rows.map((a, r) => a._extra ? h('tr', { class: 'ac-extra' + (esBaja(a) ? ' ac-baja' : ''), title: 'Cobros aparte (bonos 1 to 1 y otros conceptos)' },
       h('td', { class: 'ac-id muted' }), h('td', { class: 'ac-nom muted', title: nombreFila(a) }, '↳ Bono 1 to 1 / otros'), h('td'), h('td'), h('td'), h('td'),
       COLS.map((_, ci) => { const td = h('td', { class: 'ac-cel', 'data-r': String(r), 'data-c': String(ci) }); celdas.set(claveSel(a, ci), td); return td; }))
       : h('tr', { class: esBaja(a) ? 'ac-baja' : '', title: esBaja(a) ? 'Baja' : null },
       h('td', { class: 'ac-id muted' }, a.num ? (esOtro(a) ? String(Number(a.num)) : String(Math.round(a.num))) : ''),
-      h('td', { class: 'ac-nom', title: nombreFila(a) }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); abrirFicha(a, ctx, refrescar); } }, nombreFila(a))),
+      h('td', { class: 'ac-nom', title: nombreFila(a) }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); abrirFicha(a, ctx, refrescar); } }, nombreFila(a)),
+        editor && !esOtro(a) && !conOtro.has(a.id) ? h('button', { type: 'button', class: 'ac-mas', title: 'Añadir una segunda fila para cobros aparte (bono 1 to 1…)', 'aria-label': `Añadir fila de cobro aparte de ${nombreAlumno(a)}`, onclick: () => { conOtro.add(a.id); pintar(); } }, '+') : null),
       h('td', { class: 'ac-niv', title: [a.modalidad, a.nivel].filter(Boolean).join(' · ') }, a.nivel || ''),
       h('td', { class: 'ac-niv' + (/1\s*to\s*1/i.test(cursoTxt(a)) ? ' ac-1to1' : ''), title: cursoTxt(a) }, cursoTxt(a)),
       modoPago(a),
