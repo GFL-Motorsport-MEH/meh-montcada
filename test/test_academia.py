@@ -820,6 +820,11 @@ try:
         check(not page.get_by_role("button", name="Imprimir").is_visible() and not page.locator(".control-cuerpo .filters").is_visible(), "al imprimir no salen botones ni filtros")
         check(page.locator("table.tabla-falta tbody tr").count() == 2 and not page.locator("table.tabla-falta td.acciones-falta input").first.is_visible(), "al imprimir salen las facturas pendientes sin los campos de edición")
         page.emulate_media(media="screen"); page.wait_for_timeout(100)
+        page.get_by_role("tab", name="Conciliación bancaria").click(); page.wait_for_timeout(800)
+        check(page.get_by_role("button", name="Imprimir").count() == 1, "Conciliación bancaria tiene el botón Imprimir")
+        page.emulate_media(media="print"); page.wait_for_timeout(200)
+        check(page.locator(".solo-imprimir").is_visible() and "Conciliación bancaria" in page.locator(".solo-imprimir").inner_text() and not page.locator(".control-cuerpo .filters").is_visible() and not page.get_by_role("button", name="Imprimir").is_visible(), "Conciliación: al imprimir sale el título y no salen botones ni filtros")
+        page.emulate_media(media="screen"); page.wait_for_timeout(100)
 
         print("12b. Seguimiento: situación y cómo nos conoció son desplegables de colores con listas editables")
         ir(page, "ac_seguimiento")
