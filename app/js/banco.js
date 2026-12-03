@@ -82,7 +82,7 @@ const distFecha = (g, fecha) => Math.min(...[g.fecha_pago, g.fecha_factura].filt
 const r2 = (n) => Math.round(n * 100) / 100;
 export const asignadoGasto = (g, enlaces) => r2(enlaces.filter((e) => e.gasto_id === g.id).reduce((s, e) => s + num(e.importe), 0));
 export const asignadoMov = (m, enlaces) => r2(enlaces.filter((e) => e.movimiento_id === m.id).reduce((s, e) => s + num(e.importe), 0));
-export const restanteGasto = (g, enlaces) => r2(Math.abs(num(g.cantidad)) - asignadoGasto(g, enlaces));
+export const restanteGasto = (g, enlaces) => r2(Math.abs(num(g.cantidad)) - asignadoGasto(g, enlaces) - num(g.efectivo_parcial));
 export const restanteMov = (m, enlaces) => r2(Math.abs(num(m.importe)) - asignadoMov(m, enlaces));
 export const esAbono = (g) => num(g.cantidad) < 0;
 export const esDevolucion = (m) => /devoluc/.test(normalizar(m.concepto || ''));
