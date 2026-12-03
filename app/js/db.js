@@ -385,6 +385,16 @@ export async function actualizarMovimientos(ids, cambios) {
 }
 // Enlaces movimiento <-> gasto (un pago puede cubrir varias facturas y una factura puede pagarse en varios pagos)
 const MG_COLS = 'id,movimiento_id,gasto_id,importe';
+// Devoluciones: un ingreso del banco enlazado con el pago original que devuelve
+const MD_COLS = 'id,movimiento_id,pago_id,importe';
+export async function getMovDevoluciones() { return selectAll('movimiento_devoluciones', MD_COLS, (q) => q.order('id', { ascending: true })); }
+export async function reemplazarDevoluciones(movimiento_id, filas) {
+  check(await supabase.from('movimiento_devoluciones').delete().eq('movimiento_id', movimiento_id).select('id'));
+  return filas.length ? check(await supabase.from('movimiento_devoluciones').insert(filas).select(MD_COLS)) : [];
+}
+export async function quitarDevolucionesMov(ids) {
+  for (let i = 0; i < ids.length; i += 100) check(await supabase.from('movimiento_devoluciones').delete().in('movimiento_id', ids.slice(i, i + 100)).select('id'));
+}
 // Movimientos del banco enlazados a un gasto (para «ver con qué pago se ha conciliado»)
 export async function getVinculosGasto(gastoId) {
   const enl = check(await supabase.from('movimiento_gastos').select('movimiento_id,importe').eq('gasto_id', gastoId));

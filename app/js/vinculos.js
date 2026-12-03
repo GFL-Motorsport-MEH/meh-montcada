@@ -21,13 +21,15 @@ export async function verPagosDeGasto(g) {
 }
 
 // Movimiento -> gastos y remesas con los que se ha conciliado (datos ya cargados en la conciliación)
-export async function verGastosDeMov(m, { enlaces, gastoPorId, movRem, nombreBanco = {} }) {
+export async function verGastosDeMov(m, { enlaces, gastoPorId, movRem, devs = [], movs = [], nombreBanco = {} }) {
   const mis = enlaces.filter((e) => e.movimiento_id === m.id);
   const rems = movRem.filter((x) => x.movimiento_id === m.id);
   const cab = h('p', { class: 'muted small' }, `${fmtFecha(m.fecha)} · ${m.concepto || ''} · ${fmtEUR2(num(m.importe))}`);
   const partes = [cab];
   if (mis.length) partes.push(tabla(['Fecha factura', 'Empresa / nº', 'Concepto', 'Importe', 'Cubre'], mis.map((e) => { const g = gastoPorId().get(e.gasto_id); return g ? [fmtFecha(g.fecha_factura || g.fecha_pago), `${g.empresa || ''} ${g.factura_nr || ''}`, g.concepto || '', fmtEUR2(num(g.cantidad)), fmtEUR2(num(e.importe))] : ['', 'Gasto no encontrado', '', '', fmtEUR2(num(e.importe))]; })));
   if (rems.length) partes.push(tabla(['Mes', 'Banco', 'Concepto', 'Importe', 'Cubre'], rems.map((x) => [x.mes, nombreBanco[x.banco] || x.banco, 'Ingreso de remesas', fmtEUR2(num(x.importe)), fmtEUR2(num(x.importe))])));
-  if (!mis.length && !rems.length) partes.push(h('p', {}, m.notas ? `Sin gastos enlazados. Comentario: ${m.notas}` : (m.estado === 'conciliado' ? 'Conciliado sin gastos enlazados (por total del mes o a mano).' : 'Este movimiento no tiene gastos enlazados.')));
+  const dev = devs.filter((d) => d.movimiento_id === m.id || d.pago_id === m.id);
+  if (dev.length) partes.push(tabla(['Fecha', 'Movimiento del banco', 'Relación', 'Importe', 'Cubre'], dev.map((d) => { const otro = movs.find((x) => x.id === (d.movimiento_id === m.id ? d.pago_id : d.movimiento_id)) || {}; return [fmtFecha(otro.fecha), otro.concepto || '', d.movimiento_id === m.id ? 'Pago que devuelve' : 'Devolución recibida', fmtEUR2(num(otro.importe)), fmtEUR2(num(d.importe))]; })));
+  if (!mis.length && !rems.length && !dev.length) partes.push(h('p', {}, m.notas ? `Sin gastos enlazados. Comentario: ${m.notas}` : (m.estado === 'conciliado' ? 'Conciliado sin gastos enlazados (por total del mes o a mano).' : 'Este movimiento no tiene gastos enlazados.')));
   await mostrar('Conciliado con', h('div', {}, partes));
 }

@@ -18,6 +18,8 @@ async function renderConciliacion(cont, ctx) {
   const admin = ctx.esAdmin();
   const [cuentas, movs, enlaces, movRem, envios] = await Promise.all([db.getCuentas(), state.movimientos ? Promise.resolve(state.movimientos) : db.getMovimientos(), state.movGastos ? Promise.resolve(state.movGastos) : db.getMovGastos(),
     state.movRemesas ? Promise.resolve(state.movRemesas) : db.getMovRemesas().catch(() => []), db.getRemesaEnvios().catch(() => [])]);
+  const devs = state.movDevs || await db.getMovDevoluciones().catch(() => []);
+  state.movDevs = devs;   // devoluciones enlazadas con el pago original (se modifica en el sitio)
   state.movRemesas = movRem;   // ingresos de remesas enlazados (se modifica en el sitio)
   state.movimientos = movs; state.movGastos = enlaces;   // `enlaces` se modifica siempre en el sitio: lo comparten Conciliación y Gestoría
   const gastosPorCurso = new Map();
@@ -26,7 +28,8 @@ async function renderConciliacion(cont, ctx) {
   const gastoPorId = () => new Map(todosGastos().map((g) => [g.id, g]));
   const r2c = (n) => Math.round(n * 100) / 100;
   const asigRem = (m) => asignadoRemesasMov(m, movRem);
-  const restTotal = (m) => r2c(restanteMov(m, enlaces) - asigRem(m));   // lo que falta por cubrir de un movimiento (facturas/abonos + remesas)
+  const asigDev = (m) => r2c(devs.filter((d) => d.movimiento_id === m.id).reduce((s, d) => s + num(d.importe), 0));
+  const restTotal = (m) => r2c(restanteMov(m, enlaces) - asigRem(m) - asigDev(m));   // lo que falta por cubrir de un movimiento (facturas/abonos + remesas)
   const nombreCentro = (id) => ctx.tituloCentro(state.centros.find((c) => c.id === id)?.nombre || '');
   const nombreCuenta = (id) => cuentas.find((c) => c.id === id)?.nombre || '—';
   const f = vista('conciliacion.f', { cuenta: '', estado: 'pendiente', tipo: 'pagos', q: '', fecha: { ...FECHA_VACIA } });
@@ -73,8 +76,9 @@ async function renderConciliacion(cont, ctx) {
       const m = movs.find((x) => x.id === id); if (!m) continue;
       const mis = enlaces.filter((e) => e.movimiento_id === id);
       const conRem = movRem.some((x) => x.movimiento_id === id);
-      const completo = (mis.length > 0 || conRem) && Math.abs(restTotal(m)) <= 0.01;
-      const estado = completo ? 'conciliado' : (m.estado === 'ignorado' && !mis.length && !conRem ? 'ignorado' : 'pendiente');
+      const conDev = devs.some((d) => d.movimiento_id === id);
+      const completo = (mis.length > 0 || conRem || conDev) && Math.abs(restTotal(m)) <= 0.01;
+      const estado = completo ? 'conciliado' : (m.estado === 'ignorado' && !mis.length && !conRem && !conDev ? 'ignorado' : 'pendiente');
       const gasto_id = mis[0]?.gasto_id || null;
       if (m.estado !== estado || (m.gasto_id || null) !== gasto_id) { const k = `${estado}|${gasto_id || ''}`; if (!porEstado.has(k)) porEstado.set(k, { estado, gasto_id, ids: [] }); porEstado.get(k).ids.push(id); }
     }
@@ -99,6 +103,7 @@ async function renderConciliacion(cont, ctx) {
   }
   async function quitarEnlacesDe(movId) {
     await db.quitarEnlacesMov([movId]);
+    if (devs.some((d) => d.movimiento_id === movId)) { await db.quitarDevolucionesMov([movId]); for (let i = devs.length - 1; i >= 0; i--) if (devs[i].movimiento_id === movId) devs.splice(i, 1); }
     if (movRem.some((x) => x.movimiento_id === movId)) { await db.quitarMovRemesasMov([movId]); for (let i = movRem.length - 1; i >= 0; i--) if (movRem[i].movimiento_id === movId) movRem.splice(i, 1); }
     return recalcular(aplicarLocal({ quitarMovs: [movId] }));
   }
@@ -430,6 +435,31 @@ async function renderConciliacion(cont, ctx) {
       toast(elegidos.length ? 'Movimiento enlazado' : 'Enlaces quitados'); pintarCuentas(); pintar();
     } catch (ex) { toast(ex.message, 'error'); }
   }
+  // Un ingreso que devuelve un pago: se enlaza con el pago original del banco (además o en lugar del abono / nota de crédito)
+  async function vincularPago(m) {
+    const previos = new Map(devs.filter((d) => d.movimiento_id === m.id).map((d) => [d.pago_id, num(d.importe)]));
+    const devuelto = (id) => r2c(devs.filter((d) => d.pago_id === id && d.movimiento_id !== m.id).reduce((s, d) => s + num(d.importe), 0));
+    const info = (p) => ({ id: p.id, texto: `${fmtFecha(p.fecha)} · ${nombreCuenta(p.cuenta_id)} · ${p.concepto || ''} · ${fmtEUR2(num(p.importe))}`, restante: r2c(Math.abs(num(p.importe)) - devuelto(p.id)), parcial: devuelto(p.id) > 0.009 });
+    const imp = Math.abs(num(m.importe)), ref = new Date(m.fecha).getTime();
+    const elegidos = await elegirEnlaces({
+      titulo: 'Enlazar devolución con el pago original', ancla: imp - enlaces.filter((e) => e.movimiento_id === m.id).reduce((s, e) => s + num(e.importe), 0) - asigRem(m), previos, cabecera: textoMov(m),
+      ayuda: 'Marca el pago del banco que se devuelve (puede ser más de uno). Salen los pagos de los 180 días anteriores; busca por concepto o importe.',
+      buscar: (q) => {
+        const t = normalizar((q || '').trim());
+        return movs.filter((p) => previos.has(p.id) || (num(p.importe) < 0 && !familiaComision(p) && new Date(p.fecha).getTime() <= ref && ref - new Date(p.fecha).getTime() <= 180 * 864e5
+          && (t ? normalizar(`${p.concepto} ${num(p.importe).toFixed(2).replace('.', ',')}`).includes(t) : (Math.abs(Math.abs(num(p.importe)) - imp) < 0.005 || normalizar(p.concepto || '').split(' ').some((w) => w.length > 4 && normalizar(m.concepto || '').includes(w))))))
+          .sort((a, b) => Math.abs(Math.abs(num(a.importe)) - imp) - Math.abs(Math.abs(num(b.importe)) - imp) || b.fecha.localeCompare(a.fecha)).slice(0, 40).map(info);
+      },
+    });
+    if (!elegidos) return;
+    try {
+      const nuevas = await db.reemplazarDevoluciones(m.id, elegidos.map((e) => ({ movimiento_id: m.id, pago_id: e.id, importe: e.importe })));
+      for (let i = devs.length - 1; i >= 0; i--) if (devs[i].movimiento_id === m.id) devs.splice(i, 1);
+      devs.push(...nuevas);
+      await recalcular({ movIds: [m.id], gastoIds: [] });
+      toast(elegidos.length ? 'Devolución enlazada con el pago' : 'Enlace con el pago quitado'); pintarCuentas(); pintar();
+    } catch (ex) { toast(ex.message, 'error'); }
+  }
   // Desde un abono: buscar el ingreso del banco que lo devuelve
   async function buscarIngresoDeAbono(g) {
     const previos = new Map(enlaces.filter((e) => e.gasto_id === g.id).map((e) => [e.movimiento_id, num(e.importe)]));
@@ -472,7 +502,7 @@ async function renderConciliacion(cont, ctx) {
   }
   async function cambiarEstado(m, estado, comentario) {
     try {
-      const tieneEnlaces = enlaces.some((e) => e.movimiento_id === m.id) || movRem.some((x) => x.movimiento_id === m.id);
+      const tieneEnlaces = enlaces.some((e) => e.movimiento_id === m.id) || movRem.some((x) => x.movimiento_id === m.id) || devs.some((d) => d.movimiento_id === m.id);
       if (tieneEnlaces) await quitarEnlacesDe(m.id);   // quita los enlaces y recalcula las facturas afectadas
       const mm = movs.find((x) => x.id === m.id) || m;
       const cambios = { estado, gasto_id: null };
@@ -559,11 +589,16 @@ async function renderConciliacion(cont, ctx) {
           !misRem.length || mis.length ? h('button', { class: 'btn small', onclick: () => vincular(m) }, pago ? (parcial ? 'Editar enlaces' : 'Vincular') : (mis.length ? 'Editar abono' : 'Vincular abono')) : null,
           !misRem.length && (!pago || /devol|impag|rechaz|retroc/.test(normalizar(m.concepto || ''))) ? h('button', { class: 'btn small', onclick: () => remesasDeMov(m) }, pago ? 'Devolución de remesa' : 'Remesas') : null,
           pago && !parcial ? h('button', { class: 'btn small', onclick: () => crearGasto(m) }, 'Crear gasto') : null,
+          !pago && !misRem.length ? h('button', { class: 'btn small', title: 'Enlazar con el pago del banco que devuelve', onclick: () => vincularPago(m) }, devs.some((d) => d.movimiento_id === m.id) ? 'Editar pago devuelto' : 'Devuelve un pago') : null,
           !pago && !misRem.length && !mis.length ? h('button', { class: 'btn small', title: 'Contarlo como cobro por TPV, transferencia o domiciliación', onclick: () => comoCobro(m) }, 'Cobro por…') : null,
           parcial ? h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Quitar enlaces') : h('button', { class: 'btn small ghost', title: 'Traspaso entre cuentas, pago sin factura… o ignorar el movimiento', onclick: () => sinFactura(m) }, 'Sin factura / ignorar')]
-        : [m.estado === 'conciliado' ? h('button', { class: 'btn small', title: 'Ver con qué gastos o remesas está conciliado', onclick: () => verGastosDeMov(m, { enlaces, gastoPorId, movRem, nombreBanco: NOMBRE_BANCO }) }, 'Ver') : null, m.estado === 'conciliado' ? h('button', { class: 'btn small', onclick: () => (misRem.length ? remesasDeMov(m) : vincular(m)) }, 'Editar') : null, m.estado === 'conciliado' && !pago && !misRem.length && !mis.length ? h('button', { class: 'btn small', onclick: () => comoCobro(m) }, 'Cobro por…') : null, h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Deshacer')];
+        : [m.estado === 'conciliado' ? h('button', { class: 'btn small', title: 'Ver con qué gastos o remesas está conciliado', onclick: () => verGastosDeMov(m, { enlaces, gastoPorId, movRem, devs, movs, nombreBanco: NOMBRE_BANCO }) }, 'Ver') : null, m.estado === 'conciliado' ? h('button', { class: 'btn small', onclick: () => (misRem.length ? remesasDeMov(m) : vincular(m)) }, 'Editar') : null, m.estado === 'conciliado' && !pago && !misRem.length && !mis.length && !devs.some((d) => d.movimiento_id === m.id) ? h('button', { class: 'btn small', onclick: () => comoCobro(m) }, 'Cobro por…') : null, m.estado === 'conciliado' && !pago && !misRem.length && devs.some((d) => d.movimiento_id === m.id) ? h('button', { class: 'btn small', onclick: () => vincularPago(m) }, 'Editar pago devuelto') : null, h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Deshacer')];
       if (m.estado === 'ignorado' || (m.estado === 'conciliado' && !mis.length && !misRem.length)) acciones.unshift(h('button', { class: 'btn small', onclick: () => editarComentario(m) }, m.notas ? 'Comentario' : 'Añadir comentario'));
       const enlacesTxt = mis.map((e) => { const g = porId.get(e.gasto_id); return g ? `↔ ${g.empresa}${g.factura_nr ? ' ' + g.factura_nr : ''} · ${g.concepto || ''} (${fmtEUR2(num(e.importe))}${Math.abs(num(g.cantidad)) - num(e.importe) > 0.01 ? ` de ${fmtEUR2(Math.abs(num(g.cantidad)))}` : ''})` : null; }).filter(Boolean);
+      for (const d of devs) {
+        if (d.movimiento_id === m.id) { const p = movs.find((x) => x.id === d.pago_id); if (p) enlacesTxt.push(`↩ devuelve pago ${fmtFecha(p.fecha)} ${p.concepto || ''} (${fmtEUR2(num(d.importe))})`); }
+        else if (d.pago_id === m.id) { const r = movs.find((x) => x.id === d.movimiento_id); if (r) enlacesTxt.push(`↪ devuelto ${fmtEUR2(num(d.importe))} el ${fmtFecha(r.fecha)}`); }
+      }
       for (const x of misRem) enlacesTxt.push(`↔ Remesas ${x.mes} ${NOMBRE_BANCO[x.banco]}${x.remesa_nombre ? ' ' + x.remesa_nombre : ''} (${fmtEUR2(num(x.importe))})`);
       const cen = state.centros.length > 1 ? h('select', { class: 'select-celda', 'aria-label': `Centro del movimiento ${m.concepto || ''}`, onchange: (e) => moverCentro(m, e.target.value) },
         h('option', { value: '' }, ctx.tituloCentro(ctx.centroPrincipal()?.nombre)), state.centros.filter((c) => !c.principal).map((c) => h('option', { value: c.id, selected: c.id === m.centro_id }, ctx.tituloCentro(c.nombre)))) : null;
