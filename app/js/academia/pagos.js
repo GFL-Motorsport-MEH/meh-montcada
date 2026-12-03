@@ -76,17 +76,17 @@ export async function renderPagos(view, ctx) {
   const filasMet = METS.map(([n]) => h('tr', { class: 'ac-resumen ac-met' }));
   function pintarMetodos() {
     const col = (c) => { const t = totales(c); return h('th', { class: 'num' + (t.total ? (t.pagado >= t.total - 0.005 ? ' ok' : ' falta') : ' vacio'), title: `Cobrado ${fmtEUR2(t.pagado)} de ${fmtEUR2(t.total)}` }, t.total ? [h('b', {}, fmtN(t.pagado)), h('span', { class: 'ac-de' }, fmtN(t.total))] : ''); };
-    METS.forEach(([n], i) => clear(filasMet[i], h('th', { colspan: 6, class: 'l' }, n), COLS.map((k) => col(cuotas.filter((c) => metIdx(c) === i && (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro')) && c.mes === k.m)))));
+    METS.forEach(([n], i) => clear(filasMet[i], h('th', { colspan: 6, class: 'l' }, n), COLS.map((k) => col(cuotas.filter((c) => metIdx(c) === i && (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro' && !esDup(c))) && c.mes === k.m)))));
   }
   function pintarKpis() {
-    kv.rec.textContent = String(cuotas.filter((c) => c.estado === 'pagado' && !c.recibo_hecho).length);
+    kv.rec.textContent = String(cuotas.filter((c) => c.estado === 'pagado' && !c.recibo_hecho && !(c.concepto === 'otro' && esDup(c))).length);
     kv.al.textContent = String(new Set(filasBase.filter(contable).map((a) => a.num ?? a.id)).size);
     pintarMetodos();
   }
   const resumen = h('tr', { class: 'ac-resumen' });
   function pintarPie() {
     const col = (c) => { const t = totales(c); return h('th', { class: 'num' + (t.total ? (t.pagado >= t.total - 0.005 ? ' ok' : ' falta') : ' vacio'), title: `Cobrado ${fmtEUR2(t.pagado)} de ${fmtEUR2(t.total)} · pendiente ${fmtEUR2(t.total - t.pagado)}` }, t.total ? [h('b', {}, fmtN(t.pagado)), h('span', { class: 'ac-de' }, fmtN(t.total))] : ''); };
-    clear(resumen, h('th', { colspan: 6, class: 'l ac-tog', title: 'Mostrar u ocultar el desglose por método de pago', onclick: () => btnMet.click() }, 'Cobrado / total (€) ', h('span', { class: 'ac-caret' }, verMet ? '▾' : '▸')), COLS.map((k) => col(cuotas.filter((c) => (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro')) && c.mes === k.m))));
+    clear(resumen, h('th', { colspan: 6, class: 'l ac-tog', title: 'Mostrar u ocultar el desglose por método de pago', onclick: () => btnMet.click() }, 'Cobrado / total (€) ', h('span', { class: 'ac-caret' }, verMet ? '▾' : '▸')), COLS.map((k) => col(cuotas.filter((c) => (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro' && !esDup(c))) && c.mes === k.m))));
   }
 
   // ---------- celdas ----------
