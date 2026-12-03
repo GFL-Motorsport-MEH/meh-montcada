@@ -11,6 +11,7 @@ import { formatoIBAN, ibanValido } from './config.js';
 const ESTADOS = [['pendiente', 'Pendientes'], ['conciliado', 'Conciliados'], ['ignorado', 'Ignorados'], ['', 'Todos']];
 
 async function renderConciliacion(cont, ctx) {
+  ctx.cargarSugerencias(); // para los desplegables (empresa, tipo…) de «Crear gasto»
   clear(cont, cargando());
   const { state } = ctx;
   const admin = ctx.esAdmin();
