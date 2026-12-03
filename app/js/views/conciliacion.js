@@ -610,6 +610,7 @@ async function renderConciliacion(cont, ctx) {
     aviso.actualizar();
     pintarRemesas();
     pintarCobros();
+    pintarControl();
     const lista = filtrados();
     const porId = gastoPorId();
     contador.textContent = `${lista.length} movimientos · ${fmtEUR2(lista.reduce((s, m) => s + num(m.importe), 0))}`;
@@ -694,6 +695,48 @@ async function renderConciliacion(cont, ctx) {
     if (!ok) return;
     try { refrescarMovs(await db.actualizarMovimientos([m.id], { metodo_cobro: sel.value || null, estado: 'conciliado' })); pintarCuentas(); pintar(); toast('Cobro guardado'); } catch (ex) { toast(ex.message, 'error'); }
   }
+  // Control mensual: de un vistazo qué gastos no tienen pago del banco y qué pagos del banco no tienen gasto, por mes (con lista para buscar)
+  const controlEl = h('div', {});
+  let mesCtrl = null, qCtrl = '';
+  function pintarControl() {
+    const hoy = new Date().toISOString().slice(0, 10), mesHoy = hoy.slice(0, 7);
+    const fg = (g) => g.fecha_pago || g.fecha_factura || '';
+    const cuenta = (g) => num(g.cantidad) > 0 && fg(g) && fg(g) <= hoy && !/efectivo|caja/i.test(g.metodo_pago || '') && !(g.tipo === 'Comisiones' && comisionAbierta(g));
+    const gastos = todosGastos().filter(cuenta);
+    const pagado = (g) => !!g.check_banca || (asignadoGasto(g, enlaces) > 0.009 && Math.abs(restanteGasto(g, enlaces)) <= TOL);
+    const pagosSin = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && (!state.centroId || (m.centro_id || ctx.centroPrincipal()?.id) === state.centroId));
+    const meses = [...new Set([...gastos.map((g) => fg(g).slice(0, 7)), ...pagosSin.map((m) => m.fecha.slice(0, 7))])].filter((x) => x <= mesHoy).sort().reverse().slice(0, 8);
+    if (!meses.length) { clear(controlEl); return; }
+    const filas = meses.map((mes) => {
+      const gm = gastos.filter((g) => fg(g).slice(0, 7) === mes), sin = gm.filter((g) => !pagado(g)), ps = pagosSin.filter((m) => m.fecha.slice(0, 7) === mes);
+      const eur = (l, k) => fmtEUR2(l.reduce((a, x) => a + Math.abs(num(x[k])), 0));
+      const ok = !sin.length && !ps.length;
+      return h('tr', { class: mesCtrl === mes ? 'fila-activa' : '', style: 'cursor:pointer', title: 'Ver cuáles son', onclick: () => { mesCtrl = mesCtrl === mes ? null : mes; qCtrl = ''; pintarControl(); } },
+        h('td', {}, mes), h('td', { class: 'num' }, String(gm.length)), h('td', { class: 'num' }, String(gm.length - sin.length)),
+        h('td', { class: `num ${sin.length ? 'critical' : ''}` }, sin.length ? `${sin.length} · ${eur(sin, 'cantidad')}` : '—'),
+        h('td', { class: `num ${ps.length ? 'critical' : ''}` }, ps.length ? `${ps.length} · ${eur(ps, 'importe')}` : '—'),
+        h('td', {}, h('span', { class: `pill ${ok ? 'ok' : 'warn'}` }, ok ? 'Al día' : 'Faltan')));
+    });
+    let detalle = null;
+    if (mesCtrl) {
+      const q = normalizar(qCtrl.trim());
+      const gm = gastos.filter((g) => fg(g).slice(0, 7) === mesCtrl && !pagado(g)).sort((a, b) => num(b.cantidad) - num(a.cantidad));
+      const ps = pagosSin.filter((m) => m.fecha.slice(0, 7) === mesCtrl);
+      const buscar = h('input', { type: 'search', placeholder: 'Buscar por empresa, concepto o importe…', 'aria-label': 'Buscar en lo que falta', value: qCtrl, oninput: (e) => { qCtrl = e.target.value; pintarControl(); const i = controlEl.querySelector('input[type=search]'); if (i) { i.focus(); i.setSelectionRange(qCtrl.length, qCtrl.length); } } });
+      const pasa = (t) => !q || normalizar(t).includes(q);
+      const lg = gm.filter((g) => pasa(`${g.empresa} ${g.concepto} ${g.factura_nr || ''} ${num(g.cantidad).toFixed(2).replace('.', ',')}`));
+      const lp = ps.filter((m) => pasa(`${m.concepto} ${num(m.importe).toFixed(2).replace('.', ',')}`));
+      detalle = h('div', { class: 'enlazar' }, h('h4', {}, `Qué falta en ${mesCtrl}`), buscar,
+        h('p', { class: 'small' }, h('strong', {}, `Gastos sin pago del banco (${lg.length}${lg.length !== gm.length ? ` de ${gm.length}` : ''})`)),
+        lg.length ? h('ul', { class: 'lista-pares' }, lg.slice(0, 80).map((g) => h('li', {}, `${textoGasto(g)}${asignadoGasto(g, enlaces) > 0.009 ? ` · cubierto ${fmtEUR2(asignadoGasto(g, enlaces))} de ${fmtEUR2(num(g.cantidad))}` : ''}`))) : h('p', { class: 'muted small' }, 'Ninguno.'),
+        h('p', { class: 'small' }, h('strong', {}, `Pagos del banco sin gasto (${lp.length}${lp.length !== ps.length ? ` de ${ps.length}` : ''})`)),
+        lp.length ? h('ul', { class: 'lista-pares' }, lp.slice(0, 80).map((m) => h('li', {}, `${textoMov(m)} · ${nombreCuenta(m.cuenta_id)}`))) : h('p', { class: 'muted small' }, 'Ninguno.'));
+    }
+    clear(controlEl, h('details', { class: 'card abonos-pend', open: !!mesCtrl },
+      h('summary', {}, 'Control mensual: gastos sin pago del banco y pagos sin gasto'),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Mes', 'Gastos', 'Con pago', 'Sin pago', 'Pagos banco sin gasto', ''].map((t, i) => h('th', { scope: 'col', class: i >= 1 && i <= 4 ? 'num' : '' }, t)))), h('tbody', {}, filas))),
+      h('p', { class: 'muted small' }, 'No cuenta lo que aún no ha llegado a su fecha, el efectivo ni las comisiones del mes en curso. Pulsa un mes para ver cuáles son.'), detalle));
+  }
   function exportar() {
     descargarCSV('movimientos_banco.csv', [['Fecha', 'Cuenta', 'Concepto', 'Importe', 'Estado', 'Gasto vinculado', 'Centro'],
       ...filtrados().map((m) => { const por = gastoPorId(); const vinc = enlaces.filter((e) => e.movimiento_id === m.id).map((e) => { const g = por.get(e.gasto_id); return g ? `${g.empresa} ${g.factura_nr || ''} · ${g.concepto || ''} (${num(e.importe).toFixed(2).replace('.', ',')})` : ''; }).filter(Boolean).join(' + '); return [fmtFecha(m.fecha), nombreCuenta(m.cuenta_id), m.concepto, num(m.importe).toFixed(2).replace('.', ','), m.estado, vinc, nombreCentro(m.centro_id) || ctx.tituloCentro(ctx.centroPrincipal()?.nombre)]; })]);
@@ -705,7 +748,7 @@ async function renderConciliacion(cont, ctx) {
         h('button', { class: 'btn', onclick: exportar }, 'Exportar CSV'),
         h('button', { class: 'btn', onclick: () => archivo.click() }, 'Importar extracto'),
         h('button', { class: 'btn primary', onclick: autoConciliar }, 'Conciliar automáticamente'))),
-    cuentasEl, resumenGastos, abonosEl, remesasEl, cobrosEl, filtrosEl, aviso,
+    cuentasEl, resumenGastos, controlEl, abonosEl, remesasEl, cobrosEl, filtrosEl, aviso,
     h('div', { class: 'table-wrap' }, h('table', { class: 'data tabla-movs' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Fecha'), h('th', { scope: 'col' }, 'Concepto'), h('th', { scope: 'col', class: 'num' }, 'Importe'),
         state.centros.length > 1 ? h('th', { scope: 'col' }, 'Centro') : null, h('th', { scope: 'col' }, 'Estado'), h('th', { scope: 'col' }, ''))),
