@@ -349,7 +349,7 @@ export async function borrarPlantilla(id) {
 
 // ---------- conciliación bancaria ----------
 const CTA_COLS = 'id,nombre,banco,iban,referencia,centro_id,activo,orden';
-const MOV_COLS = 'id,cuenta_id,fecha,fecha_valor,concepto,importe,saldo,clave,estado,gasto_id,centro_id,notas,archivo';
+const MOV_COLS = 'id,cuenta_id,fecha,fecha_valor,concepto,importe,saldo,clave,estado,gasto_id,centro_id,notas,archivo,metodo_cobro';
 export async function getCuentas() {
   return check(await supabase.from('cuentas_bancarias').select(CTA_COLS).order('orden', { ascending: true }));
 }

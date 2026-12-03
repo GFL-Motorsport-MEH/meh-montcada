@@ -476,9 +476,10 @@ async function renderConciliacion(cont, ctx) {
       if (tieneEnlaces) await quitarEnlacesDe(m.id);   // quita los enlaces y recalcula las facturas afectadas
       const mm = movs.find((x) => x.id === m.id) || m;
       const cambios = { estado, gasto_id: null };
+      if (estado === 'pendiente' && mm.metodo_cobro) cambios.metodo_cobro = null;
       if (comentario !== undefined) cambios.notas = comentario || null;
       else if (!tieneEnlaces && mm.notas && estado === 'pendiente') cambios.notas = null;   // el comentario era el motivo de darlo por conciliado / ignorarlo
-      if (mm.estado !== estado || mm.gasto_id || ('notas' in cambios && (mm.notas || null) !== cambios.notas)) refrescarMovs(await db.actualizarMovimientos([m.id], cambios));
+      if (mm.estado !== estado || mm.gasto_id || 'metodo_cobro' in cambios || ('notas' in cambios && (mm.notas || null) !== cambios.notas)) refrescarMovs(await db.actualizarMovimientos([m.id], cambios));
       pintarCuentas(); pintar();
     } catch (ex) { toast(ex.message, 'error'); }
   }
@@ -558,8 +559,9 @@ async function renderConciliacion(cont, ctx) {
           !misRem.length || mis.length ? h('button', { class: 'btn small', onclick: () => vincular(m) }, pago ? (parcial ? 'Editar enlaces' : 'Vincular') : (mis.length ? 'Editar abono' : 'Vincular abono')) : null,
           !misRem.length && (!pago || /devol|impag|rechaz|retroc/.test(normalizar(m.concepto || ''))) ? h('button', { class: 'btn small', onclick: () => remesasDeMov(m) }, pago ? 'Devolución de remesa' : 'Remesas') : null,
           pago && !parcial ? h('button', { class: 'btn small', onclick: () => crearGasto(m) }, 'Crear gasto') : null,
+          !pago && !misRem.length && !mis.length ? h('button', { class: 'btn small', title: 'Contarlo como cobro por TPV, transferencia o domiciliación', onclick: () => comoCobro(m) }, 'Cobro por…') : null,
           parcial ? h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Quitar enlaces') : h('button', { class: 'btn small ghost', title: 'Traspaso entre cuentas, pago sin factura… o ignorar el movimiento', onclick: () => sinFactura(m) }, 'Sin factura / ignorar')]
-        : [m.estado === 'conciliado' ? h('button', { class: 'btn small', title: 'Ver con qué gastos o remesas está conciliado', onclick: () => verGastosDeMov(m, { enlaces, gastoPorId, movRem, nombreBanco: NOMBRE_BANCO }) }, 'Ver') : null, m.estado === 'conciliado' ? h('button', { class: 'btn small', onclick: () => (misRem.length ? remesasDeMov(m) : vincular(m)) }, 'Editar') : null, h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Deshacer')];
+        : [m.estado === 'conciliado' ? h('button', { class: 'btn small', title: 'Ver con qué gastos o remesas está conciliado', onclick: () => verGastosDeMov(m, { enlaces, gastoPorId, movRem, nombreBanco: NOMBRE_BANCO }) }, 'Ver') : null, m.estado === 'conciliado' ? h('button', { class: 'btn small', onclick: () => (misRem.length ? remesasDeMov(m) : vincular(m)) }, 'Editar') : null, m.estado === 'conciliado' && !pago && !misRem.length && !mis.length ? h('button', { class: 'btn small', onclick: () => comoCobro(m) }, 'Cobro por…') : null, h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Deshacer')];
       if (m.estado === 'ignorado' || (m.estado === 'conciliado' && !mis.length && !misRem.length)) acciones.unshift(h('button', { class: 'btn small', onclick: () => editarComentario(m) }, m.notas ? 'Comentario' : 'Añadir comentario'));
       const enlacesTxt = mis.map((e) => { const g = porId.get(e.gasto_id); return g ? `↔ ${g.empresa}${g.factura_nr ? ' ' + g.factura_nr : ''} · ${g.concepto || ''} (${fmtEUR2(num(e.importe))}${Math.abs(num(g.cantidad)) - num(e.importe) > 0.01 ? ` de ${fmtEUR2(Math.abs(num(g.cantidad)))}` : ''})` : null; }).filter(Boolean);
       for (const x of misRem) enlacesTxt.push(`↔ Remesas ${x.mes} ${NOMBRE_BANCO[x.banco]}${x.remesa_nombre ? ' ' + x.remesa_nombre : ''} (${fmtEUR2(num(x.importe))})`);
@@ -567,7 +569,7 @@ async function renderConciliacion(cont, ctx) {
         h('option', { value: '' }, ctx.tituloCentro(ctx.centroPrincipal()?.nombre)), state.centros.filter((c) => !c.principal).map((c) => h('option', { value: c.id, selected: c.id === m.centro_id }, ctx.tituloCentro(c.nombre)))) : null;
       return h('tr', { class: `mov-${m.estado}` },
         h('td', { class: 'mono' }, fmtFecha(m.fecha)),
-        h('td', {}, m.concepto || '—', !pago && esDevolucion(m) ? h('span', { class: 'pill ok' }, 'Devolución') : null, h('span', { class: 'line2' }, [nombreCuenta(m.cuenta_id), ...enlacesTxt].filter(Boolean).join(' · ')), m.estado === 'ignorado' || m.notas ? h('span', { class: 'line2' }, m.notas ? `📝 ${m.notas}` : 'Sin comentario para la gestoría') : null),
+        h('td', {}, m.concepto || '—', m.metodo_cobro ? h('span', { class: 'pill ok' }, { tpv: 'Cobro TPV', transferencia: 'Cobro transferencia', domiciliacion: 'Cobro domiciliación' }[m.metodo_cobro]) : null, !pago && esDevolucion(m) ? h('span', { class: 'pill ok' }, 'Devolución') : null, h('span', { class: 'line2' }, [nombreCuenta(m.cuenta_id), ...enlacesTxt].filter(Boolean).join(' · ')), m.estado === 'ignorado' || m.notas ? h('span', { class: 'line2' }, m.notas ? `📝 ${m.notas}` : 'Sin comentario para la gestoría') : null),
         h('td', { class: `num ${pago ? '' : 'pos'}` }, fmtEUR2(num(m.importe))),
         cen ? h('td', {}, cen) : null,
         h('td', {}, h('span', { class: `pill ${m.estado === 'conciliado' ? 'ok' : m.estado === 'ignorado' ? 'off' : 'warn'}` }, parcial ? `parcial ${fmtEUR2(asignadoMov(m, enlaces) + asigRem(m))} de ${fmtEUR2(Math.abs(num(m.importe)))}` : m.estado)),
@@ -602,6 +604,13 @@ async function renderConciliacion(cont, ctx) {
     clear(cobrosEl, filas.length ? h('details', { class: 'card abonos-pend' }, h('summary', {}, 'Cobros por TPV y transferencia: total del mes frente al CRM'),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Mes', 'Tipo', 'Mov.', 'Banco', 'CRM', 'Diferencia', ''].map((t, i) => h('th', { scope: 'col', class: i >= 2 && i <= 5 ? 'num' : '' }, t)))), h('tbody', {}, filas))),
       h('p', { class: 'muted small' }, 'El CRM suma todos los centros; usa el filtro de cuenta para comparar una sola cuenta.')) : null);
+  }
+  // Marca un ingreso como cobro por un método (domiciliación, TPV o transferencia) y lo da por conciliado, aunque el concepto del banco no lo diga
+  async function comoCobro(m) {
+    const sel = h('select', { 'aria-label': 'Método de cobro' }, [['', 'Según el concepto del banco'], ['domiciliacion', 'Domiciliación'], ['tpv', 'TPV / tarjeta'], ['transferencia', 'Transferencia']].map(([v, t]) => h('option', { value: v, selected: v === (m.metodo_cobro || '') }, t)));
+    const ok = await confirmar({ titulo: 'Contar como cobro por…', ok: 'Guardar y conciliar', texto: h('div', {}, h('p', { class: 'small' }, `${fmtFecha(m.fecha)} · ${m.concepto || ''} · ${fmtEUR2(num(m.importe))}`), h('p', { class: 'muted small' }, 'Entra en el total de ese método del mes (FactCheck y resumen de gestoría) y el movimiento queda conciliado.'), sel) });
+    if (!ok) return;
+    try { refrescarMovs(await db.actualizarMovimientos([m.id], { metodo_cobro: sel.value || null, estado: 'conciliado' })); pintarCuentas(); pintar(); toast('Cobro guardado'); } catch (ex) { toast(ex.message, 'error'); }
   }
   function exportar() {
     descargarCSV('movimientos_banco.csv', [['Fecha', 'Cuenta', 'Concepto', 'Importe', 'Estado', 'Gasto vinculado', 'Centro'],
