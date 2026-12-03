@@ -198,7 +198,7 @@ const FAMILIAS_COMISION = [
   ['liquidacion', /^liquidacion de comisiones/],                                              // BBVA: liquidación de comisiones y gastos
 ];
 // Cobros que llegan al banco en muchos movimientos pequeños (TPV, transferencias de alumnos): se concilian por el TOTAL del mes.
-export const tipoCobro = (mov) => { if (num(mov.importe) <= 0) return null; const t = normalizar(mov.concepto || ''); return /\btpv\b/.test(t) ? 'tpv' : /transferencia/.test(t) ? 'transferencia' : null; };
+export const tipoCobro = (mov) => { if (num(mov.importe) <= 0) return null; const t = normalizar(mov.concepto || ''); return /\btpv\b|liquidacion remesa de comercios/.test(t) ? 'tpv' : /transferencia/.test(t) ? 'transferencia' : null; };
 export const familiaComision = (mov) => { const t = normalizar(mov.concepto || ''); return FAMILIAS_COMISION.find(([, re]) => re.test(t))?.[0] || null; };
 const bancoDeGasto = (g) => { const t = normalizar(g.empresa || ''); return /bbva/.test(t) ? 'BBVA' : /sabadell/.test(t) ? 'SABADELL' : null; };
 const sumaDias = (iso, d) => { const t = new Date(iso + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
