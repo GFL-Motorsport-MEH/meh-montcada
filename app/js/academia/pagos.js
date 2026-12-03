@@ -322,11 +322,28 @@ export async function renderPagos(view, ctx) {
 
   // ---------- cabecera ----------
   const mesSel = sel(MESES.map((m) => [m, capitalizar(m)]), mesActual());
+  // Doble confirmación: 1) explica qué hace el botón; 2) dice cuántas cuotas creará y pide el sí definitivo
+  const confirmar2 = async (titulo, explica, n, que, ok) => {
+    if (!await confirmar({ titulo, texto: h('div', {}, ...explica.map((t) => h('p', {}, t))), ok: 'Continuar' })) return false;
+    return confirmar({ titulo: 'Confirmar de nuevo', texto: n ? `Se crearán ${n} ${que}. Esto escribe en la base de datos y afecta a remesas, Ingresos y Balance. ¿Seguro?` : `No falta ninguna ${que.replace(/s$/, '')}: no se creará nada. ¿Continuar igualmente?`, ok, peligro: true });
+  };
+  const elegibles = () => insc.filter((i) => i.activa && Number(i.cuota_mensual) > 0 && alumnos.find((x) => x.id === i.alumno_id)?.estado === 'inscrito');
   const btnGen = h('button', { class: 'btn small', type: 'button', disabled: !editor, onclick: async () => {
-    try { const n = await api.generarCuotas(curso.id, mesSel.value); toast(n ? `${n} mensualidades de ${mesSel.value} creadas.` : `No faltaba ninguna cuota de ${mesSel.value}.`); refrescar(); } catch (ex) { toast(ex.message, 'error'); }
+    const mes = mesSel.value;
+    const faltan = elegibles().filter((i) => !cuotaPor.has(`${i.alumno_id}|mensualidad|${mes}`)).length;
+    if (!await confirmar2(`Generar mensualidad de ${capitalizar(mes)}`, [
+      `Crea la cuota de ${mes} para cada alumno con inscripción activa en este curso, estado «inscrito» y cuota mensual mayor que 0, con su cuota pactada y su modo de pago actual.`,
+      'Solo crea las que faltan: las que ya existen no se tocan ni se duplican. No se crea nada para bajas, antiguos, 0.x ni alumnos con cuota 0 (esos se meten a mano).',
+    ], faltan, `mensualidades de ${mes}`, `Crear mensualidades de ${mes}`)) return;
+    try { const n = await api.generarCuotas(curso.id, mes); toast(n ? `${n} mensualidades de ${mes} creadas.` : `No faltaba ninguna cuota de ${mes}.`); refrescar(); } catch (ex) { toast(ex.message, 'error'); }
   } }, 'Generar mensualidad');
   const btnWp = h('button', { class: 'btn small', type: 'button', disabled: !editor, onclick: async () => {
     const filas = insc.filter((i) => i.activa).map((i) => { const a = alumnos.find((x) => x.id === i.alumno_id); const imp = a ? precioWp(a) ?? Number(i.welcome_pack) : Number(i.welcome_pack); return { alumno_id: i.alumno_id, curso_id: curso.id, concepto: 'welcome_pack', mes: '', importe: imp, nivel: a?.nivel || null }; }).filter((x) => x.importe > 0);
+    const nuevas = filas.filter((f) => !cuotaPor.has(`${f.alumno_id}|welcome_pack|`));
+    if (!await confirmar2('Generar welcome pack', [
+      'Crea el welcome pack (un único pago por curso) para cada alumno con inscripción activa en este curso.',
+      'El importe es el precio de su nivel (Precios WP por nivel) y, si su nivel no tiene precio, el welcome pack guardado en su inscripción. Los alumnos con importe 0 se saltan y los welcome packs que ya existen no se tocan.',
+    ], nuevas.length, 'welcome packs', 'Crear welcome packs')) return;
     try { const r = await api.insMany('ac_cuotas', filas, { onConflict: 'alumno_id,curso_id,concepto,mes', ignorar: true }); toast(r.length ? `${r.length} welcome packs creados.` : 'Todos los welcome packs ya estaban creados.'); refrescar(); } catch (ex) { toast(ex.message, 'error'); }
   } }, 'Generar welcome pack');
   const btnPrecios = h('button', { class: 'btn small', type: 'button', onclick: () => abrirPrecios() }, 'Precios WP por nivel');
