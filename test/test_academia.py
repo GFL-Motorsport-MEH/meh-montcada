@@ -201,6 +201,12 @@ try:
 
         print("7. pagos: generar mensualidad y cobrar")
         ir(page, "ac_pagos")
+        page.get_by_role("button", name="Generar mensualidad").hover(); page.wait_for_timeout(1500)
+        check(page.locator(".ayuda-boton.visible").count() == 0, "ayuda de botones: no sale antes de 3 segundos")
+        page.wait_for_timeout(2000)
+        check(page.locator(".ayuda-boton.visible").count() == 1 and "mensualidades" in page.locator(".ayuda-boton.visible").inner_text(), "ayuda de botones: a los 3 segundos explica para qué sirve el botón")
+        page.mouse.move(5, 5); page.wait_for_timeout(300)
+        check(page.locator(".ayuda-boton.visible").count() == 0, "ayuda de botones: desaparece al quitar el ratón")
         # orden por varias columnas: ID y luego Modo pago → el último manda (nivel 1) y el anterior desempata (nivel 2)
         page.locator("th.ac-ord", has_text=re.compile(r"^ID")).click(); page.locator("th.ac-ord", has_text="Modo pago").click(modifiers=["Shift"])
         check("2" in page.locator("th.ac-ord", has_text=re.compile(r"^ID")).inner_text() and "1" in page.locator("th.ac-ord", has_text="Modo pago").inner_text(), "Pagos: ordenar por ID y luego por Modo pago deja el ID como segundo nivel")

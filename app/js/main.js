@@ -28,6 +28,8 @@ import './views/config-centros.js';
 import './views/config-cuotas.js';
 import './views/config-onedrive.js';
 import * as onedrive from './onedrive.js';
+import { iniciarAyudaBotones } from './ayuda-botones.js';
+iniciarAyudaBotones();
 import './views/plantillas.js';
 import './views/conciliacion.js';
 import './views/factcheck.js';

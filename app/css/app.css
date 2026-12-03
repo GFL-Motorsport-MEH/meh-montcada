@@ -854,3 +854,6 @@ table.modo-suma td:has(> input.gc-num) input { cursor: copy; pointer-events: non
 
 /* ventana «ver con qué está conciliado»: ancha para que no se corten las columnas */
 .dialog:has(.ver-vinculos) { width: min(980px, 94vw); }
+
+.ayuda-boton { position: fixed; z-index: 3000; max-width: 300px; padding: 8px 10px; border-radius: 8px; background: var(--text, #222); color: var(--bg, #fff); font-size: 12.5px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; opacity: 0; transition: opacity .15s; }
+.ayuda-boton.visible { opacity: 1; }
