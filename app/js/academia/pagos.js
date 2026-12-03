@@ -46,11 +46,14 @@ export async function renderPagos(view, ctx) {
   // (solo los alumnos que tienen un cobro «otro» distinto de la mensualidad; las filas 0.x ya muestran su cobro en la fila principal; con el botón + de la fila se añade a mano)
   const alPor = new Map(alumnos.map((a) => [a.id, a]));
   const esDup = (c) => { const m = cuotaPor.get(`${c.alumno_id}|mensualidad|${c.mes}`); return !!m && Number(m.importe) === Number(c.importe) && m.estado === c.estado; };
-  const conOtro = new Set(cuotas.filter((c) => c.concepto === 'otro' && !esOtro(alPor.get(c.alumno_id) || {}) && !esDup(c)).map((c) => c.alumno_id));
+  const tieneMens = (c) => cuotaPor.has(`${c.alumno_id}|mensualidad|${c.mes}`);
+  const conOtro = new Set(cuotas.filter((c) => c.concepto === 'otro' && !esOtro(alPor.get(c.alumno_id) || {}) && tieneMens(c) && !esDup(c)).map((c) => c.alumno_id));
   const cuotaDe = (a, ci) => {
     const col = COLS[ci];
-    if (a._extra) return col.c === 'mensualidad' ? cuotaPor.get(`${a.id}|otro|${col.m}`) : undefined;
-    return cuotaPor.get(`${a.id}|${col.c}|${col.m}`) || (esOtro(a) && col.c === 'mensualidad' ? cuotaPor.get(`${a.id}|otro|${col.m}`) : undefined);
+    const otro = col.c === 'mensualidad' ? cuotaPor.get(`${a.id}|otro|${col.m}`) : undefined;
+    if (a._extra) return otro && tieneMens(otro) && !esDup(otro) ? otro : undefined; // el «otro» sale abajo solo si la casilla de arriba ya está ocupada por la mensualidad
+    const base = cuotaPor.get(`${a.id}|${col.c}|${col.m}`);
+    return base || (otro && !esDup(otro) ? otro : undefined);
   };
 
   let rows = []; const celdas = new Map(); const seleccion = new Set();

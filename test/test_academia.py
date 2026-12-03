@@ -284,11 +284,13 @@ try:
         check(res == 860, f"Activities octubre cuenta 860 (cobrado en Pagos sustituye a lo guardado; duplicado «otro»+mensualidad cuenta una vez); salió {res}")
 
         page.evaluate("""() => { const m = window.__mock.db; const base = m.ac_cuotas.find((c) => c.concepto === 'mensualidad' && c.estado === 'pagado');
-          m.ac_cuotas.push({ id: 'bono-1', curso_id: base.curso_id, alumno_id: base.alumno_id, concepto: 'otro', mes: 'octubre', estado: 'pagado', importe: 125 }); }""")
+          m.ac_cuotas.push({ id: 'bono-1', curso_id: base.curso_id, alumno_id: base.alumno_id, concepto: 'otro', mes: base.mes, estado: 'pagado', importe: 125 },
+            { id: 'bono-2', curso_id: base.curso_id, alumno_id: 'otro-act', concepto: 'otro', mes: 'noviembre', estado: 'pagado', importe: 55 }); }""")
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_remesas"); ir(page, "ac_pagos")
         extra = page.locator("table.ac-pg tr.ac-extra")
         check(page.locator("table.ac-pg tbody tr", has_text="Scape Room").count() == 1, "Pagos: las filas 0.x no se duplican (su cobro «otro» sale en su fila)")
+        check(extra.count() == 1, "Pagos: solo sale segunda fila donde el mes ya tiene mensualidad y además un «otro» (una sola en este caso)")
         check(extra.count() >= 1 and "Bono 1 to 1" in extra.first.locator("td.ac-nom").inner_text() and "125" in extra.first.inner_text(), "Pagos: el alumno con un cobro «otro» (bono 1 to 1) sale en una segunda fila con ese pago")
 
         print("8. remesa")
