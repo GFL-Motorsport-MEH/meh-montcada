@@ -86,7 +86,7 @@ async function pagosDelCurso(cursoId) {
   for (const e of res.values()) for (const m of Object.keys(e.meses)) e.meses[m] = Math.round(e.meses[m] * 100) / 100;
   for (const mm of Object.values(metodos)) for (const m of Object.keys(mm)) mm[m] = Math.round(mm[m] * 100) / 100;
   const alumnosMes = {}; for (const [g, mm] of Object.entries(nAlu)) alumnosMes[g] = Object.fromEntries(Object.entries(mm).map(([m, st]) => [m, st.size]));
-  return { filas: [...res.values()], metodos, alumnos: alumnosMes };
+  return { filas: [...res.values()], metodos, alumnos: alumnosMes, hayCuotas: cuotas.length > 0 };
 }
 // Cruza lo cobrado en Pagos con las filas de la cuadrícula (crea las que falten)
 function aplicarPagos(filas, entradas) {
@@ -102,9 +102,11 @@ function aplicarPagos(filas, entradas) {
 
 // Ingresos del curso tal como los ve Balance, Panel y Factcheck: lo guardado, pero con lo cobrado en Pagos por encima.
 export async function ingresosConPagos(registros, cursoId, cursoNombre) {
-  let entradas;
-  try { entradas = (await pagosDelCurso(cursoId)).filas; } catch { return registros; }
-  const filas = construirFilas(registros);
+  let entradas; let hayCuotas = false;
+  try { const pc = await pagosDelCurso(cursoId); entradas = pc.filas; hayCuotas = pc.hayCuotas; } catch { return registros; }
+  // Si el curso tiene Pagos, el Balance sale SOLO de Pagos: lo guardado a mano o del Excel no se suma (salvo las recogidas llevadas a Ingresos).
+  // Los cursos anteriores, sin Pagos, siguen con lo guardado.
+  const filas = construirFilas(hayCuotas ? registros.filter((r) => /recogida/i.test(r.tipo || '')) : registros);
   aplicarPagos(filas, entradas);
   const out = [];
   for (const f of filas) {

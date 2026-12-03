@@ -276,7 +276,9 @@ try:
           const api = await import('/js/academia/api.js'); api.invalidar();
           const { ingresosConPagos } = await import('/js/views/ingresos.js');
           const guardado = [{ id: 'x1', curso_id: curso.id, grupo: 'Activities', level: 'All', tipo: 'Extra', mes: 'Octubre', cantidad: 1150, trimestre: '1T' }];
+          guardado.push({ id: 'x2', curso_id: curso.id, grupo: 'Kids', level: 'L1', tipo: 'Mensualidad', mes: 'Noviembre', cantidad: 80, trimestre: '1T' });
           const out = await ingresosConPagos(guardado, curso.id, curso.nombre);
+          if (out.some((r) => r.grupo === 'Kids')) return -1; // lo guardado a mano no debe sumarse si el curso tiene Pagos
           return out.filter((r) => r.grupo === 'Activities' && String(r.mes).toLowerCase() === 'octubre').reduce((s, r) => s + Number(r.cantidad), 0);
         }""")
         check(res == 860, f"Activities octubre cuenta 860 (cobrado en Pagos sustituye a lo guardado; duplicado «otro»+mensualidad cuenta una vez); salió {res}")
