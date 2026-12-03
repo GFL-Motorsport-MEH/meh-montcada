@@ -221,7 +221,7 @@ try:
         page.mouse.move(a["x"] + 3, a["y"] + 3); page.mouse.down(); page.mouse.move(z["x"] + 3, z["y"] + 3, steps=4); page.mouse.up()
         expect(page.locator(".ac-pg-barra")).to_contain_text("4 celdas")
         page.locator(".ac-pg-barra").get_by_role("button", name="Pagado").click(); page.wait_for_timeout(400)
-        check(len([c for c in db(page, "ac_cuotas") if c["estado"] == "pagado"]) == 2, "pago múltiple: marca varias celdas de una vez")
+        check(len([c for c in db(page, "ac_cuotas") if c["estado"] == "pagado"]) == 3, "pago múltiple: marca varias celdas de una vez (welcome pack, noviembre y diciembre)")
         page.locator(".ac-pg-barra").get_by_role("button", name="Importe…").click(); page.locator(".drawer input[data-punto]").fill("70"); page.get_by_role("button", name="Aplicar").click(); page.wait_for_timeout(400)
         check(all(c["importe"] == 70 and c["importe_manual"] for c in db(page, "ac_cuotas")), "importe cambiado a mano (queda como manual)")
         page.keyboard.press("Escape")
@@ -266,6 +266,20 @@ try:
         page.evaluate("() => { const m = window.__mock.db; m.ac_alumnos = m.ac_alumnos.filter((a) => a.id !== 'otro-04'); m.ac_alumnos.forEach((a) => { a.metodo_pago = 'Domiciliacion'; }); }")
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_remesas"); ir(page, "ac_pagos")
+
+        print("7d. Balance/Ingresos: Activities no se cuenta dos veces")
+        res = page.evaluate("""async () => {
+          const m = window.__mock.db; const curso = m.cursos[0];
+          const a = { id: 'otro-act', num: 0.4, nombre: 'Room', apellidos: 'Scape', estado: 'antiguo', nivel: 'All', modalidad: 'Activities' }; m.ac_alumnos.push(a);
+          m.ac_cuotas.push({ id: 'dup-a', curso_id: curso.id, alumno_id: a.id, concepto: 'otro', mes: 'octubre', estado: 'pagado', importe: 860 },
+                           { id: 'dup-b', curso_id: curso.id, alumno_id: a.id, concepto: 'mensualidad', mes: 'octubre', estado: 'pagado', importe: 860 });
+          const api = await import('/js/academia/api.js'); api.invalidar();
+          const { ingresosConPagos } = await import('/js/views/ingresos.js');
+          const guardado = [{ id: 'x1', curso_id: curso.id, grupo: 'Activities', level: 'All', tipo: 'Extra', mes: 'Octubre', cantidad: 1150, trimestre: '1T' }];
+          const out = await ingresosConPagos(guardado, curso.id, curso.nombre);
+          return out.filter((r) => r.grupo === 'Activities' && String(r.mes).toLowerCase() === 'octubre').reduce((s, r) => s + Number(r.cantidad), 0);
+        }""")
+        check(res == 860, f"Activities octubre cuenta 860 (cobrado en Pagos sustituye a lo guardado; duplicado «otro»+mensualidad cuenta una vez); salió {res}")
 
         print("8. remesa")
         ir(page, "ac_remesas_mensuales")

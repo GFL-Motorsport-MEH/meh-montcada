@@ -61,8 +61,12 @@ async function pagosDelCurso(cursoId) {
   const metodos = {}; // METODO -> { mes: importe } (mensualidades + otros cobrados; sin welcome pack, como las filas "Modalidad Pago" del Excel)
   const nAlu = {}; // grupo -> { mes: Set(num) } alumnos con mensualidad ese mes
   const claveMetodo = (m) => { const n = normalizar(m || ''); if (n.startsWith('domicil')) return 'DOMICILIACION'; if (n.startsWith('transf')) return 'TRANSFERENCIA'; if (n.startsWith('tpv') || n.startsWith('tarjeta')) return 'TPV / TARJETA'; if (n.startsWith('efect')) return 'EFECTIVO'; return 'VARIOS'; };
+  // un «otro» idéntico a una mensualidad del mismo alumno, mes e importe es la misma cobranza importada dos veces: cuenta una sola
+  const clave = (c) => `${c.alumno_id}|${c.mes}|${c.importe}|${c.estado}`;
+  const mensuales = new Set(cuotas.filter((c) => c.concepto === 'mensualidad').map(clave));
   for (const c of cuotas) {
     if (c.estado === 'exento' || !num(c.importe)) continue;
+    if (c.concepto === 'otro' && mensuales.has(clave(c))) continue;
     const a = alu.get(c.alumno_id); const g = deAlumno.get(c.alumno_id);
     const grupo = grupoDe(a) || (g ? nombreGrupo(g.modalidad) : 'Sin grupo');
     if (c.concepto !== 'welcome_pack' && MESES.includes(c.mes) && !esOtro(a) && c.concepto === 'mensualidad') {
@@ -72,7 +76,7 @@ async function pagosDelCurso(cursoId) {
     if (c.concepto !== 'welcome_pack' && MESES.includes(c.mes)) {
       const mk = claveMetodo(c.metodo_pago); const mm = (metodos[mk] ||= {}); mm[c.mes] = (mm[c.mes] || 0) + num(c.importe);
     }
-    const level = (g?.nivel && !esOtro(a)) ? g.nivel : '';
+    const level = esOtro(a) ? 'All' : (g?.nivel || ''); // Camps, recogidas… van a Activities · All, como en el Excel
     const k = `${grupo}|${level}`;
     if (!res.has(k)) res.set(k, { grupo, level, meses: {}, wp: null });
     const e = res.get(k);
@@ -88,7 +92,8 @@ async function pagosDelCurso(cursoId) {
 function aplicarPagos(filas, entradas) {
   let hay = false;
   for (const e of entradas) {
-    let f = filas.find((x) => x.grupo === e.grupo && x.level === e.level && !/extra/i.test(x.tipo) && x.tipo);
+    // en Activities todo se guarda como «Extra»: el cobrado en Pagos sustituye a lo guardado de ese mes (no se suma encima)
+    let f = filas.find((x) => x.grupo === e.grupo && x.level === e.level && x.tipo && (e.grupo === 'Activities' || !/extra/i.test(x.tipo)));
     if (!f) { f = { grupo: e.grupo, level: e.level, tipo: 'Mensualidad', celdas: {}, wp: null }; filas.push(f); }
     f.pagos = e; hay = true;
   }
