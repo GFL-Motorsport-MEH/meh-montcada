@@ -826,6 +826,25 @@ try:
         check(page.locator(".solo-imprimir").is_visible() and "Conciliación bancaria" in page.locator(".solo-imprimir").inner_text() and not page.locator(".control-cuerpo .filters").is_visible() and not page.get_by_role("button", name="Imprimir").is_visible(), "Conciliación: al imprimir sale el título y no salen botones ni filtros")
         page.emulate_media(media="screen"); page.wait_for_timeout(100)
 
+        print("12a2. Escáner: varios archivos a la vez")
+        page.route(re.compile(r"https://cdn\.jsdelivr\.net/npm/pdfjs-dist@.*/build/pdf\.min\.mjs"), lambda r: r.fulfill(path=str(TEST / "mock-pdfjs.js"), content_type="application/javascript"))
+        fa = SHOTS.parent / "escaner_a.pdf"; fb = SHOTS.parent / "escaner_b.pdf"
+        fa.write_bytes(b"%PDF-1.4 a"); fb.write_bytes(b"%PDF-1.4 b")
+        fac = lambda emp, nif, nr, imp: f"{emp}\nCIF {nif}\nCliente: MIMAG ENGLISH SL B22652960\nNº Factura: {nr}\nFecha factura: 01/10/2026\nBase imponible 10,00 €\nIVA 21% 2,10 €\nTotal factura {imp} €"
+        page.evaluate("t => { window.__textoFactura = t; }", fac("VODAFONE ESPAÑA S.A.U.", "A80907397", "AAA-1", "44,20"))
+        ir(page, "ac_remesas"); ir(page, "escaner")
+        page.locator(".zona-escaner").wait_for()
+        check(page.locator("main input[type=file]").first.get_attribute("multiple") is not None, "el escáner acepta varios archivos a la vez")
+        page.locator("main input[type=file]").first.set_input_files([str(fa), str(fb)])
+        page.locator("table.escaner-tabla").wait_for()
+        check("Archivo 1 de 2" in page.locator("main").inner_text(), "con varios archivos se avisa «Archivo 1 de 2»")
+        page.evaluate("t => { window.__textoFactura = t; }", fac("ORANGE ESPAGNE", "A82009812", "BBB-2", "30,00"))
+        page.get_by_role("button", name="Añadir y pasar al siguiente").click()
+        page.wait_for_function("() => document.body.innerText.includes('Archivo 2 de 2')", timeout=10000)
+        page.get_by_role("button", name="Añadir y terminar").click(); page.wait_for_timeout(1200)
+        nrs = page.evaluate("() => window.__mock.db.gastos.map((g) => g.factura_nr)")
+        check("AAA-1" in nrs and "BBB-2" in nrs, f"se crean los gastos de los dos archivos al terminar ({nrs})")
+
         print("12b. Seguimiento: situación y cómo nos conoció son desplegables de colores con listas editables")
         ir(page, "ac_seguimiento")
         page.get_by_role("button", name="+ Nuevo").click(); page.wait_for_timeout(300)

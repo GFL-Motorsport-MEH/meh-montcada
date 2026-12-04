@@ -140,6 +140,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
   const { state } = ctx;
   let cerrado = false;
   let cola = null; // PDF con varios documentos: { docs, idx, acum, file, pdf }
+  let lote = null; // varios archivos elegidos a la vez: { files, idx, acum }; se revisan uno a uno y se guardan todos al terminar
   // proveedores conocidos (de la BD, sin necesidad de ver los gastos)
   let conocidas = [];
   let listado = [];
@@ -158,22 +159,36 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
   });
 
   function inicio() {
-    cola = null;
-    const inputArchivo = h('input', { type: 'file', accept: 'application/pdf,image/*', hidden: true, 'aria-label': 'Archivo de la factura', onchange: () => procesar(inputArchivo.files[0]) });
-    const inputFoto = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-label': 'Foto de la factura', onchange: () => procesar(inputFoto.files[0]) });
-    const zona = h('div', { class: 'zona-escaner', tabindex: '0', role: 'button', 'aria-label': 'Elegir o arrastrar la factura', onclick: () => inputArchivo.click(),
+    cola = null; lote = null;
+    const inputArchivo = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: !!onVarios, hidden: true, 'aria-label': 'Archivos de las facturas', onchange: () => procesarArchivos([...inputArchivo.files]) });
+    const inputFoto = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-label': 'Foto de la factura', onchange: () => procesarArchivos([...inputFoto.files]) });
+    const zona = h('div', { class: 'zona-escaner', tabindex: '0', role: 'button', 'aria-label': 'Elegir o arrastrar las facturas', onclick: () => inputArchivo.click(),
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputArchivo.click(); } },
       ondragover: (e) => { e.preventDefault(); zona.classList.add('encima'); }, ondragleave: () => zona.classList.remove('encima'),
-      ondrop: (e) => { e.preventDefault(); zona.classList.remove('encima'); procesar(e.dataTransfer.files[0]); } },
-    h('strong', {}, 'Arrastra aquí la factura o el ticket (PDF o foto)'), h('span', { class: 'muted small' }, 'o haz clic para elegirla. Se leen el proveedor, el NIF, la fecha, el número y el importe.'));
+      ondrop: (e) => { e.preventDefault(); zona.classList.remove('encima'); procesarArchivos([...e.dataTransfer.files]); } },
+    h('strong', {}, onVarios ? 'Arrastra aquí las facturas o tickets (PDF o foto)' : 'Arrastra aquí la factura o el ticket (PDF o foto)'), h('span', { class: 'muted small' }, onVarios ? 'o haz clic para elegirlas: puedes escoger varios archivos a la vez y se revisan uno a uno. Se leen el proveedor, el NIF, la fecha, el número y el importe.' : 'o haz clic para elegirla. Se leen el proveedor, el NIF, la fecha, el número y el importe.'));
     clear(cuerpo, zona, h('div', { class: 'escaner-acciones' }, inputArchivo, inputFoto,
       h('button', { class: 'btn', type: 'button', onclick: () => inputArchivo.click() }, 'Elegir archivo'),
       h('button', { class: 'btn solo-movil primary', type: 'button', onclick: () => inputFoto.click() }, 'Hacer foto')));
   }
 
+  // varios archivos a la vez: se leen y se revisan de uno en uno, y los gastos se guardan todos al terminar
+  function procesarArchivos(files) {
+    files = files.filter(Boolean);
+    if (!files.length) return;
+    if (files.length === 1 || !onVarios) return procesar(files[0]);
+    lote = { files, idx: 0, acum: [] };
+    return procesar(files[0]);
+  }
+  function siguienteArchivo() {
+    lote.idx++;
+    if (lote.idx < lote.files.length) return procesar(lote.files[lote.idx]);
+    const todo = lote.acum; lote = null;
+    if (todo.length) onVarios(todo, { file: null, link: null }); else { toast('No se ha creado ningún gasto.'); inicio(); }
+  }
   async function procesar(file) {
     if (!file) return;
-    if (file.size > 20 * 1024 * 1024) { toast('El archivo pasa de 20 MB.', 'error'); return; }
+    if (file.size > 20 * 1024 * 1024) { toast(`${file.name || 'El archivo'} pasa de 20 MB.`, 'error'); if (lote) siguienteArchivo(); return; }
     const estado = h('div', { class: 'escaner-estado' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', {}, 'Leyendo el archivo…'));
     const ponEstado = (t) => { estado.lastChild.textContent = t; };
     clear(cuerpo, estado);
@@ -206,12 +221,18 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     } catch (ex) {
       if (cerrado) return;
       clear(cuerpo, h('div', { class: 'banner error' }, 'No se ha podido leer la factura: ', ex.message),
-        h('div', { class: 'escaner-acciones' }, h('button', { class: 'btn', onclick: inicio }, 'Probar con otro archivo'),
+        lote ? h('div', { class: 'escaner-acciones' }, h('strong', {}, `${file.name}`), h('button', { class: 'btn', onclick: () => siguienteArchivo() }, lote.idx + 1 >= lote.files.length ? 'Saltar este y terminar' : 'Saltar este archivo'))
+          : h('div', { class: 'escaner-acciones' }, h('button', { class: 'btn', onclick: inicio }, 'Probar con otro archivo'),
           h('button', { class: 'btn', onclick: () => onDatos({}, { file, link: null }) }, 'Rellenar a mano')));
       return;
     }
     if (cerrado) return;
     await mostrar(file, texto, canvas, origen, confOcr);
+    if (cerrado || !lote || cola) return;
+    const ultimo = lote.idx + 1 >= lote.files.length;
+    cuerpo.prepend(h('div', { class: 'banner' }, h('strong', {}, `Archivo ${lote.idx + 1} de ${lote.files.length}`), ` (${file.name}). `,
+      lote.acum.length ? `Llevas ${lote.acum.length} ${lote.acum.length === 1 ? 'gasto preparado' : 'gastos preparados'}; se guardan todos al terminar. ` : 'Los gastos se guardan todos al terminar. ',
+      h('button', { class: 'link-btn', type: 'button', onclick: () => siguienteArchivo() }, ultimo ? 'Saltar este y terminar' : 'Saltar este archivo')));
   }
 
   // ---------- PDF con varios documentos ----------
@@ -234,11 +255,13 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     cola.idx++;
     if (cola.idx < cola.docs.length) return mostrarDoc();
     const todo = cola.acum; cola = null;
+    if (lote) { lote.acum.push(...todo); return siguienteArchivo(); }
     if (todo.length) onVarios(todo, { file: null, link: null }); else { toast('No se ha creado ningún gasto.'); inicio(); }
   }
-  const entregar = (dato, info) => { if (!cola) { onDatos(dato, info); return; } cola.acum.push(dato); avanzar(); };
-  const entregarVarios = (lista, info) => { if (!cola) { if (onVarios) onVarios(lista, info); else onDatos(lista[0], info); return; } cola.acum.push(...lista); avanzar(); };
-  const textoCrear = (normal) => (cola ? (cola.idx + 1 >= cola.docs.length ? 'Añadir y terminar' : 'Añadir y pasar al siguiente') : normal);
+  const entregar = (dato, info) => { if (!cola) { if (lote) { lote.acum.push(dato); siguienteArchivo(); return; } onDatos(dato, info); return; } cola.acum.push(dato); avanzar(); };
+  const entregarVarios = (lista, info) => { if (!cola) { if (lote) { lote.acum.push(...lista); siguienteArchivo(); return; } if (onVarios) onVarios(lista, info); else onDatos(lista[0], info); return; } cola.acum.push(...lista); avanzar(); };
+  const textoCrear = (normal) => (cola ? (cola.idx + 1 >= cola.docs.length && !(lote && lote.idx + 1 < lote.files.length) ? 'Añadir y terminar' : 'Añadir y pasar al siguiente')
+    : lote ? (lote.idx + 1 >= lote.files.length ? 'Añadir y terminar' : 'Añadir y pasar al siguiente') : normal);
 
   async function mostrar(file, texto, canvas, origen, confOcr) {
     if (esNomina(texto)) return mostrarNomina(file, texto, canvas, origen, confOcr);
