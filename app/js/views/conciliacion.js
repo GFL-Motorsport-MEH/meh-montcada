@@ -260,6 +260,27 @@ async function renderConciliacion(cont, ctx) {
       toast(filas.length ? 'Ingresos de remesas guardados' : 'Enlaces de remesas quitados'); pintarCuentas(); pintar();
     } catch (ex) { toast(ex.message, 'error'); }
   }
+  // Compara por alumno (ID) lo enviado en la remesa con lo cobrado en Pagos ese mes. Solo se carga al pulsar.
+  async function compararConPagos(o) {
+    try {
+      const lineas = await acApi.remesaEnvioLineas(o.envId);
+      const env = new Map(); for (const l of lineas) env.set(l.alumno_id, (env.get(l.alumno_id) || 0) + (Number(l.importe) || 0));
+      const pag = new Map(); const nom = (id, n) => (alumnosMap.get(id) ? `${alumnosMap.get(id).apellidos || ''}, ${alumnosMap.get(id).nombre || ''}` : n || '?');
+      for (const c of o.cuotas) if (c.estado === 'pagado') pag.set(c.alumno_id, (pag.get(c.alumno_id) || 0) + (Number(c.importe) || 0));
+      const nl = new Map(lineas.map((l) => [l.alumno_id, l.alumno_nombre]));
+      const soloPagos = [], soloEnvio = [], distinto = [];
+      for (const [id, v] of pag) { if (!env.has(id)) soloPagos.push([id, v]); else if (Math.abs(env.get(id) - v) > 0.01) distinto.push([id, env.get(id), v]); }
+      for (const [id, v] of env) if (!pag.has(id)) soloEnvio.push([id, v]);
+      const tabla = (tit, filas, cab) => filas.length ? h('div', {}, h('h4', { style: 'margin:10px 0 4px' }, tit), h('table', { class: 'data', 'data-no-ordenar': '' }, h('thead', {}, h('tr', {}, cab.map((t, i) => h('th', { class: i ? 'num' : '' }, t)))), h('tbody', {}, filas))) : null;
+      const suma = (a) => fmtEUR2(a.reduce((t, x) => t + x[1], 0));
+      const cont = h('div', {}, h('p', { class: 'muted small' }, `${etiquetaEnvio({ mes: o.mes, curso_id: o.curso_id })}: ${lineas.length} recibos enviados · ${pag.size} alumnos con cuota pagada en Pagos.`),
+        tabla(`En Pagos pero no en la remesa enviada (${suma(soloPagos)})`, soloPagos.map(([id, v]) => h('tr', {}, h('td', {}, nom(id)), h('td', { class: 'num' }, fmtEUR2(v)))), ['Alumno', 'Pagos']),
+        tabla(`En la remesa pero sin cuota pagada en Pagos (${suma(soloEnvio)})`, soloEnvio.map(([id, v]) => h('tr', {}, h('td', {}, nom(id, nl.get(id))), h('td', { class: 'num' }, fmtEUR2(v)))), ['Alumno', 'Remesa']),
+        tabla('Importe distinto', distinto.map(([id, a, b]) => h('tr', {}, h('td', {}, nom(id)), h('td', { class: 'num' }, fmtEUR2(a)), h('td', { class: 'num' }, fmtEUR2(b)))), ['Alumno', 'Remesa', 'Pagos']),
+        !soloPagos.length && !soloEnvio.length && !distinto.length ? h('p', {}, 'Coinciden todos los alumnos.') : null);
+      await confirmar({ titulo: 'Remesa enviada frente a Pagos', ok: 'Cerrar', texto: cont });
+    } catch (ex) { toast(ex.message, 'error'); }
+  }
   // Impago / devolución de un recibo: solo información. Se asocia al alumno (y a su cuota de Pagos) y, más adelante, a la transferencia con la que lo recupera.
   async function impagoDeMov(m) {
     const previo = impagos.find((x) => x.movimiento_id === m.id);
@@ -355,19 +376,16 @@ async function renderConciliacion(cont, ctx) {
     }
     // Tres bandas por mes: remesa enviada (Remesas) · ingresado en el banco · Pagos (cuotas incluidas en la remesa del mes). En Pagos no se sabe el banco, así que se compara por mes con los dos bancos sumados.
     const meses = new Map();
-    const mm = (curso_id, mes) => { const k = `${curso_id}|${mes}`; if (!meses.has(k)) meses.set(k, { curso_id, mes, env: 0, ing: 0, pag: 0, pen: 0, dev: 0, hayEnv: false, cuotas: [] }); return meses.get(k); };
-    for (const e of enviosOrden()) { const t = ['SABADELL', 'BBVA'].reduce((s0, b) => s0 + Math.max(0, esperadoRemesas(e, b)), 0); const o = mm(e.curso_id, e.mes); o.env += t; o.hayEnv = o.hayEnv || t > 0; }
+    const mm = (curso_id, mes) => { const k = `${curso_id}|${mes}`; if (!meses.has(k)) meses.set(k, { curso_id, mes, env: 0, ing: 0, pag: 0, pen: 0, dev: 0, hayEnv: false, cuotas: [], envId: null }); return meses.get(k); };
+    for (const e of enviosOrden()) { const t = ['SABADELL', 'BBVA'].reduce((s0, b) => s0 + Math.max(0, esperadoRemesas(e, b)), 0); const o = mm(e.curso_id, e.mes); o.env += t; o.hayEnv = o.hayEnv || t > 0; if (t > 0) o.envId = e.id; }
     for (const x of movRem) mm(x.curso_id, x.mes).ing += num(x.importe);
     for (const c of cuotasRem) { const o = mm(c.curso_id, c.mes); const v = Number(c.importe) || 0; o.cuotas.push(c); if (c.estado === 'pagado') o.pag += v; else if (c.estado === 'devuelto') o.dev += v; else if (c.estado === 'pendiente') o.pen += v; }
     const filasMes = [...meses.values()].filter((o) => o.env || o.ing || o.pag).sort((x, y) => idxMes(y.mes) - idxMes(x.mes)).slice(0, 8).map((o) => {
       const dEI = r2c(o.env - o.ing), dEP = r2c(o.env - o.pag);
       const cel = (d, t) => h('td', { class: `num ${Math.abs(d) > 0.01 ? 'critical' : ''}`, title: t }, o.hayEnv ? fmtEUR2(d) : '—');
       const ok = o.hayEnv && Math.abs(dEI) <= 0.01 && Math.abs(dEP) <= 0.01;
-      // altas recientes: los alumnos que entran con la remesa ya enviada se cobran en Pagos pero no están en la remesa
-      const recientes = o.cuotas.filter((c) => c.estado === 'pagado').map((c) => ({ c, a: alumnosMap.get(c.alumno_id) })).filter((x) => x.a?.fecha_entrada).sort((x, y) => String(y.a.fecha_entrada).localeCompare(String(x.a.fecha_entrada))).slice(0, 12);
-      const detalle = o.hayEnv && Math.abs(dEP) > 0.01 ? h('details', { class: 'muted small' }, h('summary', {}, dEP < 0 ? 'Pagos de más: ¿altas posteriores al envío?' : 'Pagos de menos'),
-        h('div', {}, dEP < 0 ? 'Si alguien se matriculó con la remesa ya enviada, su pago está en Pagos pero no en la remesa. Últimas altas con cuota pagada este mes:' : 'Revisa cuotas pendientes o devueltas de este mes.',
-          h('ul', { style: 'margin:4px 0 0 16px' }, recientes.map(({ c, a }) => h('li', {}, `${a.apellidos || ''}${a.nombre ? ', ' + a.nombre : ''} · entrada ${fmtFecha(a.fecha_entrada)} · ${fmtEUR2(Number(c.importe))}`))))) : null;
+      // El detalle por alumno solo se carga al pulsar el botón (no al abrir la pantalla), para no ralentizarla
+      const detalle = o.envId && Math.abs(dEP) > 0.01 ? h('div', {}, h('button', { class: 'btn small', title: 'Compara alumno por alumno lo enviado en la remesa con lo que figura cobrado en Pagos', onclick: () => compararConPagos(o) }, 'Ver diferencias con Pagos')) : null;
       return h('tr', {}, h('td', {}, etiquetaEnvio({ mes: o.mes, curso_id: o.curso_id }), detalle), h('td', { class: 'num' }, o.hayEnv ? fmtEUR2(o.env) : '—'), h('td', { class: 'num' }, fmtEUR2(r2c(o.ing))),
         h('td', { class: 'num' }, fmtEUR2(r2c(o.pag)), o.pen > 0.001 || o.dev > 0.001 ? h('div', { class: 'muted small' }, [o.pen > 0.001 ? `pendiente ${fmtEUR2(o.pen)}` : '', o.dev > 0.001 ? `devuelto ${fmtEUR2(o.dev)}` : ''].filter(Boolean).join(' · ')) : null),
         cel(dEI, 'Remesa enviada − ingresado en el banco'), cel(dEP, 'Remesa enviada − cobrado en Pagos. Puede incluir alumnos dados de alta después de enviar la remesa'),
