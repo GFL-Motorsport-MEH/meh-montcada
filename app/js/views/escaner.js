@@ -381,7 +381,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
         categoria_id: cat?.id || null, subcategoria_id: sub?.id || null,
         centro_id: sCentro.value || centroId, mes: mes || undefined, curso_id: (cursoFecha || ctx.cursoActual()).id,
         link_factura: link, sin_factura: false, pago: bp.sPagado.value, fecha_pago: bp.fechaPago(),
-        comentarios: `Escaneada${duplicado ? ' · OJO: posible duplicado' : ''}. OneDrive: Facturas & Nominas/${inpRuta.value}`,
+        comentarios: '',
       }, { file, link, duplicado, confianza: r.confianza, miniatura });
     }
     function descargar() {
@@ -514,7 +514,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
           categoria_id: cat?.id || null, subcategoria_id: d.sub?.id || null, categoria_texto: cat ? tituloCategoria(cat.nombre) : null, subcategoria_texto: d.sub?.nombre || null,
           pago: bp.sPagado.value, fecha_pago: bp.fechaPago(), fiscontal: 'False', check_banca: false,
           centro_id: centroId, mes: mes || undefined, curso_id: cursoFecha.id, link_factura: link, sin_factura: !link,
-          comentarios: `Escaneada (nómina de ${emp}).`,
+          comentarios: '',
         };
       });
       const info = { file, link, duplicado: null, confianza: n.confianza, miniatura };
