@@ -524,7 +524,7 @@ async function renderConciliacion(cont, ctx) {
     const comsDudosas = comsSin.filter((x) => /comisi|tpv|domicili|tarjeta/.test(normalizar(`${x.gasto.concepto || ''}`)));
     const pares = [...coms, ...pagos, ...devs];   // lo seguro; las parejas «solo por importe y fecha» (porImp) se marcan una a una
     const rems = sugerirRemesas(envios, movsCuenta, { movRemesas: movRem, enlaces, cuentas: [cuenta] });
-    if (!pares.length && !rems.length && !porImp.length) { toast(`No he encontrado nuevas coincidencias en ${cuenta.nombre}.` + (comsDudosas.length ? ` Comisiones sin cuadrar: ${comsDudosas.length}.` : '')); return; }
+    if (!pares.length && !rems.length && !porImp.length) { toast(`No he encontrado nuevas coincidencias en ${cuenta.nombre}.` + (comsSinGasto.length ? ` Hay ${comsSinGasto.length} movimientos de comisiones sin gasto mensual de su mes y tipo (p. ej. «Comisiones TPV» de ${[...new Set(comsSinGasto.map((x) => x.mov.fecha.slice(0, 7)))].sort().join(', ')}): crea ese gasto y vuelve a conciliar.` : '')); return; }
     const linea = (p) => p.grupo
       ? `${fmtFecha(p.gasto.fecha_pago || p.gasto.fecha_factura)} · ${p.gasto.empresa} «${p.gasto.concepto}» ${fmtEUR2(p.gasto.cantidad)} ↔ ${p.movs.length} movimiento${p.movs.length === 1 ? '' : 's'} del banco que suman ${fmtEUR2(p.movs.reduce((a, x) => a + Math.abs(num(x.importe)), 0))}`
       : `${fmtFecha(p.gasto.fecha_pago || p.gasto.fecha_factura)} · ${p.gastos.map((g) => `${g.empresa} ${fmtEUR2(g.cantidad)}`).join(' + ')} ↔ ${p.movs.map((m) => `${fmtFecha(m.fecha)} ${fmtEUR2(m.importe)}`).join(' + ')}`;
