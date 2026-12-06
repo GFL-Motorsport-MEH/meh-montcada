@@ -611,7 +611,7 @@ async function renderConciliacion(cont, ctx) {
         // Comisión bancaria: ofrece los gastos mensuales de comisiones de ese banco de los meses cercanos (también el mes anterior: el banco puede cobrar al mes siguiente)
         if (pago && familiaComision(m) && !(q || '').trim()) {
           const bc = bancoDeCuenta(cuentas.find((c) => c.id === m.cuenta_id)), t0 = new Date(m.fecha).getTime(), dd = (g) => Math.abs(new Date(fg(g) || m.fecha).getTime() - t0);
-          const extra = todosGastos().filter((g) => g.tipo === 'Comisiones' && num(g.cantidad) > 0 && !l.includes(g) && restanteGasto(g, enlaces) > 0.009 && (!bc || !/sabadell|bbva/i.test(g.empresa || '') || normalizar(g.empresa).includes(bc.toLowerCase())) && fg(g) && dd(g) <= 75 * 864e5).sort((x, y) => dd(x) - dd(y));
+          const extra = todosGastos().filter((g) => (g.tipo === 'Comisiones' || /comision/.test(normalizar(g.concepto || ''))) && num(g.cantidad) > 0 && !l.includes(g) && restanteGasto(g, enlaces) > 0.009 && (!bc || !/sabadell|bbva/i.test(g.empresa || '') || normalizar(g.empresa).includes(bc.toLowerCase())) && fg(g) && dd(g) <= 75 * 864e5).sort((x, y) => dd(x) - dd(y));
           l.push(...extra);
         }
         for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } const idsGrupo = new Set(grupo.map((x) => x.id)); return [...grupo, ...l.filter((g) => !idsGrupo.has(g.id)).map(info)]; },
