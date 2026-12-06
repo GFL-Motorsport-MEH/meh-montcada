@@ -280,67 +280,78 @@ async function renderConciliacion(cont, ctx) {
       await confirmar({ titulo: 'Remesa enviada frente a Pagos', ok: 'Cerrar', texto: cont });
     } catch (ex) { toast(ex.message, 'error'); }
   }
-  // Impago / devolución de un recibo: solo información. Se asocia al alumno (y a su cuota de Pagos) y, más adelante, a la transferencia con la que lo recupera.
+  // Impago / devolución de recibos: solo información. Un movimiento puede incluir varios recibos (varios alumnos): una línea por recibo con su alumno,
+  // la cuota de Pagos, la situación y, si lo paga por transferencia, la transferencia.
   async function impagoDeMov(m) {
-    const previo = impagos.find((x) => x.movimiento_id === m.id);
+    const previas = impagos.filter((x) => x.movimiento_id === m.id);
     const als = await acApi.alumnos();
-    // Buscador propio (la lista nativa del navegador no siempre se despliega dentro de la ventana): filtra al escribir y se elige con un clic
+    const cuotasPor = new Map();
+    const cuotasDe = async (a) => { if (!a) return []; if (!cuotasPor.has(a.id)) { const l = []; for (const c of state.cursosVisibles) l.push(...(await acApi.cuotas(c.id)).filter((q) => q.alumno_id === a.id && (q.estado === 'pagado' || q.estado === 'devuelto') && Number(q.importe) > 0)); cuotasPor.set(a.id, l); } return cuotasPor.get(a.id); };
     const etiquetaAl = (a) => `${a.apellidos || ''}${a.apellidos && a.nombre ? ', ' : ''}${a.nombre || ''}${a.num ? ` · nº ${a.num}` : ''}`;
-    let elegido = als.find((a) => a.id === previo?.alumno_id) || null;
-    const inpAl = h('input', { type: 'text', placeholder: 'Escribe apellido o nombre del alumno…', autocomplete: 'off', 'aria-label': 'Alumno', value: elegido ? etiquetaAl(elegido) : '' });
-    const resAl = h('div', { style: 'max-height:180px;overflow:auto;border:1px solid var(--border,#ccc);border-radius:6px;margin-top:2px', hidden: true });
-    const bus = h('div', {}, inpAl, resAl); bus.getAlumno = () => elegido; bus.input = inpAl;
-    const buscarAl = () => {
-      const q = normalizar(inpAl.value.trim());
-      if (elegido && etiquetaAl(elegido) !== inpAl.value) elegido = null;
-      const r = q ? als.filter((a) => normalizar(`${a.apellidos || ''} ${a.nombre || ''} ${a.num || ''}`).includes(q)).slice(0, 10) : [];
-      resAl.hidden = !r.length || (elegido && etiquetaAl(elegido) === inpAl.value);
-      clear(resAl, r.map((a) => h('button', { type: 'button', class: 'btn ghost small', style: 'display:block;width:100%;text-align:left', onclick: () => { elegido = a; inpAl.value = etiquetaAl(a); resAl.hidden = true; cargarCuotas(); } }, etiquetaAl(a))));
-    };
-    inpAl.addEventListener('input', () => { buscarAl(); if (!elegido) cargarCuotas(); });
-    const selCuota = h('select', { 'aria-label': 'Cuota de Pagos que se devolvió' });
-    const chkDev = h('input', { type: 'checkbox', checked: !previo }); 
-    const com = h('textarea', { rows: 2, 'aria-label': 'Comentario para la gestoría', placeholder: 'Comentario para la gestoría (opcional)' }, m.notas || '');
     const posteriores = movs.filter((x) => num(x.importe) > 0 && x.fecha >= m.fecha && x.id !== m.id).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 150);
-    const selRes = h('select', { 'aria-label': 'Situación del impago' },
-      [['', 'Pendiente (todavía sin resolver)'], ['baja_sin_pago', 'Baja: no pagará (queda sin factura)'], ['pagado_transferencia', 'Lo ha pagado por transferencia'], ['pagado_tpv', 'Lo ha pagado por TPV'], ['pagado_efectivo', 'Lo ha pagado en efectivo']].map(([v, t]) => h('option', { value: v, selected: v === (previo?.resolucion || '') }, t)));
-    const selRec = h('select', { 'aria-label': 'Transferencia con la que lo recupera' }, h('option', { value: '' }, 'Todavía no lo ha recuperado'),
-      posteriores.map((x) => h('option', { value: x.id, selected: x.id === previo?.recuperado_mov_id }, `${fmtFecha(x.fecha)} · ${(x.concepto || '').slice(0, 60)} · ${fmtEUR2(num(x.importe))}`)));
-    let cuotasAl = [];
-    async function cargarCuotas() {
-      const a = bus.getAlumno(); cuotasAl = [];
-      if (a) for (const c of state.cursosVisibles) cuotasAl.push(...(await acApi.cuotas(c.id)).filter((q) => q.alumno_id === a.id && (q.estado === 'pagado' || q.estado === 'devuelto') && Number(q.importe) > 0));
-      const imp = Math.abs(num(m.importe));
-      const mejor = cuotasAl.find((q) => q.id === previo?.cuota_id) || cuotasAl.find((q) => Math.abs(Number(q.importe) - imp) < 0.01);
-      clear(selCuota, h('option', { value: '' }, a ? '— no elegir cuota —' : 'Primero elige el alumno'), cuotasAl.map((q) => h('option', { value: q.id, selected: q.id === mejor?.id }, `${q.mes} · ${q.concepto} · ${fmtEUR2(Number(q.importe))} (${q.estado})`)));
+    const total = Math.abs(num(m.importe));
+    const lineas = [];
+    const contLineas = h('div', {});
+    const resumen = h('p', { class: 'small' });
+    const pintarResumen = () => { const t = lineas.reduce((s0, l) => s0 + (Number(String(l.imp.value).replace(',', '.')) || 0), 0); const d = r2c(total - t); resumen.textContent = `Repartido ${fmtEUR2(t)} de ${fmtEUR2(total)}${Math.abs(d) > 0.01 ? ` · ${d > 0 ? 'faltan' : 'sobran'} ${fmtEUR2(Math.abs(d))}` : ' ✓'}`; resumen.className = 'small' + (Math.abs(d) > 0.01 ? ' critical' : ''); };
+    function nuevaLinea(previa) {
+      const L = { alumno: als.find((a) => a.id === previa?.alumno_id) || null, cuotas: [] };
+      L.inpAl = h('input', { type: 'text', placeholder: 'Escribe apellido o nombre del alumno…', autocomplete: 'off', 'aria-label': 'Alumno', value: L.alumno ? etiquetaAl(L.alumno) : '' });
+      L.res = h('div', { style: 'max-height:160px;overflow:auto;border:1px solid var(--border,#ccc);border-radius:6px;margin-top:2px', hidden: true });
+      L.selCuota = h('select', { 'aria-label': 'Cuota de Pagos que se devolvió' });
+      L.imp = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Importe del recibo', style: 'width:90px', value: previa?.importe != null ? String(previa.importe).replace('.', ',') : (lineas.length || previas.length > 1 ? '' : String(total).replace('.', ',')) });
+      L.selRes = h('select', { 'aria-label': 'Situación del impago' }, [['', 'Pendiente (sin resolver)'], ['baja_sin_pago', 'Baja: no pagará (sin factura)'], ['pagado_transferencia', 'Pagado por transferencia'], ['pagado_tpv', 'Pagado por TPV'], ['pagado_efectivo', 'Pagado en efectivo']].map(([v, t]) => h('option', { value: v, selected: v === (previa?.resolucion || '') }, t)));
+      L.selRec = h('select', { 'aria-label': 'Transferencia con la que lo ha pagado' }, h('option', { value: '' }, '— elegir transferencia —'),
+        posteriores.map((x) => h('option', { value: x.id, selected: x.id === previa?.recuperado_mov_id }, `${fmtFecha(x.fecha)} · ${(x.concepto || '').slice(0, 50)} · ${fmtEUR2(num(x.importe))}`)));
+      L.chk = h('input', { type: 'checkbox', checked: !previa });
+      L.recDiv = h('div', { style: 'margin-top:4px' }, L.selRec);
+      const ver = () => { L.recDiv.style.display = L.selRes.value === 'pagado_transferencia' ? 'block' : 'none'; };
+      L.selRes.addEventListener('change', ver); ver();
+      L.cargarCuotas = async () => {
+        L.cuotas = await cuotasDe(L.alumno);
+        const imp = Number(String(L.imp.value).replace(',', '.')) || 0;
+        const mejor = L.cuotas.find((q) => q.id === previa?.cuota_id && L.alumno?.id === previa?.alumno_id) || L.cuotas.find((q) => imp && Math.abs(Number(q.importe) - imp) < 0.01);
+        clear(L.selCuota, h('option', { value: '' }, L.alumno ? '— no elegir cuota —' : 'Primero elige el alumno'), L.cuotas.map((q) => h('option', { value: q.id, selected: q.id === mejor?.id }, `${q.mes} · ${q.concepto} · ${fmtEUR2(Number(q.importe))} (${q.estado})`)));
+      };
+      const buscar = () => {
+        const q = normalizar(L.inpAl.value.trim());
+        if (L.alumno && etiquetaAl(L.alumno) !== L.inpAl.value) { L.alumno = null; L.cargarCuotas(); }
+        const r = q ? als.filter((a) => normalizar(`${a.apellidos || ''} ${a.nombre || ''} ${a.num || ''}`).includes(q)).slice(0, 10) : [];
+        L.res.hidden = !r.length || !!L.alumno;
+        clear(L.res, r.map((a) => h('button', { type: 'button', class: 'btn ghost small', style: 'display:block;width:100%;text-align:left', onclick: () => { L.alumno = a; L.inpAl.value = etiquetaAl(a); L.res.hidden = true; L.cargarCuotas(); } }, etiquetaAl(a))));
+      };
+      L.inpAl.addEventListener('input', buscar); L.imp.addEventListener('input', pintarResumen);
+      L.quitar = h('button', { type: 'button', class: 'btn small ghost', onclick: () => { lineas.splice(lineas.indexOf(L), 1); L.el.remove(); pintarResumen(); } }, 'Quitar recibo');
+      const f = (t, el) => h('label', { class: 'field', style: 'display:block;margin-bottom:6px' }, h('span', { class: 'small' }, t), el);
+      L.el = h('div', { style: 'border:1px solid var(--border,#ccc);border-radius:8px;padding:8px;margin-bottom:8px' }, f('Alumno', h('div', {}, L.inpAl, L.res)), f('Importe del recibo', L.imp), f('Cuota de Pagos que se devolvió', L.selCuota),
+        h('label', { class: 'check small', style: 'display:flex;gap:6px;margin-bottom:6px' }, L.chk, h('span', {}, 'Marcar esa cuota como «Devuelto» en Pagos (solo si no está pagado)')), f('Situación', L.selRes), L.recDiv, L.quitar);
+      lineas.push(L); contLineas.append(L.el); L.cargarCuotas(); pintarResumen();
     }
-    await cargarCuotas();
-    let recFila;
-    const fila = (t, el) => h('label', { class: 'field', style: 'display:block;margin-bottom:8px' }, h('span', { class: 'small' }, t), el);
+    if (previas.length) previas.forEach(nuevaLinea); else nuevaLinea(null);
+    const com = h('textarea', { rows: 2, 'aria-label': 'Comentario para la gestoría', placeholder: 'Comentario para la gestoría (p. ej. «baja, no habrá factura»)' }, m.notas || '');
     const cont = h('div', {},
-      h('p', { class: 'muted small' }, `${fmtFecha(m.fecha)} · ${m.concepto || ''} · ${fmtEUR2(num(m.importe))}. Solo es información: no cambia el total ingresado de la remesa. Sirve para saber de qué alumno es y, cuando pague por transferencia, enlazarlo.`),
-      fila('Alumno', bus), fila('Cuota de Pagos que se devolvió', selCuota),
-      h('label', { class: 'check small', style: 'display:flex;gap:6px;margin-bottom:8px' }, chkDev, h('span', {}, 'Marcar esa cuota como «Devuelto» en Pagos')),
-      fila('Situación', selRes), recFila = fila('Transferencia con la que lo ha pagado', selRec), fila('Comentario para la gestoría (p. ej. «baja, no habrá factura»)', com));
-    const ver = () => { recFila.style.display = selRes.value === 'pagado_transferencia' ? 'block' : 'none'; };
-    selRes.addEventListener('change', ver); ver();
-    const ok = await confirmar({ titulo: 'Impago / devolución de recibo', ok: 'Guardar', texto: cont });
+      h('p', { class: 'muted small' }, `${fmtFecha(m.fecha)} · ${m.concepto || ''} · ${fmtEUR2(num(m.importe))}. Solo es información: no cambia el total ingresado de la remesa. Si la devolución incluye varios recibos, añade uno por alumno.`),
+      contLineas, resumen, h('button', { type: 'button', class: 'btn small', onclick: () => nuevaLinea(null) }, '+ Añadir otro recibo'),
+      h('label', { class: 'field', style: 'display:block;margin-top:8px' }, h('span', { class: 'small' }, 'Comentario para la gestoría'), com));
+    const ok = await confirmar({ titulo: 'Impago / devolución de recibos', ok: 'Guardar', texto: cont });
     if (!ok) return;
-    const al = bus.getAlumno();
-    if (!al) { toast('Elige el alumno al que corresponde el impago.', 'error'); return; }
+    if (lineas.some((l) => !l.alumno)) { toast('Elige el alumno de cada recibo (o quita el recibo que sobre).', 'error'); return; }
     try {
-      const cuotaId = selCuota.value || null;
-      const g = await db.guardarImpago({ movimiento_id: m.id, alumno_id: al.id, cuota_id: cuotaId, recuperado_mov_id: selRes.value === 'pagado_transferencia' ? (selRec.value || null) : null, resolucion: selRes.value || null });
-      const i = impagos.findIndex((x) => x.movimiento_id === m.id); if (i >= 0) impagos[i] = g; else impagos.push(g);
-      const cuota = cuotasAl.find((q) => q.id === cuotaId);
-      if (cuota && !selRes.value.startsWith('pagado') && chkDev.checked && cuota.estado !== 'devuelto') await acApi.upd('ac_cuotas', cuota.id, { estado: 'devuelto' });
-      if (cuota && selRes.value.startsWith('pagado') && cuota.estado === 'devuelto') await acApi.upd('ac_cuotas', cuota.id, { estado: 'pagado' });
+      const filas = lineas.map((l) => ({ alumno_id: l.alumno.id, cuota_id: l.selCuota.value || null, importe: Number(String(l.imp.value).replace(',', '.')) || null, resolucion: l.selRes.value || null, recuperado_mov_id: l.selRes.value === 'pagado_transferencia' ? (l.selRec.value || null) : null }));
+      const g = await db.guardarImpagos(m.id, filas);
+      for (let i = impagos.length - 1; i >= 0; i--) if (impagos[i].movimiento_id === m.id) impagos.splice(i, 1);
+      impagos.push(...g);
+      for (const l of lineas) {
+        const cuota = l.cuotas.find((q) => q.id === l.selCuota.value); if (!cuota) continue;
+        if (!l.selRes.value.startsWith('pagado') && l.chk.checked && cuota.estado !== 'devuelto') await acApi.upd('ac_cuotas', cuota.id, { estado: 'devuelto' });
+        if (l.selRes.value.startsWith('pagado') && cuota.estado === 'devuelto') await acApi.upd('ac_cuotas', cuota.id, { estado: 'pagado' });
+      }
       await cambiarEstado(m, 'conciliado', com.value.trim() || null);
       toast('Impago guardado'); pintarRemesas(); pintar();
     } catch (ex) { toast(ex.message, 'error'); }
   }
   async function quitarImpagoDe(m) {
-    try { await db.quitarImpago(m.id); const i = impagos.findIndex((x) => x.movimiento_id === m.id); if (i >= 0) impagos.splice(i, 1); await cambiarEstado(m, 'pendiente'); pintarRemesas(); } catch (ex) { toast(ex.message, 'error'); }
+    try { await db.quitarImpago(m.id); for (let i = impagos.length - 1; i >= 0; i--) if (impagos[i].movimiento_id === m.id) impagos.splice(i, 1); await cambiarEstado(m, 'pendiente'); pintarRemesas(); } catch (ex) { toast(ex.message, 'error'); }
   }
   // Desde un ingreso: abre la ventana con el envío y el banco que mejor encajan con su importe
   function remesasDeMov(m) {
@@ -406,7 +417,7 @@ async function renderConciliacion(cont, ctx) {
     const tresBandas = filasMes.length ? h('div', {},
       h('h4', { style: 'margin:12px 0 4px' }, 'Por mes: remesa enviada · banco · Pagos'),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data', 'data-no-ordenar': '' }, h('thead', {}, h('tr', {}, ['Mes', 'Remesa enviada', 'Ingresado banco', 'Pagos (cobrado)', 'Enviada − banco', 'Enviada − Pagos', 'Estado'].map((t, i) => h('th', { scope: 'col', class: i > 0 && i < 6 ? 'num' : '' }, t)))), h('tbody', {}, filasMes))),
-      impPend.length ? h('p', { class: 'small' }, `⚠ ${impPend.length} impago${impPend.length === 1 ? '' : 's'} de alumnos pendiente${impPend.length === 1 ? '' : 's'} de resolver: ${impPend.slice(0, 6).map((x) => { const mv = movs.find((y) => y.id === x.movimiento_id); return `${alumnoDeImpago(x) || 'alumno'} (${fmtEUR2(Math.abs(num(mv?.importe)))})`; }).join(', ')}${impPend.length > 6 ? '…' : ''}`) : null) : null;
+      impPend.length ? h('p', { class: 'small' }, `⚠ ${impPend.length} impago${impPend.length === 1 ? '' : 's'} de alumnos pendiente${impPend.length === 1 ? '' : 's'} de resolver: ${impPend.slice(0, 6).map((x) => { const mv = movs.find((y) => y.id === x.movimiento_id); return `${alumnoDeImpago(x) || 'alumno'} (${fmtEUR2(Number(x.importe ?? Math.abs(num(mv?.importe))))})`; }).join(', ')}${impPend.length > 6 ? '…' : ''}`) : null) : null;
     clear(remesasEl, h('details', { class: 'card abonos-pend', open: hayPend }, h('summary', {}, `Remesas: esperado frente a ingresado en el banco${hayPend ? ' (hay diferencias o sin ingreso)' : ' ✓'}`),
       h('p', { class: 'muted small' }, 'Lo esperado es lo guardado con «REMESAS ENVIADAS» en la pestaña Remesas. Se comparan solo los totales por mes y banco. Los impagos de alumnos se registran con «Impago de alumno…» (solo información, no restan). «Devolución de remesa» sí resta del ingresado.'),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data', 'data-no-ordenar': '' }, h('thead', {}, h('tr', {}, ['Remesas de', 'Banco', 'Esperado', 'Ingresado', 'Diferencia', 'Estado', ''].map((t, i) => h('th', { scope: 'col', class: [2, 3, 4].includes(i) ? 'num' : '' }, t)))), h('tbody', {}, filas))),
@@ -760,7 +771,7 @@ async function renderConciliacion(cont, ctx) {
           !pago && !misRem.length && !mis.length ? h('button', { class: 'btn small', title: 'Contarlo como cobro por TPV, transferencia o domiciliación', onclick: () => comoCobro(m) }, 'Cobro por…') : null,
           parcial ? h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Quitar enlaces') : h('button', { class: 'btn small ghost', title: 'Traspaso entre cuentas, pago sin factura… o ignorar el movimiento', onclick: () => sinFactura(m) }, 'Sin factura / ignorar')]
         : [m.estado === 'conciliado' ? h('button', { class: 'btn small', title: 'Ver con qué gastos o remesas está conciliado', onclick: () => verGastosDeMov(m, { enlaces, gastoPorId, movRem, devs, movs, nombreBanco: NOMBRE_BANCO }) }, 'Ver') : null, m.estado === 'conciliado' ? h('button', { class: 'btn small', onclick: () => (misRem.length ? remesasDeMov(m) : vincular(m)) }, 'Editar') : null, m.estado === 'conciliado' && !pago && !misRem.length && !mis.length && !devs.some((d) => d.movimiento_id === m.id) ? h('button', { class: 'btn small', onclick: () => comoCobro(m) }, 'Cobro por…') : null, m.estado === 'conciliado' && !pago && !misRem.length ? h('button', { class: 'btn small', title: 'Enlazar con el pago del banco que devuelve', onclick: () => vincularPago(m) }, devs.some((d) => d.movimiento_id === m.id) ? 'Editar pago devuelto' : 'Devuelve un pago') : null, h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Deshacer')];
-      const miImpago = impagos.find((x) => x.movimiento_id === m.id);
+      const miImpago = impagos.some((x) => x.movimiento_id === m.id);
       if (miImpago && m.estado === 'conciliado') acciones.unshift(h('button', { class: 'btn small', title: 'Cambiar el alumno, la cuota o la transferencia con la que lo recupera', onclick: () => impagoDeMov(m) }, 'Impago'), h('button', { class: 'btn small ghost', onclick: () => quitarImpagoDe(m) }, 'Quitar impago'));
       if (m.estado === 'ignorado' || (m.estado === 'conciliado' && !mis.length && !misRem.length)) acciones.unshift(h('button', { class: 'btn small', onclick: () => editarComentario(m) }, m.notas ? 'Comentario' : 'Añadir comentario'));
       const enlacesTxt = mis.map((e) => { const g = porId.get(e.gasto_id); return g ? `↔ ${g.empresa}${g.factura_nr ? ' ' + g.factura_nr : ''} · ${g.concepto || ''} (${fmtEUR2(num(e.importe))}${Math.abs(num(g.cantidad)) - num(e.importe) > 0.01 ? ` de ${fmtEUR2(Math.abs(num(g.cantidad)))}` : ''})` : null; }).filter(Boolean);
@@ -768,7 +779,7 @@ async function renderConciliacion(cont, ctx) {
         if (d.movimiento_id === m.id) { const p = movs.find((x) => x.id === d.pago_id); if (p) enlacesTxt.push(`↩ devuelve pago ${fmtFecha(p.fecha)} ${p.concepto || ''} (${fmtEUR2(num(d.importe))})`); }
         else if (d.pago_id === m.id) { const r = movs.find((x) => x.id === d.movimiento_id); if (r) enlacesTxt.push(`↪ devuelto ${fmtEUR2(num(d.importe))} el ${fmtFecha(r.fecha)}`); }
       }
-      if (miImpago) { const a = alumnoDeImpago(miImpago); const r = miImpago.recuperado_mov_id && movs.find((x) => x.id === miImpago.recuperado_mov_id); enlacesTxt.push(`⚠ impago de ${a || 'alumno'}${r ? ` · pagado por transferencia el ${fmtFecha(r.fecha)} (${fmtEUR2(num(r.importe))})` : ({ baja_sin_pago: ' · baja sin pago (sin factura)', pagado_transferencia: ' · pagado por transferencia', pagado_tpv: ' · pagado por TPV', pagado_efectivo: ' · pagado en efectivo' })[miImpago.resolucion] || ' · pendiente de resolver'}`); }
+      for (const x of impagos.filter((y) => y.movimiento_id === m.id)) { const r = x.recuperado_mov_id && movs.find((y) => y.id === x.recuperado_mov_id); enlacesTxt.push(`⚠ impago de ${alumnoDeImpago(x) || 'alumno'}${x.importe != null ? ` (${fmtEUR2(Number(x.importe))})` : ''}${r ? ` · pagado por transferencia el ${fmtFecha(r.fecha)} (${fmtEUR2(num(r.importe))})` : ({ baja_sin_pago: ' · baja sin pago (sin factura)', pagado_transferencia: ' · pagado por transferencia', pagado_tpv: ' · pagado por TPV', pagado_efectivo: ' · pagado en efectivo' })[x.resolucion] || ' · pendiente de resolver'}`); }
       const recup = impagos.filter((x) => x.recuperado_mov_id === m.id); for (const x of recup) { const p = movs.find((y) => y.id === x.movimiento_id); if (p) enlacesTxt.push(`↺ pago del impago de ${alumnoDeImpago(x) || 'alumno'} (${fmtEUR2(Math.abs(num(p.importe)))} del ${fmtFecha(p.fecha)})`); }
       for (const x of misRem) enlacesTxt.push(`↔ Remesas ${x.mes} ${NOMBRE_BANCO[x.banco]}${x.remesa_nombre ? ' ' + x.remesa_nombre : ''} (${fmtEUR2(num(x.importe))})`);
       const cen = state.centros.length > 1 ? h('select', { class: 'select-celda', 'aria-label': `Centro del movimiento ${m.concepto || ''}`, onchange: (e) => moverCentro(m, e.target.value) },

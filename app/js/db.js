@@ -388,10 +388,13 @@ const MG_COLS = 'id,movimiento_id,gasto_id,importe';
 // Devoluciones: un ingreso del banco enlazado con el pago original que devuelve
 const MD_COLS = 'id,movimiento_id,pago_id,importe';
 // Impagos / devoluciones de recibos (información): movimiento negativo del banco ↔ alumno y cuota de Pagos, y la transferencia con la que se recupera
-const MI_COLS = 'id,movimiento_id,alumno_id,cuota_id,recuperado_mov_id,resolucion';
+const MI_COLS = 'id,movimiento_id,alumno_id,cuota_id,recuperado_mov_id,resolucion,importe';
 export async function getMovImpagos() { return selectAll('movimiento_impagos', MI_COLS, (q) => q.order('id', { ascending: true })); }
-export async function guardarImpago(fila) {
-  return check(await supabase.from('movimiento_impagos').upsert({ ...fila, updated_at: new Date().toISOString() }, { onConflict: 'movimiento_id' }).select(MI_COLS).single());
+// Sustituye todas las líneas de impago de un movimiento (una devolución puede incluir varios recibos de varios alumnos)
+export async function guardarImpagos(movimiento_id, filas) {
+  check(await supabase.from('movimiento_impagos').delete().eq('movimiento_id', movimiento_id).select('id'));
+  if (!filas.length) return [];
+  return check(await supabase.from('movimiento_impagos').insert(filas.map((f) => ({ ...f, movimiento_id }))).select(MI_COLS));
 }
 export async function quitarImpago(movimiento_id) { check(await supabase.from('movimiento_impagos').delete().eq('movimiento_id', movimiento_id).select('id')); }
 // Cuotas de Pagos que van en remesa (para compararlas con lo enviado y lo ingresado)
