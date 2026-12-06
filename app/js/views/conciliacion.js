@@ -607,7 +607,14 @@ async function renderConciliacion(cont, ctx) {
       ayuda: pago ? 'Solo salen las facturas de este centro con el mismo importe o con la empresa en el concepto. Marca todas las que paga este movimiento (puede ser 1 o varias). Si una factura se paga en 2 o más pagos, enlaza cada pago por separado con el importe que cubre.'
         : 'Marca el abono o nota de crédito que devuelve este ingreso. Busca por empresa o importe.',
       opciones: [['otrosCentros', 'Incluir otros centros']],
-      buscar: (q, op) => { const grupo = ssPrev.length && !(q || '').trim() ? ssPrev.map((g) => ({ ...info(g), motivo: motivoGrupo })) : []; const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || (!comisionAbierta(g) && (num(m.importe) > 0 || !!familiaComision(m) || g.tipo !== 'Comisiones'))), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros }); for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } const idsGrupo = new Set(grupo.map((x) => x.id)); return [...grupo, ...l.filter((g) => !idsGrupo.has(g.id)).map(info)]; },
+      buscar: (q, op) => { const grupo = ssPrev.length && !(q || '').trim() ? ssPrev.map((g) => ({ ...info(g), motivo: motivoGrupo })) : []; const l = gastosParaMov(m, todosGastos().filter((g) => previos.has(g.id) || (!comisionAbierta(g) && (num(m.importe) > 0 || !!familiaComision(m) || g.tipo !== 'Comisiones'))), enlaces, q, { principal, alias, otrosCentros: !!op.otrosCentros });
+        // Comisión bancaria: ofrece los gastos mensuales de comisiones de ese banco de los meses cercanos (también el mes anterior: el banco puede cobrar al mes siguiente)
+        if (pago && familiaComision(m) && !(q || '').trim()) {
+          const bc = bancoDeCuenta(cuentas.find((c) => c.id === m.cuenta_id)), t0 = new Date(m.fecha).getTime(), dd = (g) => Math.abs(new Date(fg(g) || m.fecha).getTime() - t0);
+          const extra = todosGastos().filter((g) => g.tipo === 'Comisiones' && num(g.cantidad) > 0 && !l.includes(g) && restanteGasto(g, enlaces) > 0.009 && (!bc || !/sabadell|bbva/i.test(g.empresa || '') || normalizar(g.empresa).includes(bc.toLowerCase())) && fg(g) && dd(g) <= 75 * 864e5).sort((x, y) => dd(x) - dd(y));
+          l.push(...extra);
+        }
+        for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } const idsGrupo = new Set(grupo.map((x) => x.id)); return [...grupo, ...l.filter((g) => !idsGrupo.has(g.id)).map(info)]; },
     });
     if (!elegidos) return;
     try {
