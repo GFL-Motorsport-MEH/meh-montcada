@@ -687,8 +687,30 @@ td.celda-fecha { position: relative; }
 .tabla-historial .cambio { display: grid; gap: 1px; }
 .tabla-historial .antes { color: var(--critical); text-decoration: line-through; }
 .tabla-historial .despues { color: var(--good); }
-.gestoria-filtros { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.gestoria-filtros { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .gestoria-filtros input[type=month] { width: auto; }
+/* Gestoría: qué periodo enviar (mes, varios meses o trimestre) */
+.sel-periodo { display: flex; gap: 8px 10px; align-items: center; flex-wrap: wrap; }
+.sel-periodo .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+.sel-periodo .seg button { border: 0; border-radius: 0; background: var(--surface); padding: 5px 12px; font: inherit; cursor: pointer; color: var(--text-primary); }
+.sel-periodo .seg button + button { border-left: 1px solid var(--border-strong); }
+.sel-periodo .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.sel-periodo select { width: auto; }
+.sel-periodo .meses { display: flex; gap: 4px; flex-wrap: wrap; }
+.sel-periodo .chip-mes { font: inherit; font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-primary); cursor: pointer; }
+.sel-periodo .chip-mes[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sel-resumen { font-weight: 600; }
+/* Icono de cada punto de la comprobación con su pop-up de detalle */
+.checklist li { align-items: flex-start; }
+.checklist .chk-ico.con-detalle { cursor: help; border-radius: 4px; }
+.checklist .chk-ico.con-detalle:hover, .checklist .chk-ico.con-detalle:focus-visible { outline: 1px dashed var(--border-strong); outline-offset: 1px; }
+.checklist li.info .chk-ico, .checklist li.ok.info .chk-ico { color: var(--accent); }
+.checklist .btn.small { margin-left: 8px; padding: 1px 8px; }
+.popup-detalle { position: fixed; z-index: 3100; max-width: min(480px, calc(100vw - 16px)); max-height: 55vh; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--surface); color: var(--text-primary); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.4; opacity: 0; pointer-events: none; }
+.popup-detalle.visible { opacity: 1; pointer-events: auto; }
+.popup-detalle .popup-titulo { font-weight: 600; margin-bottom: 4px; }
+.popup-detalle ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
+.lista-viejos { list-style: none; padding: 0; margin: 8px 0 0; max-height: 50vh; overflow: auto; display: grid; gap: 4px; }
 /* Balance: detalle de los gastos de una cifra */
 td.con-detalle { cursor: help; }
 td.con-detalle:hover { outline: 1px dashed var(--border-strong, #9aa3af); outline-offset: -2px; }

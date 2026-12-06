@@ -41,3 +41,82 @@ export function cuentaN43(c, cuentas) {
   return cuentas.find((x) => { const i = String(x.iban || '').replace(/\s/g, ''); return i && i.includes(dig) && i.endsWith(c.cuenta); })
     || cuentas.find((x) => String(x.iban || '').replace(/\s/g, '').endsWith(c.cuenta)) || null;
 }
+
+// ---------- Generar un N43 a partir de los movimientos importados en Conciliación ----------
+const num = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v));
+const r2 = (x) => Math.round(x * 100) / 100;
+const ascii = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e]/g, ' ').toUpperCase().replace(/\s+/g, ' ').trim();
+const campo = (s, n) => ascii(s).slice(0, n).padEnd(n);
+const imp14 = (n) => String(Math.round(Math.abs(n) * 100)).padStart(14, '0');
+const fecha6 = (iso) => `${iso.slice(2, 4)}${iso.slice(5, 7)}${iso.slice(8, 10)}`;
+
+// Entidad, oficina y nº de cuenta (10 dígitos) de un IBAN español
+export function cuentaDeIban(iban) {
+  const m = String(iban || '').replace(/\s/g, '').toUpperCase().match(/^ES\d{2}(\d{4})(\d{4})\d{2}(\d{10})$/);
+  return m ? { entidad: m[1], oficina: m[2], cuenta: m[3] } : null;
+}
+
+// Encadena un grupo de movimientos del mismo día por su saldo (cada saldo = saldo anterior + importe) para conocer el orden real
+function encadenar(grupo, saldo0) {
+  const resto = [...grupo], salida = [];
+  let s = saldo0;
+  while (resto.length) {
+    const i = resto.findIndex((m) => Math.abs(num(m.saldo) - (s + num(m.importe))) < 0.005);
+    if (i < 0) return null;
+    const [m] = resto.splice(i, 1); salida.push(m); s = num(m.saldo);
+  }
+  return salida;
+}
+
+// Ordena los movimientos por fecha (y dentro del día, por la cadena de saldos si el banco los dio) y deduce el saldo inicial.
+// saldo_inicial es null si no se puede saber (movimientos sin columna de saldo y sin saldo inicial conocido).
+export function ordenarConSaldos(movs, saldoInicial = null) {
+  const porDia = new Map();
+  for (const m of [...movs].sort((a, b) => a.fecha.localeCompare(b.fecha))) { if (!porDia.has(m.fecha)) porDia.set(m.fecha, []); porDia.get(m.fecha).push(m); }
+  let saldo = saldoInicial === null || saldoInicial === undefined ? null : r2(num(saldoInicial)), ini = saldo, exacto = true;
+  const orden = [];
+  for (const grupo of porDia.values()) {
+    const conSaldo = grupo.every((m) => m.saldo !== null && m.saldo !== undefined && m.saldo !== '');
+    const total = r2(grupo.reduce((s, m) => s + num(m.importe), 0));
+    let hecho = null;
+    if (conSaldo) {
+      const cands = saldo !== null ? [saldo] : [...new Set(grupo.map((m) => r2(num(m.saldo) - num(m.importe))))];
+      for (const c of cands) { const r = encadenar(grupo, c); if (r) { hecho = { r, c }; break; } }
+    }
+    if (hecho) { if (saldo === null) ini = hecho.c; orden.push(...hecho.r); saldo = num(hecho.r[hecho.r.length - 1].saldo); }
+    else { orden.push(...grupo); exacto = false; if (saldo !== null) saldo = r2(saldo + total); }
+  }
+  return { ordenados: orden, saldo_inicial: ini, exacto: exacto && ini !== null };
+}
+
+// Texto del N43 (una cuenta). `saldoInicial` (opcional) manda sobre el que se deduzca de los saldos de los movimientos.
+// Devuelve { texto, saldo_inicial, saldo_final, movimientos, fiable, total_debe, total_haber }; `fiable` = el saldo inicial es real, no un 0 supuesto.
+export function generarN43({ cuenta, movimientos, desde, hasta, saldoInicial = null, titular = '' }) {
+  const c = cuentaDeIban(cuenta.iban);
+  if (!c) throw new Error(`La cuenta «${cuenta.nombre}» no tiene un IBAN español válido: añádelo en Control > Conciliación bancaria.`);
+  const movs = movimientos.filter((m) => m.fecha >= desde && m.fecha <= hasta);
+  const ord = ordenarConSaldos(movs, saldoInicial);
+  const ini = ord.saldo_inicial ?? 0;
+  const debe = r2(movs.filter((m) => num(m.importe) < 0).reduce((s, m) => s - num(m.importe), 0));
+  const haber = r2(movs.filter((m) => num(m.importe) > 0).reduce((s, m) => s + num(m.importe), 0));
+  const fin = r2(ini + haber - debe);
+  const cab = `${c.entidad}${c.oficina}${c.cuenta}`;
+  const lineas = [`11${cab}${fecha6(desde)}${fecha6(hasta)}${ini < 0 ? '1' : '2'}${imp14(ini)}978${'3'}${campo(titular || cuenta.nombre, 26)}   `];
+  for (const m of ord.ordenados) {
+    const imp = num(m.importe);
+    lineas.push(`22    ${c.oficina}${fecha6(m.fecha)}${fecha6(m.fecha_valor || m.fecha)}99000${imp < 0 ? '1' : '2'}${imp14(imp)}${'0'.repeat(10)}${campo('', 12)}${campo('', 16)}`);
+    // concepto por palabras en líneas de 38 caracteres (así al leerlo no se parten palabras); hasta 5 registros 23
+    const lin = []; let actual = '';
+    for (const w of ascii(m.concepto).split(' ').filter(Boolean)) {
+      for (let p = w; p; p = p.slice(38)) {
+        const t = p.slice(0, 38);
+        if (actual && (actual + ' ' + t).length > 38) { lin.push(actual); actual = t; } else actual = actual ? `${actual} ${t}` : t;
+      }
+    }
+    if (actual) lin.push(actual);
+    for (let k = 0; k < 5 && lin.length > 2 * k; k++) lineas.push(`23${String(k + 1).padStart(2, '0')}${campo(lin[2 * k], 38)}${campo(lin[2 * k + 1] || '', 38)}`);
+  }
+  lineas.push(`33${cab}${String(movs.filter((m) => num(m.importe) < 0).length).padStart(5, '0')}${imp14(debe)}${String(movs.filter((m) => num(m.importe) > 0).length).padStart(5, '0')}${imp14(haber)}${fin < 0 ? '1' : '2'}${imp14(fin)}978    `);
+  lineas.push(`88${'9'.repeat(18)}${String(lineas.length + 1).padStart(6, '0')}${' '.repeat(54)}`);
+  return { texto: lineas.join('\r\n') + '\r\n', saldo_inicial: ini, saldo_final: fin, movimientos: movs.length, fiable: ord.saldo_inicial !== null, total_debe: debe, total_haber: haber };
+}

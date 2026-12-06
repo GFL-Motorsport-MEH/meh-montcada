@@ -5,6 +5,7 @@ import { agrupar } from '../deshacer.js';
 import { ordenGuardado, guardarOrden } from '../orden-compartido.js';
 import * as om from '../orden-multi.js';
 import { botonSubirFactura } from '../factura-archivo.js';
+import { faltaFactura } from '../gestoria-datos.js';
 import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular, FECHA_VACIA } from '../vista.js';
 
 const SECCIONES = [['faltafact', 'Facturas pendientes'], ['gestoria', 'Gestoría'], ['conciliacion', 'Conciliación bancaria'], ['factcheck', 'FactCheck'], ['notas', 'Notas']];
@@ -15,7 +16,7 @@ const extras = {}; // otras secciones registradas desde sus módulos
 export function registrarSeccion(id, render) { extras[id] = render; }
 
 // Gasto sin factura = sin enlace a la factura y sin marcar "sin factura" (como Mod_FaltaFacturas)
-export const faltaFactura = (g) => !String(g.link_factura || '').trim() && !g.sin_factura && num(g.cantidad) !== 0;
+export { faltaFactura };
 
 const CLAVES = {
   curso: (x) => x.curso.nombre || '',

@@ -51,20 +51,28 @@ const col = (i) => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 function serialFecha(iso) { const [y, m, d] = iso.split('-').map(Number); return (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5; }
 
-// hojas: [{ nombre, filas: [[...], ...] }] — la primera fila es la cabecera (en negrita).
-// Números -> número con 2 decimales si los tienen; 'YYYY-MM-DD' -> fecha; el resto, texto.
+// hojas: [{ nombre, filas: [[...], ...], fondos?: [null | 'rojo' | 'amarillo' | 'verde' | 'gris', ...] }] — la primera fila es la cabecera (en negrita).
+// `fondos[i]` colorea toda la fila i (la 0 es la cabecera: no se colorea). Números -> número con 2 decimales si los tienen; 'YYYY-MM-DD' -> fecha; el resto, texto.
+export const FONDOS = ['rojo', 'amarillo', 'verde', 'gris'];
 export function crearXlsx(hojas) {
   const archivos = [];
   const sheets = hojas.map((hj, n) => {
-    const filas = hj.filas.map((fila, r) => `<row r="${r + 1}">${fila.map((v, c) => {
-      const ref = `${col(c)}${r + 1}`;
-      if (v === null || v === undefined || v === '') return '';
-      if (r === 0) return `<c r="${ref}" t="inlineStr" s="1"><is><t>${esc(v)}</t></is></c>`;
-      if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}" s="${Number.isInteger(v) ? 0 : 2}"><v>${v}</v></c>`;
-      if (typeof v === 'boolean') return `<c r="${ref}" t="inlineStr"><is><t>${v ? 'Sí' : 'No'}</t></is></c>`;
-      if (typeof v === 'string' && ISO.test(v)) return `<c r="${ref}" s="3"><v>${serialFecha(v)}</v></c>`;
-      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
-    }).join('')}</row>`).join('');
+    const filas = hj.filas.map((fila, r) => {
+      const k = r > 0 ? FONDOS.indexOf(hj.fondos?.[r]) + 1 : 0; // 0 = sin fondo
+      const est = (variante) => (k ? 4 * k + variante : variante); // estilos: 0 texto, 1 negrita, 2 decimal, 3 fecha
+      const ancho = Math.max(fila.length, k ? (hj.filas[0] || []).length : 0);
+      const celdas = [];
+      for (let c = 0; c < ancho; c++) {
+        const v = fila[c], ref = `${col(c)}${r + 1}`;
+        if (v === null || v === undefined || v === '') { if (k) celdas.push(`<c r="${ref}" s="${est(0)}"/>`); continue; }
+        if (r === 0) celdas.push(`<c r="${ref}" t="inlineStr" s="1"><is><t>${esc(v)}</t></is></c>`);
+        else if (typeof v === 'number' && Number.isFinite(v)) celdas.push(`<c r="${ref}" s="${Number.isInteger(v) ? est(0) : est(2)}"><v>${v}</v></c>`);
+        else if (typeof v === 'boolean') celdas.push(`<c r="${ref}" t="inlineStr" s="${est(0)}"><is><t>${v ? 'Sí' : 'No'}</t></is></c>`);
+        else if (typeof v === 'string' && ISO.test(v)) celdas.push(`<c r="${ref}" s="${est(3)}"><v>${serialFecha(v)}</v></c>`);
+        else celdas.push(`<c r="${ref}" t="inlineStr" s="${est(0)}"><is><t xml:space="preserve">${esc(v)}</t></is></c>`);
+      }
+      return `<row r="${r + 1}">${celdas.join('')}</row>`;
+    }).join('');
     const anchos = (hj.filas[0] || []).map((_, c) => Math.min(60, Math.max(8, ...hj.filas.slice(0, 300).map((f) => String(f[c] ?? '').length + 2))));
     archivos.push({ nombre: `xl/worksheets/sheet${n + 1}.xml`, datos: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${anchos.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${filas}</sheetData>${hj.filas.length > 1 ? `<autoFilter ref="A1:${col(Math.max(0, (hj.filas[0] || []).length - 1))}${hj.filas.length}"/>` : ''}</worksheet>` });
     return `<sheet name="${esc(String(hj.nombre).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31))}" sheetId="${n + 1}" r:id="rId${n + 1}"/>`;
@@ -74,7 +82,7 @@ export function crearXlsx(hojas) {
     { nombre: '_rels/.rels', datos: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
     { nombre: 'xl/workbook.xml', datos: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.join('')}</sheets></workbook>` },
     { nombre: 'xl/_rels/workbook.xml.rels', datos: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hojas.map((_, n) => `<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n + 1}.xml"/>`).join('')}<Relationship Id="rId${hojas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
-    { nombre: 'xl/styles.xml', datos: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' },
+    { nombre: 'xl/styles.xml', datos: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFEB9C"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7E6E6"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="20"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="4" fontId="0" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="4" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="0" fontId="1" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="4" fontId="0" fillId="4" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="4" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="5" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="0" fontId="1" fillId="5" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="4" fontId="0" fillId="5" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="5" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' },
   );
   return crearZip(archivos);
 }
