@@ -5,7 +5,6 @@ import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as 
 import { registrarSeccion } from './control.js';
 import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarPorImporte, conciliarComisiones, comisionAbierta, familiaComision, tipoCobro, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
 import * as acApi from '../academia/api.js';
-import { buscadorAlumno } from '../academia/kit.js';
 import { abrirGastoForm } from './gasto-form.js';
 import { verGastosDeMov } from '../vinculos.js';
 import { abrirFactura } from '../factura-archivo.js';
@@ -285,7 +284,20 @@ async function renderConciliacion(cont, ctx) {
   async function impagoDeMov(m) {
     const previo = impagos.find((x) => x.movimiento_id === m.id);
     const als = await acApi.alumnos();
-    const bus = buscadorAlumno(als, { valorId: previo?.alumno_id, placeholder: 'Escribe apellido o nombre del alumno…' });
+    // Buscador propio (la lista nativa del navegador no siempre se despliega dentro de la ventana): filtra al escribir y se elige con un clic
+    const etiquetaAl = (a) => `${a.apellidos || ''}${a.apellidos && a.nombre ? ', ' : ''}${a.nombre || ''}${a.num ? ` · nº ${a.num}` : ''}`;
+    let elegido = als.find((a) => a.id === previo?.alumno_id) || null;
+    const inpAl = h('input', { type: 'text', placeholder: 'Escribe apellido o nombre del alumno…', autocomplete: 'off', 'aria-label': 'Alumno', value: elegido ? etiquetaAl(elegido) : '' });
+    const resAl = h('div', { style: 'max-height:180px;overflow:auto;border:1px solid var(--border,#ccc);border-radius:6px;margin-top:2px', hidden: true });
+    const bus = h('div', {}, inpAl, resAl); bus.getAlumno = () => elegido; bus.input = inpAl;
+    const buscarAl = () => {
+      const q = normalizar(inpAl.value.trim());
+      if (elegido && etiquetaAl(elegido) !== inpAl.value) elegido = null;
+      const r = q ? als.filter((a) => normalizar(`${a.apellidos || ''} ${a.nombre || ''} ${a.num || ''}`).includes(q)).slice(0, 10) : [];
+      resAl.hidden = !r.length || (elegido && etiquetaAl(elegido) === inpAl.value);
+      clear(resAl, r.map((a) => h('button', { type: 'button', class: 'btn ghost small', style: 'display:block;width:100%;text-align:left', onclick: () => { elegido = a; inpAl.value = etiquetaAl(a); resAl.hidden = true; cargarCuotas(); } }, etiquetaAl(a))));
+    };
+    inpAl.addEventListener('input', () => { buscarAl(); if (!elegido) cargarCuotas(); });
     const selCuota = h('select', { 'aria-label': 'Cuota de Pagos que se devolvió' });
     const chkDev = h('input', { type: 'checkbox', checked: !previo }); 
     const com = h('textarea', { rows: 2, 'aria-label': 'Comentario para la gestoría', placeholder: 'Comentario para la gestoría (opcional)' }, m.notas || '');
@@ -302,7 +314,6 @@ async function renderConciliacion(cont, ctx) {
       const mejor = cuotasAl.find((q) => q.id === previo?.cuota_id) || cuotasAl.find((q) => Math.abs(Number(q.importe) - imp) < 0.01);
       clear(selCuota, h('option', { value: '' }, a ? '— no elegir cuota —' : 'Primero elige el alumno'), cuotasAl.map((q) => h('option', { value: q.id, selected: q.id === mejor?.id }, `${q.mes} · ${q.concepto} · ${fmtEUR2(Number(q.importe))} (${q.estado})`)));
     }
-    bus.input.addEventListener('change', cargarCuotas); bus.input.addEventListener('input', cargarCuotas);
     await cargarCuotas();
     let recFila;
     const fila = (t, el) => h('label', { class: 'field', style: 'display:block;margin-bottom:8px' }, h('span', { class: 'small' }, t), el);
