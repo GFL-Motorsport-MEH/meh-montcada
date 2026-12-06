@@ -761,8 +761,9 @@ async function renderConciliacion(cont, ctx) {
     const sinBanco = todosGastos().filter((g) => !g.check_banca && num(g.cantidad) > 0 && g.tipo !== 'Comisiones');
     const comsPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && familiaComision(m));
     const comsGastosPend = todosGastos().filter((g) => g.tipo === 'Comisiones' && !g.check_banca && num(g.cantidad) > 0);
-    const abonosCerrados = todosGastos().filter((g) => esAbono(g) && g.abono_cerrado).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
-    const abonosPend = todosGastos().filter((g) => esAbono(g) && !g.abono_cerrado && restanteGasto(g, enlaces) > 0.009).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
+    // los cursos anteriores están cerrados: solo se ven los abonos del curso activo
+    const abonosCerrados = todosGastos().filter((g) => esAbono(g) && g.abono_cerrado && g.curso_id === state.cursoId).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
+    const abonosPend = todosGastos().filter((g) => esAbono(g) && g.curso_id === state.cursoId && !g.abono_cerrado && restanteGasto(g, enlaces) > 0.009).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
     const devPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) > 0 && esDevolucion(m) && restanteMov(m, enlaces) > 0.009);
     clear(resumenGastos, h('span', { class: 'chip' }, `Gastos sin confirmar en el banco: ${sinBanco.length} · ${fmtEUR2(sinBanco.reduce((s, g) => s + num(g.cantidad), 0))}`),
       h('span', { class: 'chip' }, `Pagos del banco sin gasto: ${movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && !familiaComision(m)).length}`),
