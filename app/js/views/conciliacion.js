@@ -644,13 +644,21 @@ async function renderConciliacion(cont, ctx) {
   // Da por finalizado un abono que no va a tener ingreso en el banco (con comentario); se puede reabrir
   async function cerrarAbono(g) {
     const com = h('textarea', { rows: 3, 'aria-label': 'Comentario', placeholder: 'Por qué se da por finalizado (p. ej. «compensado en la siguiente factura», «no se cobrará»)' });
-    const ok = await confirmar({ titulo: 'Archivar abono', ok: 'Archivar', texto: h('div', {}, h('p', { class: 'muted small' }, textoGasto(g)), com) });
+    const ok = await confirmar({ titulo: num(g.cantidad) < 0 ? 'Archivar abono' : 'Archivar gasto sin pago del banco', ok: 'Archivar', texto: h('div', {}, h('p', { class: 'muted small' }, textoGasto(g)), com) });
     if (!ok) return;
     if (!com.value.trim()) { toast('Escribe un comentario para archivarlo.', 'error'); return; }
-    try { refrescarGastos([await db.actualizarGasto(g.id, { abono_cerrado: true, abono_cerrado_nota: com.value.trim() })]); toast('Abono archivado'); pintar(); } catch (ex) { toast(ex.message, 'error'); }
+    try { refrescarGastos([await db.actualizarGasto(g.id, { abono_cerrado: true, abono_cerrado_nota: com.value.trim() })]); toast(num(g.cantidad) < 0 ? 'Abono archivado' : 'Gasto archivado'); pintar(); } catch (ex) { toast(ex.message, 'error'); }
+  }
+  // Pago del banco sin gasto que se da por conciliado con un comentario (se puede reabrir desde la lista de movimientos)
+  async function archivarMov(m) {
+    const com = h('textarea', { rows: 3, 'aria-label': 'Comentario', placeholder: 'Por qué se da por conciliado (p. ej. «devolución personal», «ya registrado en otra cuenta»)' });
+    const ok = await confirmar({ titulo: 'Archivar pago del banco', ok: 'Archivar', texto: h('div', {}, h('p', { class: 'muted small' }, textoMov(m)), com) });
+    if (!ok) return;
+    if (!com.value.trim()) { toast('Escribe un comentario para archivarlo.', 'error'); return; }
+    await cambiarEstado(m, 'conciliado', com.value.trim()); pintar();
   }
   async function reabrirAbono(g) {
-    try { refrescarGastos([await db.actualizarGasto(g.id, { abono_cerrado: false, abono_cerrado_nota: null })]); toast('Abono reabierto'); pintar(); } catch (ex) { toast(ex.message, 'error'); }
+    try { refrescarGastos([await db.actualizarGasto(g.id, { abono_cerrado: false, abono_cerrado_nota: null })]); toast('Reabierto'); pintar(); } catch (ex) { toast(ex.message, 'error'); }
   }
   async function buscarIngresoDeAbono(g) {
     const previos = new Map(enlaces.filter((e) => e.gasto_id === g.id).map((e) => [e.movimiento_id, num(e.importe)]));
@@ -758,9 +766,9 @@ async function renderConciliacion(cont, ctx) {
     const lista = filtrados();
     const porId = gastoPorId();
     contador.textContent = `${lista.length} movimientos · ${fmtEUR2(lista.reduce((s, m) => s + num(m.importe), 0))}`;
-    const sinBanco = todosGastos().filter((g) => !g.check_banca && num(g.cantidad) > 0 && g.tipo !== 'Comisiones');
+    const sinBanco = todosGastos().filter((g) => !g.check_banca && !g.abono_cerrado && num(g.cantidad) > 0 && g.tipo !== 'Comisiones');
     const comsPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && familiaComision(m));
-    const comsGastosPend = todosGastos().filter((g) => g.tipo === 'Comisiones' && !g.check_banca && num(g.cantidad) > 0);
+    const comsGastosPend = todosGastos().filter((g) => g.tipo === 'Comisiones' && !g.check_banca && !g.abono_cerrado && num(g.cantidad) > 0);
     // los cursos anteriores están cerrados: solo se ven los abonos del curso activo
     const abonosCerrados = todosGastos().filter((g) => esAbono(g) && g.abono_cerrado && g.curso_id === state.cursoId).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
     const abonosPend = todosGastos().filter((g) => esAbono(g) && g.curso_id === state.cursoId && !g.abono_cerrado && restanteGasto(g, enlaces) > 0.009).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
@@ -855,7 +863,7 @@ async function renderConciliacion(cont, ctx) {
   function pintarControl() {
     const hoy = new Date().toISOString().slice(0, 10), mesHoy = hoy.slice(0, 7);
     const fg = (g) => g.fecha_pago || g.fecha_factura || '';
-    const cuenta = (g) => num(g.cantidad) > 0 && fg(g) && fg(g) <= hoy && !/efectivo|caja/i.test(g.metodo_pago || '') && !(g.tipo === 'Comisiones' && comisionAbierta(g));
+    const cuenta = (g) => num(g.cantidad) > 0 && !g.abono_cerrado && fg(g) && fg(g) <= hoy && !/efectivo|caja/i.test(g.metodo_pago || '') && !(g.tipo === 'Comisiones' && comisionAbierta(g));
     const gastos = todosGastos().filter(cuenta);
     const pagado = (g) => !!g.check_banca || (asignadoGasto(g, enlaces) > 0.009 && Math.abs(restanteGasto(g, enlaces)) <= TOL);
     const pagosSin = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && (!state.centroId || (m.centro_id || ctx.centroPrincipal()?.id) === state.centroId));
@@ -880,11 +888,13 @@ async function renderConciliacion(cont, ctx) {
       const pasa = (t) => !q || normalizar(t).includes(q);
       const lg = gm.filter((g) => pasa(`${g.empresa} ${g.concepto} ${g.factura_nr || ''} ${num(g.cantidad).toFixed(2).replace('.', ',')}`));
       const lp = ps.filter((m) => pasa(`${m.concepto} ${num(m.importe).toFixed(2).replace('.', ',')}`));
+      const archG = todosGastos().filter((g) => g.abono_cerrado && num(g.cantidad) > 0 && fg(g).slice(0, 7) === mesCtrl);
       detalle = h('div', { class: 'enlazar' }, h('h4', {}, `Qué falta en ${mesCtrl}`), buscar,
         h('p', { class: 'small' }, h('strong', {}, `Gastos sin pago del banco (${lg.length}${lg.length !== gm.length ? ` de ${gm.length}` : ''})`)),
-        lg.length ? h('ul', { class: 'lista-pares' }, lg.slice(0, 80).map((g) => h('li', {}, `${textoGasto(g)}${asignadoGasto(g, enlaces) > 0.009 ? ` · cubierto ${fmtEUR2(asignadoGasto(g, enlaces))} de ${fmtEUR2(num(g.cantidad))}` : ''}`))) : h('p', { class: 'muted small' }, 'Ninguno.'),
+        lg.length ? h('ul', { class: 'lista-pares' }, lg.slice(0, 80).map((g) => h('li', {}, `${textoGasto(g)}${asignadoGasto(g, enlaces) > 0.009 ? ` · cubierto ${fmtEUR2(asignadoGasto(g, enlaces))} de ${fmtEUR2(num(g.cantidad))}` : ''} `, h('button', { class: 'btn small ghost', title: 'Dar por finalizado este gasto sin pago en el banco, con un comentario', onclick: () => cerrarAbono(g) }, 'Archivar…')))) : h('p', { class: 'muted small' }, 'Ninguno.'),
         h('p', { class: 'small' }, h('strong', {}, `Pagos del banco sin gasto (${lp.length}${lp.length !== ps.length ? ` de ${ps.length}` : ''})`)),
-        lp.length ? h('ul', { class: 'lista-pares' }, lp.slice(0, 80).map((m) => h('li', {}, `${textoMov(m)} · ${nombreCuenta(m.cuenta_id)}`))) : h('p', { class: 'muted small' }, 'Ninguno.'));
+        lp.length ? h('ul', { class: 'lista-pares' }, lp.slice(0, 80).map((m) => h('li', {}, `${textoMov(m)} · ${nombreCuenta(m.cuenta_id)} `, h('button', { class: 'btn small ghost', title: 'Dar por conciliado este pago sin gasto, con un comentario', onclick: () => archivarMov(m) }, 'Archivar…')))) : h('p', { class: 'muted small' }, 'Ninguno.'),
+        archG.length ? h('details', {}, h('summary', { class: 'small' }, `Gastos archivados en ${mesCtrl} (${archG.length})`), h('ul', { class: 'lista-pares' }, archG.map((g) => h('li', {}, `${textoGasto(g)} · ${g.abono_cerrado_nota || 'sin comentario'} `, h('button', { class: 'btn small ghost', onclick: () => reabrirAbono(g) }, 'Reabrir'))))) : null);
     }
     clear(controlEl, h('details', { class: 'card abonos-pend', open: !!mesCtrl },
       h('summary', {}, 'Control mensual: gastos sin pago del banco y pagos sin gasto'),
