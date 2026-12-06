@@ -439,9 +439,9 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     const defs = [
       { clave: 'nomina', etiqueta: 'Nómina (líquido)', concepto: 'Nomina mes', sub: subDe('nominas'), valor: n.liquido, conf: n.confianza.liquido, metodo: 'Transferencia', pago: false,
         detalle: null },
-      { clave: 'ss', etiqueta: 'Seguridad Social', concepto: 'SS mes', sub: subDe('seguridad social'), valor: n.ss, conf: n.confianza.ss || 'baja', metodo: 'Domiciliacion', pago: false,
+      { clave: 'ss', etiqueta: 'Seguridad Social', concepto: 'SS mes', sub: subDe('seguridad social'), valor: n.ss, conf: n.confianza.ss || 'baja', metodo: 'Domiciliacion bancaria', pago: false,
         detalle: n.ssTrabajador != null || n.ssEmpresa != null ? `trabajador ${n.ssTrabajador != null ? fmtEUR2(n.ssTrabajador) : '¿?'} + empresa ${n.ssEmpresa != null ? fmtEUR2(n.ssEmpresa) : '¿?'}` : null },
-      { clave: 'irpf', etiqueta: 'IRPF', concepto: 'IRPF', sub: subDe('irpf trabajadores'), valor: n.irpf > 0 ? n.irpf : null, conf: n.irpf > 0 ? n.confianza.irpf : 'alta', metodo: 'Domiciliacion', pago: false,
+      { clave: 'irpf', etiqueta: 'IRPF', concepto: 'IRPF', sub: subDe('irpf trabajadores'), valor: n.irpf > 0 ? n.irpf : null, conf: n.irpf > 0 ? n.confianza.irpf : 'alta', metodo: 'Domiciliacion bancaria', pago: false,
         detalle: n.irpf > 0 ? null : 'sin retención de IRPF en esta nómina' },
     ];
     for (const d of defs) {
