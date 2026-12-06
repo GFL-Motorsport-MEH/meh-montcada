@@ -388,7 +388,7 @@ async function renderConciliacion(cont, ctx) {
       const detalle = o.envId && Math.abs(dEP) > 0.01 ? h('div', {}, h('button', { class: 'btn small', title: 'Compara alumno por alumno lo enviado en la remesa con lo que figura cobrado en Pagos', onclick: () => compararConPagos(o) }, 'Ver diferencias con Pagos')) : null;
       return h('tr', {}, h('td', {}, etiquetaEnvio({ mes: o.mes, curso_id: o.curso_id }), detalle), h('td', { class: 'num' }, o.hayEnv ? fmtEUR2(o.env) : '—'), h('td', { class: 'num' }, fmtEUR2(r2c(o.ing))),
         h('td', { class: 'num' }, fmtEUR2(r2c(o.pag)), o.pen > 0.001 || o.dev > 0.001 ? h('div', { class: 'muted small' }, [o.pen > 0.001 ? `pendiente ${fmtEUR2(o.pen)}` : '', o.dev > 0.001 ? `devuelto ${fmtEUR2(o.dev)}` : ''].filter(Boolean).join(' · ')) : null),
-        cel(dEI, 'Remesa enviada − ingresado en el banco'), cel(dEP, 'Remesa enviada − cobrado en Pagos. Puede incluir alumnos dados de alta después de enviar la remesa'),
+        cel(dEI, 'Remesa enviada − ingresado en el banco'), cel(dEP, 'Remesa enviada − cobrado en Pagos'),
         h('td', {}, h('span', { class: `pill ${ok ? 'ok' : 'warn'}` }, !o.hayEnv ? 'Sin envío guardado' : ok ? 'Cuadra' : 'Revisar')));
     });
     const impPend = impagos.filter((x) => !x.resolucion);
