@@ -3,7 +3,7 @@ import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, num, normaliza
 import * as db from '../db.js';
 import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as vincularCampo, FECHA_VACIA } from '../vista.js';
 import { registrarSeccion } from './control.js';
-import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarPorImporte, conciliarComisiones, comisionAbierta, familiaComision, tipoCobro, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
+import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarPorImporte, conciliarComisiones, acumularComisiones, esGastoComision, comisionAbierta, familiaComision, tipoCobro, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
 import * as acApi from '../academia/api.js';
 import { abrirGastoForm } from './gasto-form.js';
 import { verGastosDeMov } from '../vinculos.js';
@@ -514,7 +514,8 @@ async function renderConciliacion(cont, ctx) {
     const movsCuenta = movs.filter((m) => m.cuenta_id === cuenta.id);
     const gastosCentro = todosGastos().filter((g) => (g.centro_id || principal) === (cuenta.centro_id || principal));
     // primero las comisiones (muchos movimientos pequeños = 1 gasto mensual, solo con suma exacta); lo que usan no entra en lo demás
-    const { pares: coms, sin: comsSin } = conciliarComisiones(gastosCentro, movsCuenta, { enlaces, principal, banco: bancoDeCuenta(cuenta) });
+    const { pares: coms, sin: comsSinGasto } = acumularComisiones(gastosCentro, movsCuenta, { enlaces, principal, banco: bancoDeCuenta(cuenta) });
+    const comsSin = [];
     const movsUsados = new Set(coms.flatMap((p) => p.movs.map((x) => x.id))), gastosUsados = new Set(coms.map((p) => p.gasto.id));
     const pagos = conciliar(gastosCentro.filter((g) => !gastosUsados.has(g.id)), movsCuenta.filter((x) => !movsUsados.has(x.id)), { enlaces, principal, alias });
     const usadosM = new Set([...movsUsados, ...pagos.flatMap((p) => p.movs.map((x) => x.id))]), usadosG = new Set([...gastosUsados, ...pagos.map((p) => p.gasto.id)]);
@@ -538,15 +539,24 @@ async function renderConciliacion(cont, ctx) {
     const ok = await confirmar({ titulo: `Conciliar automáticamente · ${cuenta.nombre}`, ok: porImp.length ? 'Conciliar lo marcado' : `Conciliar ${pares.length + rems.length}`,
       texto: h('div', {}, pares.length ? h('p', {}, `He encontrado ${pagos.length} pagos con su movimiento en esta cuenta (importe EXACTO, empresa reconocida en el concepto, ±20 días)${devs.length ? ` y ${devs.length} devoluciones (concepto «DEVOLUCIÓN») que cuadran con un abono` : ''}.`) : null,
         rems.length ? h('div', {}, h('p', {}, `Ingresos de remesas (${rems.length}):`), h('ul', { class: 'lista-pares' }, rems.map((r) => h('li', {}, `${r.mes} · ${NOMBRE_BANCO[r.banco]} · ${fmtEUR2(r.total)} ← ${r.movs.map((x) => `${fmtFecha(x.fecha)} ${fmtEUR2(x.importe)}`).join(' + ')}`)))) : null,
-        coms.length ? h('p', { class: 'muted small' }, `Comisiones: ${coms.length} gasto${coms.length === 1 ? '' : 's'} mensual${coms.length === 1 ? '' : 'es'} con todos sus movimientos del banco (la suma coincide al céntimo).`) : null,
+        coms.length ? h('p', { class: 'muted small' }, `Comisiones: ${coms.length} gasto${coms.length === 1 ? '' : 's'} mensual${coms.length === 1 ? '' : 'es'} al que se suman ${coms.reduce((t, p) => t + p.movs.length, 0)} movimientos del banco (su importe se actualiza con la suma).`) : null,
+        comsSinGasto.length ? h('p', { class: 'muted small' }, `${comsSinGasto.length} movimiento${comsSinGasto.length === 1 ? '' : 's'} de comisiones sin gasto mensual de su mes y tipo (créalo y vuelve a conciliar, o enlázalos a mano).`) : null,
         comsDudosas.length ? h('div', { class: 'small' }, h('p', { class: 'muted' }, 'Comisiones que NO cuadran y se dejan para hacer a mano:'), h('ul', { class: 'lista-pares' }, comsDudosas.map((x) => h('li', {}, `${fmtFecha(x.gasto.fecha_pago || x.gasto.fecha_factura)} · ${x.gasto.empresa} «${x.gasto.concepto}» ${fmtEUR2(x.gasto.cantidad)} — ${x.motivo}`)))) : null,
         listaPares, masBtn, bloqueImp,
-        h('p', { class: 'muted small' }, 'Las comisiones de un mes solo se concilian cuando el mes ha acabado. Se marcará "Comprobado en el banco" en los gastos que queden cubiertos del todo. Los pagos múltiples se enlazan a mano.')) });
+        h('p', { class: 'muted small' }, 'Las comisiones se suman al gasto de su mes y tipo (domiciliaciones, TPV, tarjeta) aunque el mes no haya acabado. Se marcará "Comprobado en el banco" en los gastos que queden cubiertos del todo. Los pagos múltiples se enlazan a mano.')) });
     if (!ok) return;
     try {
       const todos = [...pares, ...selImp.filter((x) => x.chk.checked).map((x) => x.p)];
       const filas = todos.flatMap((p) => p.asignaciones.map((x) => ({ movimiento_id: x.mov.id, gasto_id: (x.gasto || p.gasto).id, importe: x.importe })));
       if (filas.length) await guardarEnlaces({}, filas);
+      // el gasto de comisiones es una «cuenta»: su importe pasa a ser la suma de lo enlazado
+      const tocados = [...new Set(coms.map((p) => p.gasto.id))];
+      for (const id of tocados) {
+        const g = gastoPorId().get(id); if (!g) continue;
+        const total = r2c(enlaces.filter((x) => x.gasto_id === id).reduce((t, x) => t + num(x.importe), 0));
+        if (Math.abs(total - num(g.cantidad)) > 0.004) refrescarGastos([await db.actualizarGasto(id, { cantidad: total })]);
+      }
+      if (tocados.length) await recalcular({ movIds: [], gastoIds: tocados });
       if (rems.length) {
         const nuevas = await db.insertarMovRemesas(rems.flatMap((r) => r.asignaciones.map((x) => ({ movimiento_id: x.mov.id, curso_id: r.curso_id, mes: r.mes, banco: r.banco, remesa_nombre: x.remesa_nombre, importe: x.importe }))));
         movRem.push(...nuevas); await recalcular({ movIds: [...new Set(nuevas.map((x) => x.movimiento_id))], gastoIds: [] });

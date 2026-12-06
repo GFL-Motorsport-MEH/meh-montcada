@@ -238,6 +238,25 @@ export function conciliarComisiones(gastos, movimientos, { enlaces = [], princip
   return { pares, sin };
 }
 
+// Comisiones acumulativas: el gasto mensual de comisiones (por banco y tipo) es una «cuenta» a la que se suma cada movimiento del banco, sin esperar a fin de mes.
+// Tipos: domiciliaciones (comisión + impuesto + gastos de recibos), TPV (comisiones de tarjetas + servicio de TPV) y tarjeta. Cada movimiento va al gasto de SU mes y tipo.
+const TIPO_COM = { recibos: 'dom', 'bbva-recibos': 'dom', 'tpv-comision': 'tpv', 'tpv-servicio': 'tpv', 'bbva-tpv': 'tpv', tarjeta: 'tarjeta' };
+const tipoGastoCom = (g) => { const t = normalizar(g.concepto || ''); return /tpv/.test(t) ? 'tpv' : /domicili|recibo|remesa/.test(t) ? 'dom' : /tarjeta/.test(t) ? 'tarjeta' : null; };
+export const esGastoComision = (g) => g.tipo === 'Comisiones' || /comision/.test(normalizar(g.concepto || ''));
+export function acumularComisiones(gastos, movimientos, { enlaces = [], principal = null, banco = null } = {}) {
+  const pend = movimientos.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && restanteMov(m, enlaces) > 0.009 && TIPO_COM[familiaComision(m)]);
+  const cand = gastos.filter((g) => esGastoComision(g) && num(g.cantidad) > 0 && fechaGasto(g) && (!banco || bancoDeGasto(g) === banco));
+  const porGasto = new Map(), sin = [];
+  for (const m of pend) {
+    const t = TIPO_COM[familiaComision(m)], mes = m.fecha.slice(0, 7);
+    const gs = cand.filter((g) => tipoGastoCom(g) === t && fechaGasto(g).slice(0, 7) === mes && mismoCentro(g, m, principal));
+    if (gs.length !== 1) { sin.push({ mov: m, motivo: gs.length ? 'hay más de un gasto posible' : 'no existe el gasto de comisiones de ese mes y tipo' }); continue; }
+    if (!porGasto.has(gs[0].id)) porGasto.set(gs[0].id, { gasto: gs[0], gastos: [gs[0]], movs: [], grupo: true, asignaciones: [] });
+    const p = porGasto.get(gs[0].id); p.movs.push(m); p.asignaciones.push({ mov: m, gasto: gs[0], importe: restanteMov(m, enlaces) });
+  }
+  return { pares: [...porGasto.values()], sin };
+}
+
 // Por qué un gasto se propone para un movimiento (para mostrarlo en la ventana de enlazar)
 export function motivoGasto(g, mov, enlaces = [], alias = null) {
   const imp = Math.abs(num(mov.importe)), rest = restanteGasto(g, enlaces), f = fechaGasto(g);

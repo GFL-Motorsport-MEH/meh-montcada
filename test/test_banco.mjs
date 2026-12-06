@@ -167,3 +167,16 @@ console.log(ing(mr, env, 'SABADELL') === 880 && asig({ id: 'b' }, mr) === 120 ? 
 }
 console.log('  ok: comisiones por grupos (suma exacta)');
 console.log('  ok: pasada por importe y fecha');
+
+// comisiones acumulativas: cada movimiento se suma al gasto de su mes y tipo, sin esperar a fin de mes
+{
+  const { acumularComisiones } = await import('../app/js/banco.js');
+  const G = (id, empresa, concepto, f) => ({ id, empresa, concepto, cantidad: 1, fecha_factura: f, fecha_pago: f, tipo: 'Comisiones', centro_id: null });
+  const M = (id, concepto, importe, fecha) => ({ id, concepto, importe, fecha, estado: 'pendiente', centro_id: null });
+  const gs = [G('dom', 'Banc Sabadell', 'Comisiones Domiciliaciones', '2026-12-31'), G('tpv', 'Banc Sabadell', 'Comisiones TPV', '2026-12-31')];
+  const ms = [M('a', 'COMISIONES . - 0001', -6.3, '2026-12-01'), M('b', 'IMPUESTO SOBRE COMISION . - 0001', -1.32, '2026-12-01'), M('c', 'COMISIONES 0360127617 02 MEH MONTCADA 1 - 03', -0.2, '2026-12-01'), M('d', 'SERVICIO DE TPV 0360127617 02 MEH', -14.52, '2026-12-02'), M('e', 'COMISIONES . - 0001', -3, '2027-01-02')];
+  const r = acumularComisiones(gs, ms, { banco: 'SABADELL' });
+  const por = Object.fromEntries(r.pares.map((p) => [p.gasto.id, p.movs.map((x) => x.id).sort().join()]));
+  ok(por.dom === 'a,b' && por.tpv === 'c,d', 'comisiones acumulativas: domiciliaciones (comisión + impuesto) y TPV (comisión + servicio) al gasto de su mes');
+  ok(r.sin.length === 1 && r.sin[0].mov.id === 'e', 'comisiones acumulativas: sin gasto de ese mes se deja para a mano');
+}
