@@ -120,7 +120,7 @@ export async function getTaxonomia() {
 }
 
 // ---------- gastos ----------
-export const GASTO_COLS = 'id,curso_id,mes,tipo,empresa,factura_nr,fecha_factura,pago,concepto,fecha_pago,cantidad,link_factura,categoria_id,subcategoria_id,categoria_texto,subcategoria_texto,periodicidad,metodo_pago,comentarios,nif,iban,swift,check_banca,efectivo_parcial,fiscontal,fiscontal_fecha,sin_factura,centro_id,division_id,revisado,revisado_at,created_by,resaltado,created_at,updated_at';
+export const GASTO_COLS = 'id,curso_id,mes,tipo,empresa,factura_nr,fecha_factura,pago,concepto,fecha_pago,cantidad,link_factura,categoria_id,subcategoria_id,categoria_texto,subcategoria_texto,periodicidad,metodo_pago,comentarios,nif,iban,swift,check_banca,efectivo_parcial,fiscontal,fiscontal_fecha,sin_factura,centro_id,division_id,revisado,revisado_at,abono_cerrado,abono_cerrado_nota,created_by,resaltado,created_at,updated_at';
 
 export async function getGastos(cursoId) {
   return selectAll('gastos', GASTO_COLS, (q) => q.eq('curso_id', cursoId).order('fecha_factura', { ascending: false }).order('id', { ascending: true }));

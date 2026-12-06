@@ -641,6 +641,17 @@ async function renderConciliacion(cont, ctx) {
     } catch (ex) { toast(ex.message, 'error'); }
   }
   // Desde un abono: buscar el ingreso del banco que lo devuelve
+  // Da por finalizado un abono que no va a tener ingreso en el banco (con comentario); se puede reabrir
+  async function cerrarAbono(g) {
+    const com = h('textarea', { rows: 3, 'aria-label': 'Comentario', placeholder: 'Por qué se da por finalizado (p. ej. «compensado en la siguiente factura», «no se cobrará»)' });
+    const ok = await confirmar({ titulo: 'Archivar abono', ok: 'Archivar', texto: h('div', {}, h('p', { class: 'muted small' }, textoGasto(g)), com) });
+    if (!ok) return;
+    if (!com.value.trim()) { toast('Escribe un comentario para archivarlo.', 'error'); return; }
+    try { refrescarGastos([await db.actualizarGasto(g.id, { abono_cerrado: true, abono_cerrado_nota: com.value.trim() })]); toast('Abono archivado'); pintar(); } catch (ex) { toast(ex.message, 'error'); }
+  }
+  async function reabrirAbono(g) {
+    try { refrescarGastos([await db.actualizarGasto(g.id, { abono_cerrado: false, abono_cerrado_nota: null })]); toast('Abono reabierto'); pintar(); } catch (ex) { toast(ex.message, 'error'); }
+  }
   async function buscarIngresoDeAbono(g) {
     const previos = new Map(enlaces.filter((e) => e.gasto_id === g.id).map((e) => [e.movimiento_id, num(e.importe)]));
     const info = (m) => ({ id: m.id, texto: textoMov(m), restante: Math.round((restanteMov(m, enlaces) + (previos.get(m.id) || 0)) * 100) / 100, parcial: asignadoMov(m, enlaces) - (previos.get(m.id) || 0) > 0.009 });
@@ -750,7 +761,8 @@ async function renderConciliacion(cont, ctx) {
     const sinBanco = todosGastos().filter((g) => !g.check_banca && num(g.cantidad) > 0 && g.tipo !== 'Comisiones');
     const comsPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && familiaComision(m));
     const comsGastosPend = todosGastos().filter((g) => g.tipo === 'Comisiones' && !g.check_banca && num(g.cantidad) > 0);
-    const abonosPend = todosGastos().filter((g) => esAbono(g) && restanteGasto(g, enlaces) > 0.009).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
+    const abonosCerrados = todosGastos().filter((g) => esAbono(g) && g.abono_cerrado).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
+    const abonosPend = todosGastos().filter((g) => esAbono(g) && !g.abono_cerrado && restanteGasto(g, enlaces) > 0.009).sort((a, b) => (fg(b) || '').localeCompare(fg(a) || ''));
     const devPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) > 0 && esDevolucion(m) && restanteMov(m, enlaces) > 0.009);
     clear(resumenGastos, h('span', { class: 'chip' }, `Gastos sin confirmar en el banco: ${sinBanco.length} · ${fmtEUR2(sinBanco.reduce((s, g) => s + num(g.cantidad), 0))}`),
       h('span', { class: 'chip' }, `Pagos del banco sin gasto: ${movs.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && !familiaComision(m)).length}`),
@@ -759,7 +771,10 @@ async function renderConciliacion(cont, ctx) {
       devPend.length ? h('span', { class: 'chip' }, `Devoluciones del banco sin abono: ${devPend.length}`) : null);
     clear(abonosEl, abonosPend.length ? h('details', { class: 'card abonos-pend' }, h('summary', {}, `Abonos / notas de crédito pendientes de cobrar (${abonosPend.length})`),
       h('ul', { class: 'lista-pares' }, abonosPend.slice(0, 30).map((g) => h('li', {}, `${textoGasto(g)}${asignadoGasto(g, enlaces) > 0.009 ? ` · cobrado ${fmtEUR2(asignadoGasto(g, enlaces))}` : ''} `,
-        h('button', { class: 'btn small', onclick: () => buscarIngresoDeAbono(g) }, 'Buscar en ingresos del banco'))))) : null);
+        h('button', { class: 'btn small', onclick: () => buscarIngresoDeAbono(g) }, 'Buscar en ingresos del banco'), ' ',
+        h('button', { class: 'btn small ghost', title: 'Dar por finalizado este abono sin ingreso en el banco, con un comentario. Sale de la lista de pendientes y queda en «archivados»', onclick: () => cerrarAbono(g) }, 'Archivar…'))))) : null,
+      abonosCerrados.length ? h('details', { class: 'card abonos-pend' }, h('summary', {}, `Abonos archivados sin ingreso (${abonosCerrados.length})`),
+        h('ul', { class: 'lista-pares' }, abonosCerrados.slice(0, 50).map((g) => h('li', {}, `${textoGasto(g)} · ${g.abono_cerrado_nota || 'sin comentario'} `, h('button', { class: 'btn small ghost', onclick: () => reabrirAbono(g) }, 'Reabrir'))))) : null);
     clear(tbody, lista.length ? lista.slice(0, limite).map((m) => {
       const mis = enlaces.filter((e) => e.movimiento_id === m.id);
       const pago = num(m.importe) < 0;
