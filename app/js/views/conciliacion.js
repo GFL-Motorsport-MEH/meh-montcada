@@ -563,7 +563,9 @@ async function renderConciliacion(cont, ctx) {
     const previos = new Map(enlaces.filter((e) => e.movimiento_id === m.id).map((e) => [e.gasto_id, num(e.importe)]));
     const previoDe = (g) => previos.get(g.id) || 0;
     const principal = ctx.centroPrincipal()?.id || null, alias = aprenderAlias(enlaces, movs, todosGastos());
-    const info = (g) => ({ id: g.id, link: String(g.link_factura || '').trim() || null, texto: textoGasto(g), motivo: pago ? motivoGasto(g, m, enlaces, alias) : '', restante: Math.round((restanteGasto(g, enlaces) + previoDe(g)) * 100) / 100, parcial: asignadoGasto(g, enlaces) - previoDe(g) > 0.009 });
+    // las comisiones bancarias siempre se pueden añadir a un gasto de comisiones, aunque el importe no coincida (el banco las cobra en varios cargos)
+    const esComisionG = (g) => g.tipo === 'Comisiones' || /comision/.test(normalizar(g.concepto || ''));
+    const info = (g) => ({ id: g.id, link: String(g.link_factura || '').trim() || null, texto: textoGasto(g), motivo: pago ? motivoGasto(g, m, enlaces, alias) : '', restante: esComisionG(g) && pago ? Math.max(Math.round((restanteGasto(g, enlaces) + previoDe(g)) * 100) / 100, Math.abs(num(m.importe))) : Math.round((restanteGasto(g, enlaces) + previoDe(g)) * 100) / 100, parcial: asignadoGasto(g, enlaces) - previoDe(g) > 0.009 });
     // Seguridad Social (cotización 001): se paga a mes vencido; se compara con el total de «SS mes» del mes anterior
     const MESES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const esSSmov = pago && /seguridad social.*cotizacion 001/.test(normalizar(m.concepto || ''));
@@ -611,7 +613,7 @@ async function renderConciliacion(cont, ctx) {
         // Comisión bancaria: ofrece los gastos mensuales de comisiones de ese banco de los meses cercanos (también el mes anterior: el banco puede cobrar al mes siguiente)
         if (pago && familiaComision(m) && !(q || '').trim()) {
           const bc = bancoDeCuenta(cuentas.find((c) => c.id === m.cuenta_id)), t0 = new Date(m.fecha).getTime(), dd = (g) => Math.abs(new Date(fg(g) || m.fecha).getTime() - t0);
-          const extra = todosGastos().filter((g) => (g.tipo === 'Comisiones' || /comision/.test(normalizar(g.concepto || ''))) && num(g.cantidad) > 0 && !l.includes(g) && restanteGasto(g, enlaces) > 0.009 && (!bc || !/sabadell|bbva/i.test(g.empresa || '') || normalizar(g.empresa).includes(bc.toLowerCase())) && fg(g) && dd(g) <= 75 * 864e5).sort((x, y) => dd(x) - dd(y));
+          const extra = todosGastos().filter((g) => esComisionG(g) && num(g.cantidad) > 0 && !l.includes(g) && (!bc || !/sabadell|bbva/i.test(g.empresa || '') || normalizar(g.empresa).includes(bc.toLowerCase())) && fg(g) && dd(g) <= 75 * 864e5).sort((x, y) => dd(x) - dd(y));
           l.push(...extra);
         }
         for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } const idsGrupo = new Set(grupo.map((x) => x.id)); return [...grupo, ...l.filter((g) => !idsGrupo.has(g.id)).map(info)]; },
