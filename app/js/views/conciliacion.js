@@ -286,7 +286,7 @@ async function renderConciliacion(cont, ctx) {
     const previas = impagos.filter((x) => x.movimiento_id === m.id);
     const als = await acApi.alumnos();
     const cuotasPor = new Map();
-    const cuotasDe = async (a) => { if (!a) return []; if (!cuotasPor.has(a.id)) { const l = []; for (const c of state.cursosVisibles) l.push(...(await acApi.cuotas(c.id)).filter((q) => q.alumno_id === a.id && (q.estado === 'pagado' || q.estado === 'devuelto') && Number(q.importe) > 0)); cuotasPor.set(a.id, l); } return cuotasPor.get(a.id); };
+    const cuotasDe = async (a) => { if (!a) return []; if (!cuotasPor.has(a.id)) { const l = []; for (const c of state.cursosVisibles) l.push(...(await acApi.cuotas(c.id)).filter((q) => q.alumno_id === a.id && q.estado !== 'exento' && Number(q.importe) > 0)); cuotasPor.set(a.id, l); } return cuotasPor.get(a.id); };
     const etiquetaAl = (a) => `${a.apellidos || ''}${a.apellidos && a.nombre ? ', ' : ''}${a.nombre || ''}${a.num ? ` · nº ${a.num}` : ''}`;
     const posteriores = movs.filter((x) => num(x.importe) > 0 && x.fecha >= m.fecha && x.id !== m.id).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 150);
     const total = Math.abs(num(m.importe));
