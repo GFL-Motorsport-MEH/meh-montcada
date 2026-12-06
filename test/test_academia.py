@@ -208,10 +208,10 @@ try:
         page.mouse.move(5, 5); page.wait_for_timeout(300)
         check(page.locator(".ayuda-boton.visible").count() == 0, "ayuda de botones: desaparece al quitar el ratón")
         # orden por varias columnas: ID y luego Modo pago → el último manda (nivel 1) y el anterior desempata (nivel 2)
-        page.locator("th.ac-ord", has_text="Modo pago").click(); page.locator("th.ac-ord", has_text=re.compile(r"^ID")).click()  # clics encadenados: primero Modo pago, luego ID
-        check("1" in page.locator("th.ac-ord", has_text="Modo pago").inner_text() and "2" in page.locator("th.ac-ord", has_text=re.compile(r"^ID")).inner_text(), "Pagos: clics encadenados → Modo pago 1.º e ID 2.º (sin Mayús)")
-        page.locator("th.ac-ord", has_text="Modo pago").click()  # ▼ solo en Modo pago; el ID se mantiene
-        check("▼" in page.locator("th.ac-ord", has_text="Modo pago").inner_text() and "2" in page.locator("th.ac-ord", has_text=re.compile(r"^ID")).inner_text(), "Pagos: segundo clic invierte esa columna y mantiene las demás")
+        page.locator("th.ac-ord", has_text=re.compile(r"^ID")).click(); page.locator("th.ac-ord", has_text="Modo pago").click()  # primero ID, luego Modo pago
+        check("1" in page.locator("th.ac-ord", has_text="Modo pago").inner_text() and "2" in page.locator("th.ac-ord", has_text=re.compile(r"^ID")).inner_text(), "Pagos: ID y luego Modo pago → Modo pago 1.º e ID 2.º")
+        page.locator("th.ac-ord", has_text="Modo pago").click()  # ▼ en Modo pago; el ID se mantiene
+        check("▼" in page.locator("th.ac-ord", has_text="Modo pago").inner_text() and "2" in page.locator("th.ac-ord", has_text=re.compile(r"^ID")).inner_text(), "Pagos: repetir clic invierte la principal y mantiene las demás")
         page.locator("th.ac-ord", has_text="Modo pago").click()  # se quita Modo pago; queda solo ID
         check(page.locator("th.ac-ord", has_text=re.compile(r"^ID")).inner_text().strip().endswith("▲") and "▲" not in page.locator("th.ac-ord", has_text="Modo pago").inner_text() and "▼" not in page.locator("th.ac-ord", has_text="Modo pago").inner_text(), "Pagos: tercer clic quita solo esa columna")
         page.locator("th.ac-ord", has_text="Modo pago").click(); page.get_by_role("button", name="✕ Quitar orden").click()

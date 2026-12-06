@@ -235,22 +235,19 @@ export async function renderPagos(view, ctx) {
     return cmpPila(x, y) || porNombre(x, y);
   }
   const cabs = new Map();
-  // Clic: encadena criterios en el orden en que se pulsan (1.º manda, los siguientes desempatan).
-  // Pulsar de nuevo una columna ya activa: ▲ → ▼ → se quita (las demás se mantienen).
+  // Clic: el último clic manda (1.º) y los anteriores desempatan. ID y luego Modo pago → agrupa por modo y, dentro, por ID.
+  // Pulsar de nuevo la columna principal: ▲ → ▼ → se quita (las demás se mantienen).
   let ordenTocado = !!ordenGuardado('pagos');
   function ordenar(k) {
     if (!ordenTocado) { pila = []; ordenTocado = true; } // el orden por nombre inicial se sustituye en el primer clic
-    const i = pila.findIndex((x) => x.k === k);
-    if (i < 0) pila = [...pila, { k, dir: 1 }].slice(0, om.MAX_NIVELES);
-    else if (pila[i].dir === 1) pila = pila.map((x, j) => (j === i ? { k, dir: -1 } : x));
-    else pila = pila.filter((_, j) => j !== i);
+    pila = om.pulsar(pila, k, 1, true);
     aplicarOrden();
   }
   function aplicarOrden() { cmpPila = om.comparar(pila, cmpCol); guardarOrden('pagos', { k: pila[0]?.k ?? null, dir: pila[0]?.dir ?? 1, pila }); pintarFlechas(); pintar(); }
   function pintarFlechas() {
     for (const [k, th] of cabs) { th.querySelector('.ac-fl').textContent = om.flecha(pila, k); th.setAttribute('aria-sort', om.ariaSort(pila, k)); }
     const nom = (k) => (cabs.get(k)?.firstChild?.textContent || String(k)).trim();
-    clear(ordenEl, pila.length ? [h('span', {}, 'Orden: ' + pila.map((x) => nom(x.k) + (x.dir > 0 ? ' ▲' : ' ▼')).join(' · ')), h('button', { type: 'button', class: 'btn small', title: 'Quitar todo el orden', onclick: () => { pila = []; aplicarOrden(); } }, '✕ Quitar orden')] : h('span', { class: 'ac-orden-sin' }, 'Sin orden (clic en una cabecera; cada clic nuevo añade un criterio)'));
+    clear(ordenEl, pila.length ? [h('span', {}, 'Orden: ' + pila.map((x) => nom(x.k) + (x.dir > 0 ? ' ▲' : ' ▼')).join(' · ')), h('button', { type: 'button', class: 'btn small', title: 'Quitar todo el orden', onclick: () => { pila = []; aplicarOrden(); } }, '✕ Quitar orden')] : h('span', { class: 'ac-orden-sin' }, 'Sin orden (clic en una cabecera; el último clic manda y los anteriores desempatan)'));
   }
   function pintar() {
     const q = normalizar(f.q); const mi = MESES.indexOf(mesActual());
@@ -371,7 +368,7 @@ export async function renderPagos(view, ctx) {
     }));
   }
 
-  const th = (k, t, cls, extra) => { const el = h('th', { class: 'ac-ord ' + (cls || ''), title: 'Clic: añadir como criterio de orden (▲ → ▼ → quitar)', onclick: () => ordenar(k) }, t, h('span', { class: 'ac-fl' }), extra || null); cabs.set(k, el); return el; };
+  const th = (k, t, cls, extra) => { const el = h('th', { class: 'ac-ord ' + (cls || ''), title: 'Clic: ordenar por esta columna (los clics anteriores desempatan) · repetir: ▲ → ▼ → quitar', onclick: () => ordenar(k) }, t, h('span', { class: 'ac-fl' }), extra || null); cabs.set(k, el); return el; };
   const tb = h('table', { class: 'data ac-pg' },
     h('colgroup', {}, ['38px', '210px', '60px', '64px', '96px', '54px'].map((w) => h('col', { style: `width:${w}` })), COLS.map(() => h('col'))),
     h('thead', {}, ...filasMet, resumen, h('tr', {}, th('num', 'ID'), th('nombre', 'Alumno', 'l'), th('nivel', 'Nivel'), th('curso', 'Curso'), th('modo', 'Modo pago'), th('cuota', 'Cuota'),
