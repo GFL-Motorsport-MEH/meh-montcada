@@ -355,17 +355,22 @@ async function renderConciliacion(cont, ctx) {
     }
     // Tres bandas por mes: remesa enviada (Remesas) · ingresado en el banco · Pagos (cuotas incluidas en la remesa del mes). En Pagos no se sabe el banco, así que se compara por mes con los dos bancos sumados.
     const meses = new Map();
-    const mm = (curso_id, mes) => { const k = `${curso_id}|${mes}`; if (!meses.has(k)) meses.set(k, { curso_id, mes, env: 0, ing: 0, pag: 0, pen: 0, dev: 0, hayEnv: false }); return meses.get(k); };
+    const mm = (curso_id, mes) => { const k = `${curso_id}|${mes}`; if (!meses.has(k)) meses.set(k, { curso_id, mes, env: 0, ing: 0, pag: 0, pen: 0, dev: 0, hayEnv: false, cuotas: [] }); return meses.get(k); };
     for (const e of enviosOrden()) { const t = ['SABADELL', 'BBVA'].reduce((s0, b) => s0 + Math.max(0, esperadoRemesas(e, b)), 0); const o = mm(e.curso_id, e.mes); o.env += t; o.hayEnv = o.hayEnv || t > 0; }
     for (const x of movRem) mm(x.curso_id, x.mes).ing += num(x.importe);
-    for (const c of cuotasRem) { const o = mm(c.curso_id, c.mes); const v = Number(c.importe) || 0; if (c.estado === 'pagado') o.pag += v; else if (c.estado === 'devuelto') o.dev += v; else if (c.estado === 'pendiente') o.pen += v; }
+    for (const c of cuotasRem) { const o = mm(c.curso_id, c.mes); const v = Number(c.importe) || 0; o.cuotas.push(c); if (c.estado === 'pagado') o.pag += v; else if (c.estado === 'devuelto') o.dev += v; else if (c.estado === 'pendiente') o.pen += v; }
     const filasMes = [...meses.values()].filter((o) => o.env || o.ing || o.pag).sort((x, y) => idxMes(y.mes) - idxMes(x.mes)).slice(0, 8).map((o) => {
       const dEI = r2c(o.env - o.ing), dEP = r2c(o.env - o.pag);
       const cel = (d, t) => h('td', { class: `num ${Math.abs(d) > 0.01 ? 'critical' : ''}`, title: t }, o.hayEnv ? fmtEUR2(d) : '—');
       const ok = o.hayEnv && Math.abs(dEI) <= 0.01 && Math.abs(dEP) <= 0.01;
-      return h('tr', {}, h('td', {}, etiquetaEnvio({ mes: o.mes, curso_id: o.curso_id })), h('td', { class: 'num' }, o.hayEnv ? fmtEUR2(o.env) : '—'), h('td', { class: 'num' }, fmtEUR2(r2c(o.ing))),
+      // altas recientes: los alumnos que entran con la remesa ya enviada se cobran en Pagos pero no están en la remesa
+      const recientes = o.cuotas.filter((c) => c.estado === 'pagado').map((c) => ({ c, a: alumnosMap.get(c.alumno_id) })).filter((x) => x.a?.fecha_entrada).sort((x, y) => String(y.a.fecha_entrada).localeCompare(String(x.a.fecha_entrada))).slice(0, 12);
+      const detalle = o.hayEnv && Math.abs(dEP) > 0.01 ? h('details', { class: 'muted small' }, h('summary', {}, dEP < 0 ? 'Pagos de más: ¿altas posteriores al envío?' : 'Pagos de menos'),
+        h('div', {}, dEP < 0 ? 'Si alguien se matriculó con la remesa ya enviada, su pago está en Pagos pero no en la remesa. Últimas altas con cuota pagada este mes:' : 'Revisa cuotas pendientes o devueltas de este mes.',
+          h('ul', { style: 'margin:4px 0 0 16px' }, recientes.map(({ c, a }) => h('li', {}, `${a.apellidos || ''}${a.nombre ? ', ' + a.nombre : ''} · entrada ${fmtFecha(a.fecha_entrada)} · ${fmtEUR2(Number(c.importe))}`))))) : null;
+      return h('tr', {}, h('td', {}, etiquetaEnvio({ mes: o.mes, curso_id: o.curso_id }), detalle), h('td', { class: 'num' }, o.hayEnv ? fmtEUR2(o.env) : '—'), h('td', { class: 'num' }, fmtEUR2(r2c(o.ing))),
         h('td', { class: 'num' }, fmtEUR2(r2c(o.pag)), o.pen > 0.001 || o.dev > 0.001 ? h('div', { class: 'muted small' }, [o.pen > 0.001 ? `pendiente ${fmtEUR2(o.pen)}` : '', o.dev > 0.001 ? `devuelto ${fmtEUR2(o.dev)}` : ''].filter(Boolean).join(' · ')) : null),
-        cel(dEI, 'Remesa enviada − ingresado en el banco'), cel(dEP, 'Remesa enviada − cobrado en Pagos'),
+        cel(dEI, 'Remesa enviada − ingresado en el banco'), cel(dEP, 'Remesa enviada − cobrado en Pagos. Puede incluir alumnos dados de alta después de enviar la remesa'),
         h('td', {}, h('span', { class: `pill ${ok ? 'ok' : 'warn'}` }, !o.hayEnv ? 'Sin envío guardado' : ok ? 'Cuadra' : 'Revisar')));
     });
     const impPend = impagos.filter((x) => !x.resolucion);

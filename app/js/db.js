@@ -395,7 +395,7 @@ export async function guardarImpago(fila) {
 }
 export async function quitarImpago(movimiento_id) { check(await supabase.from('movimiento_impagos').delete().eq('movimiento_id', movimiento_id).select('id')); }
 // Cuotas de Pagos que van en remesa (para compararlas con lo enviado y lo ingresado)
-export async function getCuotasRemesas() { return selectAll('ac_cuotas', 'id,curso_id,mes,importe,estado,remesa_id', (q) => q.not('remesa_id', 'is', null).order('id', { ascending: true })); }
+export async function getCuotasRemesas() { return selectAll('ac_cuotas', 'id,alumno_id,curso_id,mes,importe,estado,remesa_id', (q) => q.not('remesa_id', 'is', null).order('id', { ascending: true })); }
 export async function getMovDevoluciones() { return selectAll('movimiento_devoluciones', MD_COLS, (q) => q.order('id', { ascending: true })); }
 export async function reemplazarDevoluciones(movimiento_id, filas) {
   check(await supabase.from('movimiento_devoluciones').delete().eq('movimiento_id', movimiento_id).select('id'));
