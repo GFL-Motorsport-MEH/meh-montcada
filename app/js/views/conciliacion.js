@@ -621,6 +621,13 @@ async function renderConciliacion(cont, ctx) {
     if (!elegidos) return;
     try {
       await guardarEnlaces({ movimiento_id: m.id }, elegidos.map((e) => ({ movimiento_id: m.id, gasto_id: e.id, importe: e.importe })));
+      // un gasto de comisiones es una «cuenta»: lo que se le enlaza se suma a su importe
+      if (pago) for (const e of elegidos) {
+        const g = gastoPorId().get(e.id);
+        if (!g || !(g.tipo === 'Comisiones' || /comision/.test(normalizar(g.concepto || ''))) || num(g.cantidad) <= 0) continue;
+        const total = r2c(enlaces.filter((x) => x.gasto_id === g.id).reduce((t, x) => t + num(x.importe), 0));
+        if (total > num(g.cantidad) + 0.004) refrescarGastos([await db.actualizarGasto(g.id, { cantidad: total })]);
+      }
       toast(elegidos.length ? 'Movimiento enlazado' : 'Enlaces quitados'); pintarCuentas(); pintar();
     } catch (ex) { toast(ex.message, 'error'); }
   }
