@@ -69,6 +69,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
   const fComentarios = h('textarea', { name: 'comentarios' }, g.comentarios || '');
   const cPago = h('input', { type: 'checkbox', checked: esVerdad(g.pago) });
   const cBanca = h('input', { type: 'checkbox', checked: !!g.check_banca });
+  const fEfectivo = h('input', { type: 'number', step: '0.01', min: '0', value: Number(g.efectivo_parcial) ? String(Number(g.efectivo_parcial)) : '', placeholder: '0,00', 'aria-label': 'Parte pagada en efectivo', style: 'width:7em' });
   const cSinFactura = h('input', { type: 'checkbox', checked: !!g.sin_factura });
   const cFiscontal = h('input', { type: 'checkbox', checked: esVerdad(g.fiscontal) });
   const cRevisar = h('input', { type: 'checkbox', checked: g.revisado === false });
@@ -133,6 +134,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
         h('div', { class: 'checks full' },
           h('label', { class: 'check' }, cPago, 'Pagado'),
           h('label', { class: 'check' }, cBanca, 'Comprobado en el banco'),
+          h('label', { class: 'check', title: 'Se descuenta al comparar este gasto con los pagos del banco (ej. nómina: parte por transferencia y resto en efectivo)' }, 'Parte pagada en efectivo (€)', fEfectivo),
           h('label', { class: 'check' }, cSinFactura, 'Sin factura'),
           h('label', { class: 'check' }, cFiscontal, 'Enviada a la gestoría (FISCONTAL)', g.fiscontal_fecha ? h('span', { class: 'muted small' }, ` · ${fmtFecha(g.fiscontal_fecha)}`) : null),
           h('label', { class: 'check' + (g.revisado === false ? ' check-revision' : ''), title: 'Queda en naranja y en "Pendientes de revisar" hasta que se quite la marca' }, cRevisar, 'Para revisar', deOtro ? h('span', { class: 'muted small' }, ' · añadido por otra persona') : null),
@@ -200,7 +202,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
       ...(nuevo && !cRevisar.checked ? {} : { revisado: !cRevisar.checked }),
       resaltado: cResaltado.checked,
       fiscontal_fecha: cFiscontal.checked ? (esVerdad(g.fiscontal) && g.fiscontal_fecha ? g.fiscontal_fecha : hoyISO()) : null,
-      check_banca: cBanca.checked, sin_factura: cSinFactura.checked,
+      efectivo_parcial: Math.max(0, parseFloat(fEfectivo.value) || 0), check_banca: cBanca.checked, sin_factura: cSinFactura.checked,
     };
     btnGuardar.disabled = true; btnGuardar.textContent = 'Guardando…';
     try {
