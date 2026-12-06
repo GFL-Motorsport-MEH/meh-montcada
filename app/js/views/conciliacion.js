@@ -4,6 +4,8 @@ import * as db from '../db.js';
 import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as vincularCampo, FECHA_VACIA } from '../vista.js';
 import { registrarSeccion } from './control.js';
 import { parsearExtracto, ponerClaves, cuentaDeArchivo, conciliar, conciliarPorImporte, conciliarComisiones, comisionAbierta, familiaComision, tipoCobro, conciliarDevoluciones, gastosParaMov, movsParaGasto, asignadoMov, asignadoGasto, restanteMov, restanteGasto, esAbono, esDevolucion, bancoDeCuenta, esperadoRemesas, ingresadoRemesas, asignadoRemesasMov, sugerirRemesas, aprenderAlias, motivoGasto } from '../banco.js';
+import * as acApi from '../academia/api.js';
+import { buscadorAlumno } from '../academia/kit.js';
 import { abrirGastoForm } from './gasto-form.js';
 import { verGastosDeMov } from '../vinculos.js';
 import { abrirFactura } from '../factura-archivo.js';
@@ -20,6 +22,12 @@ async function renderConciliacion(cont, ctx) {
     state.movRemesas ? Promise.resolve(state.movRemesas) : db.getMovRemesas().catch(() => []), db.getRemesaEnvios().catch(() => [])]);
   const devs = state.movDevs || await db.getMovDevoluciones().catch(() => []);
   state.movDevs = devs;   // devoluciones enlazadas con el pago original (se modifica en el sitio)
+  const impagos = state.movImpagos || await db.getMovImpagos().catch(() => []);   // impagos de recibos con su alumno (solo información)
+  state.movImpagos = impagos;
+  const cuotasRem = await db.getCuotasRemesas().catch(() => []);   // cuotas de Pagos que van en remesa
+  const alumnosMap = new Map((await acApi.alumnos().catch(() => [])).map((a) => [a.id, a]));
+  const alumnoDeImpago = (x) => { const a = alumnosMap.get(x.alumno_id); return a ? `${a.apellidos || ''}${a.apellidos && a.nombre ? ', ' : ''}${a.nombre || ''}` : ''; };
+  const esImpago = (m) => num(m.importe) < 0 && /impag|devol\w*\s+recibo|devol\w*\s+adeudo|rechaz|retroc/.test(normalizar(m.concepto || '')) && !/^liquidacion/.test(normalizar(m.concepto || ''));
   state.movRemesas = movRem;   // ingresos de remesas enlazados (se modifica en el sitio)
   state.movimientos = movs; state.movGastos = enlaces;   // `enlaces` se modifica siempre en el sitio: lo comparten Conciliación y Gestoría
   const gastosPorCurso = new Map();
@@ -252,6 +260,56 @@ async function renderConciliacion(cont, ctx) {
       toast(filas.length ? 'Ingresos de remesas guardados' : 'Enlaces de remesas quitados'); pintarCuentas(); pintar();
     } catch (ex) { toast(ex.message, 'error'); }
   }
+  // Impago / devolución de un recibo: solo información. Se asocia al alumno (y a su cuota de Pagos) y, más adelante, a la transferencia con la que lo recupera.
+  async function impagoDeMov(m) {
+    const previo = impagos.find((x) => x.movimiento_id === m.id);
+    const als = await acApi.alumnos();
+    const bus = buscadorAlumno(als, { valorId: previo?.alumno_id, placeholder: 'Escribe apellido o nombre del alumno…' });
+    const selCuota = h('select', { 'aria-label': 'Cuota de Pagos que se devolvió' });
+    const chkDev = h('input', { type: 'checkbox', checked: !previo }); 
+    const com = h('textarea', { rows: 2, 'aria-label': 'Comentario para la gestoría', placeholder: 'Comentario para la gestoría (opcional)' }, m.notas || '');
+    const posteriores = movs.filter((x) => num(x.importe) > 0 && x.fecha >= m.fecha && x.id !== m.id).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 150);
+    const selRes = h('select', { 'aria-label': 'Situación del impago' },
+      [['', 'Pendiente (todavía sin resolver)'], ['baja_sin_pago', 'Baja: no pagará (queda sin factura)'], ['pagado_transferencia', 'Lo ha pagado por transferencia'], ['pagado_tpv', 'Lo ha pagado por TPV'], ['pagado_efectivo', 'Lo ha pagado en efectivo']].map(([v, t]) => h('option', { value: v, selected: v === (previo?.resolucion || '') }, t)));
+    const selRec = h('select', { 'aria-label': 'Transferencia con la que lo recupera' }, h('option', { value: '' }, 'Todavía no lo ha recuperado'),
+      posteriores.map((x) => h('option', { value: x.id, selected: x.id === previo?.recuperado_mov_id }, `${fmtFecha(x.fecha)} · ${(x.concepto || '').slice(0, 60)} · ${fmtEUR2(num(x.importe))}`)));
+    let cuotasAl = [];
+    async function cargarCuotas() {
+      const a = bus.getAlumno(); cuotasAl = [];
+      if (a) for (const c of state.cursosVisibles) cuotasAl.push(...(await acApi.cuotas(c.id)).filter((q) => q.alumno_id === a.id && (q.estado === 'pagado' || q.estado === 'devuelto') && Number(q.importe) > 0));
+      const imp = Math.abs(num(m.importe));
+      const mejor = cuotasAl.find((q) => q.id === previo?.cuota_id) || cuotasAl.find((q) => Math.abs(Number(q.importe) - imp) < 0.01);
+      clear(selCuota, h('option', { value: '' }, a ? '— no elegir cuota —' : 'Primero elige el alumno'), cuotasAl.map((q) => h('option', { value: q.id, selected: q.id === mejor?.id }, `${q.mes} · ${q.concepto} · ${fmtEUR2(Number(q.importe))} (${q.estado})`)));
+    }
+    bus.input.addEventListener('change', cargarCuotas); bus.input.addEventListener('input', cargarCuotas);
+    await cargarCuotas();
+    let recFila;
+    const fila = (t, el) => h('label', { class: 'field', style: 'display:block;margin-bottom:8px' }, h('span', { class: 'small' }, t), el);
+    const cont = h('div', {},
+      h('p', { class: 'muted small' }, `${fmtFecha(m.fecha)} · ${m.concepto || ''} · ${fmtEUR2(num(m.importe))}. Solo es información: no cambia el total ingresado de la remesa. Sirve para saber de qué alumno es y, cuando pague por transferencia, enlazarlo.`),
+      fila('Alumno', bus), fila('Cuota de Pagos que se devolvió', selCuota),
+      h('label', { class: 'check small', style: 'display:flex;gap:6px;margin-bottom:8px' }, chkDev, h('span', {}, 'Marcar esa cuota como «Devuelto» en Pagos')),
+      fila('Situación', selRes), recFila = fila('Transferencia con la que lo ha pagado', selRec), fila('Comentario para la gestoría (p. ej. «baja, no habrá factura»)', com));
+    const ver = () => { recFila.style.display = selRes.value === 'pagado_transferencia' ? 'block' : 'none'; };
+    selRes.addEventListener('change', ver); ver();
+    const ok = await confirmar({ titulo: 'Impago / devolución de recibo', ok: 'Guardar', texto: cont });
+    if (!ok) return;
+    const al = bus.getAlumno();
+    if (!al) { toast('Elige el alumno al que corresponde el impago.', 'error'); return; }
+    try {
+      const cuotaId = selCuota.value || null;
+      const g = await db.guardarImpago({ movimiento_id: m.id, alumno_id: al.id, cuota_id: cuotaId, recuperado_mov_id: selRes.value === 'pagado_transferencia' ? (selRec.value || null) : null, resolucion: selRes.value || null });
+      const i = impagos.findIndex((x) => x.movimiento_id === m.id); if (i >= 0) impagos[i] = g; else impagos.push(g);
+      const cuota = cuotasAl.find((q) => q.id === cuotaId);
+      if (cuota && !selRes.value.startsWith('pagado') && chkDev.checked && cuota.estado !== 'devuelto') await acApi.upd('ac_cuotas', cuota.id, { estado: 'devuelto' });
+      if (cuota && selRes.value.startsWith('pagado') && cuota.estado === 'devuelto') await acApi.upd('ac_cuotas', cuota.id, { estado: 'pagado' });
+      await cambiarEstado(m, 'conciliado', com.value.trim() || null);
+      toast('Impago guardado'); pintarRemesas(); pintar();
+    } catch (ex) { toast(ex.message, 'error'); }
+  }
+  async function quitarImpagoDe(m) {
+    try { await db.quitarImpago(m.id); const i = impagos.findIndex((x) => x.movimiento_id === m.id); if (i >= 0) impagos.splice(i, 1); await cambiarEstado(m, 'pendiente'); pintarRemesas(); } catch (ex) { toast(ex.message, 'error'); }
+  }
   // Desde un ingreso: abre la ventana con el envío y el banco que mejor encajan con su importe
   function remesasDeMov(m) {
     if (!envios.length) { toast('Todavía no hay remesas enviadas guardadas (pestaña Remesas → REMESAS ENVIADAS).', 'error'); return; }
@@ -295,9 +353,30 @@ async function renderConciliacion(cont, ctx) {
       filas.push(h('tr', {}, h('td', {}, etiquetaEnvio({ mes, curso_id })), h('td', {}, NOMBRE_BANCO[b]), h('td', { class: 'num muted' }, '—'), h('td', { class: 'num' }, fmtEUR2(r2c(tot)), dev > 0.001 ? h('div', { class: 'muted small' }, `(incl. − ${fmtEUR2(dev)} devueltos)`) : null),
         h('td', { class: 'num muted' }, '—'), h('td', {}, h('span', { class: 'pill ok', title: 'Conciliado con lo cobrado en el banco; no hay remesa enviada guardada con que compararlo' }, 'Conciliado sin envío')), h('td', {}, '')));
     }
+    // Tres bandas por mes: remesa enviada (Remesas) · ingresado en el banco · Pagos (cuotas incluidas en la remesa del mes). En Pagos no se sabe el banco, así que se compara por mes con los dos bancos sumados.
+    const meses = new Map();
+    const mm = (curso_id, mes) => { const k = `${curso_id}|${mes}`; if (!meses.has(k)) meses.set(k, { curso_id, mes, env: 0, ing: 0, pag: 0, pen: 0, dev: 0, hayEnv: false }); return meses.get(k); };
+    for (const e of enviosOrden()) { const t = ['SABADELL', 'BBVA'].reduce((s0, b) => s0 + Math.max(0, esperadoRemesas(e, b)), 0); const o = mm(e.curso_id, e.mes); o.env += t; o.hayEnv = o.hayEnv || t > 0; }
+    for (const x of movRem) mm(x.curso_id, x.mes).ing += num(x.importe);
+    for (const c of cuotasRem) { const o = mm(c.curso_id, c.mes); const v = Number(c.importe) || 0; if (c.estado === 'pagado') o.pag += v; else if (c.estado === 'devuelto') o.dev += v; else if (c.estado === 'pendiente') o.pen += v; }
+    const filasMes = [...meses.values()].filter((o) => o.env || o.ing || o.pag).sort((x, y) => idxMes(y.mes) - idxMes(x.mes)).slice(0, 8).map((o) => {
+      const dEI = r2c(o.env - o.ing), dEP = r2c(o.env - o.pag);
+      const cel = (d, t) => h('td', { class: `num ${Math.abs(d) > 0.01 ? 'critical' : ''}`, title: t }, o.hayEnv ? fmtEUR2(d) : '—');
+      const ok = o.hayEnv && Math.abs(dEI) <= 0.01 && Math.abs(dEP) <= 0.01;
+      return h('tr', {}, h('td', {}, etiquetaEnvio({ mes: o.mes, curso_id: o.curso_id })), h('td', { class: 'num' }, o.hayEnv ? fmtEUR2(o.env) : '—'), h('td', { class: 'num' }, fmtEUR2(r2c(o.ing))),
+        h('td', { class: 'num' }, fmtEUR2(r2c(o.pag)), o.pen > 0.001 || o.dev > 0.001 ? h('div', { class: 'muted small' }, [o.pen > 0.001 ? `pendiente ${fmtEUR2(o.pen)}` : '', o.dev > 0.001 ? `devuelto ${fmtEUR2(o.dev)}` : ''].filter(Boolean).join(' · ')) : null),
+        cel(dEI, 'Remesa enviada − ingresado en el banco'), cel(dEP, 'Remesa enviada − cobrado en Pagos'),
+        h('td', {}, h('span', { class: `pill ${ok ? 'ok' : 'warn'}` }, !o.hayEnv ? 'Sin envío guardado' : ok ? 'Cuadra' : 'Revisar')));
+    });
+    const impPend = impagos.filter((x) => !x.resolucion);
+    const tresBandas = filasMes.length ? h('div', {},
+      h('h4', { style: 'margin:12px 0 4px' }, 'Por mes: remesa enviada · banco · Pagos'),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'data', 'data-no-ordenar': '' }, h('thead', {}, h('tr', {}, ['Mes', 'Remesa enviada', 'Ingresado banco', 'Pagos (cobrado)', 'Enviada − banco', 'Enviada − Pagos', 'Estado'].map((t, i) => h('th', { scope: 'col', class: i > 0 && i < 6 ? 'num' : '' }, t)))), h('tbody', {}, filasMes))),
+      impPend.length ? h('p', { class: 'small' }, `⚠ ${impPend.length} impago${impPend.length === 1 ? '' : 's'} de alumnos pendiente${impPend.length === 1 ? '' : 's'} de resolver: ${impPend.slice(0, 6).map((x) => { const mv = movs.find((y) => y.id === x.movimiento_id); return `${alumnoDeImpago(x) || 'alumno'} (${fmtEUR2(Math.abs(num(mv?.importe)))})`; }).join(', ')}${impPend.length > 6 ? '…' : ''}`) : null) : null;
     clear(remesasEl, h('details', { class: 'card abonos-pend', open: hayPend }, h('summary', {}, `Remesas: esperado frente a ingresado en el banco${hayPend ? ' (hay diferencias o sin ingreso)' : ' ✓'}`),
-      h('p', { class: 'muted small' }, 'Lo esperado es lo guardado con «REMESAS ENVIADAS» en la pestaña Remesas. Se comparan solo los totales por mes y banco. Si el banco devolvió recibos (impagados), enlaza ese movimiento negativo con «Devolución de remesa» y se resta del ingresado.'),
-      h('div', { class: 'table-wrap' }, h('table', { class: 'data', 'data-no-ordenar': '' }, h('thead', {}, h('tr', {}, ['Remesas de', 'Banco', 'Esperado', 'Ingresado', 'Diferencia', 'Estado', ''].map((t, i) => h('th', { scope: 'col', class: [2, 3, 4].includes(i) ? 'num' : '' }, t)))), h('tbody', {}, filas)))));
+      h('p', { class: 'muted small' }, 'Lo esperado es lo guardado con «REMESAS ENVIADAS» en la pestaña Remesas. Se comparan solo los totales por mes y banco. Los impagos de alumnos se registran con «Impago de alumno…» (solo información, no restan). «Devolución de remesa» sí resta del ingresado.'),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'data', 'data-no-ordenar': '' }, h('thead', {}, h('tr', {}, ['Remesas de', 'Banco', 'Esperado', 'Ingresado', 'Diferencia', 'Estado', ''].map((t, i) => h('th', { scope: 'col', class: [2, 3, 4].includes(i) ? 'num' : '' }, t)))), h('tbody', {}, filas))),
+      tresBandas));
   }
 
   // ---- cuentas ----
@@ -640,18 +719,23 @@ async function renderConciliacion(cont, ctx) {
       const acciones = m.estado === 'pendiente'
         ? [misRem.length ? h('button', { class: 'btn small', onclick: () => remesasDeMov(m) }, 'Editar remesas') : null,
           !misRem.length || mis.length ? h('button', { class: 'btn small', onclick: () => vincular(m) }, pago ? (parcial ? 'Editar enlaces' : 'Vincular') : (mis.length ? 'Editar abono' : 'Vincular abono')) : null,
+          pago && esImpago(m) && !misRem.length ? h('button', { class: 'btn small primary', title: 'Asocia este impago al alumno (solo información, no resta de la remesa) para poder seguirlo si paga después', onclick: () => impagoDeMov(m) }, 'Impago de alumno…') : null,
           !misRem.length && (!pago || /devol|impag|rechaz|retroc/.test(normalizar(m.concepto || ''))) ? h('button', { class: 'btn small', onclick: () => remesasDeMov(m) }, pago ? 'Devolución de remesa' : 'Remesas') : null,
           pago && !parcial ? h('button', { class: 'btn small', onclick: () => crearGasto(m) }, 'Crear gasto') : null,
           !pago && !misRem.length ? h('button', { class: 'btn small', title: 'Enlazar con el pago del banco que devuelve', onclick: () => vincularPago(m) }, devs.some((d) => d.movimiento_id === m.id) ? 'Editar pago devuelto' : 'Devuelve un pago') : null,
           !pago && !misRem.length && !mis.length ? h('button', { class: 'btn small', title: 'Contarlo como cobro por TPV, transferencia o domiciliación', onclick: () => comoCobro(m) }, 'Cobro por…') : null,
           parcial ? h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Quitar enlaces') : h('button', { class: 'btn small ghost', title: 'Traspaso entre cuentas, pago sin factura… o ignorar el movimiento', onclick: () => sinFactura(m) }, 'Sin factura / ignorar')]
         : [m.estado === 'conciliado' ? h('button', { class: 'btn small', title: 'Ver con qué gastos o remesas está conciliado', onclick: () => verGastosDeMov(m, { enlaces, gastoPorId, movRem, devs, movs, nombreBanco: NOMBRE_BANCO }) }, 'Ver') : null, m.estado === 'conciliado' ? h('button', { class: 'btn small', onclick: () => (misRem.length ? remesasDeMov(m) : vincular(m)) }, 'Editar') : null, m.estado === 'conciliado' && !pago && !misRem.length && !mis.length && !devs.some((d) => d.movimiento_id === m.id) ? h('button', { class: 'btn small', onclick: () => comoCobro(m) }, 'Cobro por…') : null, m.estado === 'conciliado' && !pago && !misRem.length ? h('button', { class: 'btn small', title: 'Enlazar con el pago del banco que devuelve', onclick: () => vincularPago(m) }, devs.some((d) => d.movimiento_id === m.id) ? 'Editar pago devuelto' : 'Devuelve un pago') : null, h('button', { class: 'btn small ghost', onclick: () => cambiarEstado(m, 'pendiente') }, 'Deshacer')];
+      const miImpago = impagos.find((x) => x.movimiento_id === m.id);
+      if (miImpago && m.estado === 'conciliado') acciones.unshift(h('button', { class: 'btn small', title: 'Cambiar el alumno, la cuota o la transferencia con la que lo recupera', onclick: () => impagoDeMov(m) }, 'Impago'), h('button', { class: 'btn small ghost', onclick: () => quitarImpagoDe(m) }, 'Quitar impago'));
       if (m.estado === 'ignorado' || (m.estado === 'conciliado' && !mis.length && !misRem.length)) acciones.unshift(h('button', { class: 'btn small', onclick: () => editarComentario(m) }, m.notas ? 'Comentario' : 'Añadir comentario'));
       const enlacesTxt = mis.map((e) => { const g = porId.get(e.gasto_id); return g ? `↔ ${g.empresa}${g.factura_nr ? ' ' + g.factura_nr : ''} · ${g.concepto || ''} (${fmtEUR2(num(e.importe))}${Math.abs(num(g.cantidad)) - num(e.importe) > 0.01 ? ` de ${fmtEUR2(Math.abs(num(g.cantidad)))}` : ''})` : null; }).filter(Boolean);
       for (const d of devs) {
         if (d.movimiento_id === m.id) { const p = movs.find((x) => x.id === d.pago_id); if (p) enlacesTxt.push(`↩ devuelve pago ${fmtFecha(p.fecha)} ${p.concepto || ''} (${fmtEUR2(num(d.importe))})`); }
         else if (d.pago_id === m.id) { const r = movs.find((x) => x.id === d.movimiento_id); if (r) enlacesTxt.push(`↪ devuelto ${fmtEUR2(num(d.importe))} el ${fmtFecha(r.fecha)}`); }
       }
+      if (miImpago) { const a = alumnoDeImpago(miImpago); const r = miImpago.recuperado_mov_id && movs.find((x) => x.id === miImpago.recuperado_mov_id); enlacesTxt.push(`⚠ impago de ${a || 'alumno'}${r ? ` · pagado por transferencia el ${fmtFecha(r.fecha)} (${fmtEUR2(num(r.importe))})` : ({ baja_sin_pago: ' · baja sin pago (sin factura)', pagado_transferencia: ' · pagado por transferencia', pagado_tpv: ' · pagado por TPV', pagado_efectivo: ' · pagado en efectivo' })[miImpago.resolucion] || ' · pendiente de resolver'}`); }
+      const recup = impagos.filter((x) => x.recuperado_mov_id === m.id); for (const x of recup) { const p = movs.find((y) => y.id === x.movimiento_id); if (p) enlacesTxt.push(`↺ pago del impago de ${alumnoDeImpago(x) || 'alumno'} (${fmtEUR2(Math.abs(num(p.importe)))} del ${fmtFecha(p.fecha)})`); }
       for (const x of misRem) enlacesTxt.push(`↔ Remesas ${x.mes} ${NOMBRE_BANCO[x.banco]}${x.remesa_nombre ? ' ' + x.remesa_nombre : ''} (${fmtEUR2(num(x.importe))})`);
       const cen = state.centros.length > 1 ? h('select', { class: 'select-celda', 'aria-label': `Centro del movimiento ${m.concepto || ''}`, onchange: (e) => moverCentro(m, e.target.value) },
         h('option', { value: '' }, ctx.tituloCentro(ctx.centroPrincipal()?.nombre)), state.centros.filter((c) => !c.principal).map((c) => h('option', { value: c.id, selected: c.id === m.centro_id }, ctx.tituloCentro(c.nombre)))) : null;

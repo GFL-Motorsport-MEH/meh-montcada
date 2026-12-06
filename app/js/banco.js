@@ -190,7 +190,7 @@ export function conciliarDevoluciones(gastos, movimientos, { ventana = 90, enlac
 // Se agrupan por familia de concepto y se propone enlazar el grupo SOLO si la suma coincide EXACTAMENTE (al céntimo) con el gasto.
 const FAMILIAS_COMISION = [
   ['tpv-comision', /^comisiones\s+\d/],                                                      // Sabadell: COMISIONES 0360… (tarjetas TPV)
-  ['tpv-servicio', /^servicio de tpv/],                                                       // Sabadell: servicio / inactividad de TPV
+  ['tpv-servicio', /^servicio de tpv/],                                                       // Sabadell: servicio / inactividad de TPV (el algoritmo prueba todas las combinaciones, así que un solo gasto «Comisiones TPV» puede incluirlo)
   ['recibos', /^comisiones\s+\.|^impuesto sobre comision|gastos gest|gastos correo/],         // Sabadell: remesas, impuestos, devoluciones, correo
   ['bbva-recibos', /liquidacion remesa adeudos|liquidacion impagados adeudos/],              // BBVA: comisión de cada remesa / impagado de recibos
   ['bbva-tpv', /servicios telematicos|liquidacion remesas de tarjetas/],                      // BBVA: comisión del TPV
