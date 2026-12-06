@@ -441,13 +441,24 @@ export async function insertarMovRemesas(filas) {
 export async function quitarMovRemesasMov(ids) {
   for (let i = 0; i < ids.length; i += 100) check(await supabase.from('movimiento_remesas').delete().in('movimiento_id', ids.slice(i, i + 100)).select('id'));
 }
-export async function marcarGastosBanca(ids, valor = true) {
+// Marca (o desmarca) «comprobado en el banco». Al marcar, el gasto pasa también a «pagado» (si el banco lo ha cargado, está pagado)
+// y, si no tenía fecha de pago, se le pone la del movimiento (fechas = { gastoId: 'AAAA-MM-DD' }). Al desmarcar solo se quita lo del banco.
+export async function marcarGastosBanca(ids, valor = true, fechas = {}) {
   const prev = [];
-  for (let i = 0; i < ids.length; i += 100) prev.push(...check(await supabase.from('gastos').select('id,check_banca').in('id', ids.slice(i, i + 100))));
+  for (let i = 0; i < ids.length; i += 100) prev.push(...check(await supabase.from('gastos').select('id,check_banca,pago,fecha_pago').in('id', ids.slice(i, i + 100))));
+  const cambios = valor ? { check_banca: true, pago: 'True' } : { check_banca: false };
   const out = [];
-  for (let i = 0; i < ids.length; i += 100) out.push(...check(await supabase.from('gastos').update({ check_banca: valor }).in('id', ids.slice(i, i + 100)).select(GASTO_COLS)));
+  for (let i = 0; i < ids.length; i += 100) out.push(...check(await supabase.from('gastos').update(cambios).in('id', ids.slice(i, i + 100)).select(GASTO_COLS)));
+  if (valor) {
+    for (const p of prev) {
+      const f = fechas[p.id];
+      if (!f || p.fecha_pago) continue;
+      const [g] = check(await supabase.from('gastos').update({ fecha_pago: f }).eq('id', p.id).select(GASTO_COLS));
+      const k = out.findIndex((x) => x.id === p.id); if (g && k >= 0) out[k] = g;
+    }
+  }
   registrar(`Marcar ${ids.length} gastos en banco`, async () => {
-    for (const p of prev) check(await supabase.from('gastos').update({ check_banca: p.check_banca }).eq('id', p.id).select('id'));
+    for (const p of prev) check(await supabase.from('gastos').update({ check_banca: p.check_banca, pago: p.pago, fecha_pago: p.fecha_pago }).eq('id', p.id).select('id'));
   });
   return out;
 }

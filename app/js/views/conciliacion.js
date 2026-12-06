@@ -100,7 +100,12 @@ async function renderConciliacion(cont, ctx) {
       const completo = asignadoGasto(g, enlaces) > 0.009 && Math.abs(restanteGasto(g, enlaces)) <= TOL;
       if (completo && !g.check_banca) marcar.push(id); else if (!completo && g.check_banca) desmarcar.push(id);
     }
-    if (marcar.length) refrescarGastos(await db.marcarGastosBanca(marcar, true));
+    if (marcar.length) {
+      // fecha de pago = la del último movimiento enlazado (solo se usa si el gasto no tenía fecha de pago)
+      const fechas = {};
+      for (const id of marcar) for (const e of enlaces) { if (e.gasto_id !== id) continue; const f = movs.find((x) => x.id === e.movimiento_id)?.fecha; if (f && (!fechas[id] || f > fechas[id])) fechas[id] = f; }
+      refrescarGastos(await db.marcarGastosBanca(marcar, true, fechas));
+    }
     if (desmarcar.length) refrescarGastos(await db.marcarGastosBanca(desmarcar, false));
   }
   // Escribe en la base de datos y recalcula. alcance: { movimiento_id } o { gasto_id } (sustituye todos sus enlaces) o { nuevos } (solo añade)
