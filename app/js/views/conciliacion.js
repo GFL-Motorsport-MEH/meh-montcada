@@ -286,7 +286,11 @@ async function renderConciliacion(cont, ctx) {
     const previas = impagos.filter((x) => x.movimiento_id === m.id);
     const als = await acApi.alumnos();
     const cuotasPor = new Map();
-    const cuotasDe = async (a) => { if (!a) return []; if (!cuotasPor.has(a.id)) { const l = []; for (const c of state.cursosVisibles) l.push(...(await acApi.cuotas(c.id)).filter((q) => q.alumno_id === a.id && q.estado !== 'exento' && Number(q.importe) > 0)); cuotasPor.set(a.id, l); } return cuotasPor.get(a.id); };
+    // Solo cuotas de los 3 meses anteriores a la devolución (y el mes de la devolución)
+    const MESES_CURSO = ['septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto'];
+    const mesAbs = (iso) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1;
+    const enVentana = (curso, mes) => { const i = MESES_CURSO.indexOf(mes); if (i < 0 || !curso.fecha_inicio) return false; const y0 = Number(curso.fecha_inicio.slice(0, 4)); const abs = (y0 + (i >= 4 ? 1 : 0)) * 12 + ((i + 8) % 12); const f = mesAbs(m.fecha); return abs >= f - 3 && abs <= f; };
+    const cuotasDe = async (a) => { if (!a) return []; if (!cuotasPor.has(a.id)) { const l = []; for (const c of state.cursosVisibles) l.push(...(await acApi.cuotas(c.id)).filter((q) => q.alumno_id === a.id && q.estado !== 'exento' && Number(q.importe) > 0 && enVentana(c, q.mes))); cuotasPor.set(a.id, l); } return cuotasPor.get(a.id); };
     const etiquetaAl = (a) => `${a.apellidos || ''}${a.apellidos && a.nombre ? ', ' : ''}${a.nombre || ''}${a.num ? ` · nº ${a.num}` : ''}`;
     const posteriores = movs.filter((x) => num(x.importe) > 0 && x.fecha >= m.fecha && x.id !== m.id).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 150);
     const total = Math.abs(num(m.importe));
