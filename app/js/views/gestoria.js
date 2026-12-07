@@ -10,7 +10,7 @@ import { ponerClaves } from '../banco.js';
 import { ponerPopup } from '../popup-detalle.js';
 import * as od from '../onedrive.js';
 import { emparejarFacturas, trimestresDe } from '../facturas-enviadas.js';
-import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
+import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
 
 export { rangoPeriodo, nombrePeriodo };
 export { cubre, datosPeriodo, hojasPaquete, estadoBanco } from '../gestoria-datos.js';
@@ -198,11 +198,11 @@ async function renderGestoria(cont, ctx) {
     const enPeriodo = (e) => e.fecha_hasta >= d.desde && e.fecha_desde <= d.hasta;
     return h('section', { class: 'card lista-card' },
       h('div', { class: 'section-head' }, h('div', {}, h('h3', {}, 'Extractos bancarios'),
-        h('div', { class: 'count' }, 'La gestoría los pide en PDF y en N43. Si importaste el extracto en Conciliación, el N43 se genera solo con esos movimientos.')),
+        h('div', { class: 'count' }, 'La gestoría los pide en PDF y en N43. Si importaste el extracto en Conciliación, el N43 y un PDF con los movimientos se generan solos.')),
         h('div', { class: 'acciones' },
           h('button', { class: 'btn small', onclick: () => generarN43Descarga(d), title: 'Crea el archivo N43 (Norma 43) de cada cuenta con los movimientos importados en Conciliación bancaria, del primer al último día del periodo elegido' }, 'Generar N43'),
           editar ? h('button', { class: 'btn small primary', onclick: () => subirExtracto() }, '+ Subir extracto') : null)),
-      h('div', { class: 'cuentas-estado' }, d.porCuenta.map((x) => h('span', { class: `pill ${x.pdf && (x.n43 || x.generable) ? 'ok' : 'warn'}` }, `${x.cuenta.nombre}: ${x.pdf ? 'PDF ✓' : 'PDF ✗'} · ${x.n43 ? 'N43 ✓' : x.generable ? 'N43 (se genera)' : 'N43 ✗'}`))),
+      h('div', { class: 'cuentas-estado' }, d.porCuenta.map((x) => h('span', { class: `pill ${(x.pdf || x.usable) && (x.n43 || x.generable) ? 'ok' : 'warn'}` }, `${x.cuenta.nombre}: ${x.pdf ? 'PDF ✓' : x.usable ? 'PDF (se genera)' : 'PDF ✗'} · ${x.n43 ? 'N43 ✓' : x.generable ? 'N43 (se genera)' : 'N43 ✗'}`))),
       filas.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'data tabla-extractos' },
         h('thead', {}, h('tr', {}, ['Cuenta', 'Desde', 'Hasta', 'PDF', 'N43', 'Saldo inicial', 'Saldo final', 'Movs.', 'Notas', ''].map((t, i) => h('th', { scope: 'col', class: i >= 5 && i <= 7 ? 'num' : '' }, t)))),
         h('tbody', {}, filas.map((e) => h('tr', { class: enPeriodo(e) ? 'en-periodo' : '' },
@@ -331,6 +331,8 @@ async function renderGestoria(cont, ctx) {
         try { archivos.push({ nombre: `${base}/Banco/${limpio(x.cuenta.nombre)} ${e.fecha_desde} a ${e.fecha_hasta}.${ext}`, datos: await (await db.descargarArchivo('gestoria', e[k])).arrayBuffer() }); }
         catch (ex) { errores.push(`Extracto ${x.cuenta.nombre}: ${ex.message}`); }
       }
+      // sin PDF subido que cubra el periodo: se genera un listado con los movimientos importados
+      if (!x.pdf && x.usable) archivos.push({ nombre: `${base}/Banco/${limpio(x.cuenta.nombre)} ${d.desde} a ${d.hasta} (generado).pdf`, datos: pdfExtracto(d, x) });
       // sin N43 subido que cubra el periodo: se genera con los movimientos importados
       if (!x.n43 && x.usable) archivos.push({ nombre: `${base}/Banco/${nombreN43(x, d).replace(/\.n43$/, ' (generado).n43')}`, datos: x.n43gen.texto });
     }

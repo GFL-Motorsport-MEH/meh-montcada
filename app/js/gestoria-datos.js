@@ -4,6 +4,7 @@
 import { num, capitalizar, normalizar, fmtEUR2, fmtFecha, hoyISO } from './ui.js';
 import { resumenConciliacion, asignadoGasto, restanteGasto, esAbono, tipoCobro, comisionAbierta, esGastoComision, familiaComision } from './banco.js';
 import { generarN43, ordenarConSaldos } from './n43.js';
+import { crearPdf } from './pdf.js';
 
 // ---------- periodos ----------
 export const NOMBRES_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -144,7 +145,8 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
   const movsOtrasCuentas = movs.filter((m) => !idsActivas.has(m.cuenta_id));
   const checks = [
     ...(activas.length ? [] : [{ ok: false, critico: true, texto: 'No hay cuentas bancarias dadas de alta: créalas en Control > Conciliación bancaria (con su IBAN) para poder subir los extractos', detalle: [] }]),
-    ...porCuenta.map((x) => ({ ok: x.pdf, critico: true, texto: `Extracto PDF de ${x.cuenta.nombre} que cubra todo el periodo`, detalle: x.pdf ? [] : [`Meses sin extracto PDF: ${mesesTxt(x.mesesSinPdf)}.`, 'Súbelo en «Extractos bancarios» (+ Subir extracto).'] })),
+    ...porCuenta.map((x) => x.pdf || x.usable ? { ok: true, critico: true, texto: x.pdf ? `Extracto PDF de ${x.cuenta.nombre} que cubra todo el periodo` : `PDF de ${x.cuenta.nombre}: se genera con los movimientos importados (listado, no el extracto oficial)`, detalle: [] }
+      : { ok: false, critico: true, texto: `Extracto PDF de ${x.cuenta.nombre} que cubra todo el periodo`, detalle: [`Meses sin extracto PDF: ${mesesTxt(x.mesesSinPdf)}.`, 'Importa los movimientos en Conciliación o sube el PDF en «Extractos bancarios».'] }),
     ...porCuenta.map((x) => {
       if (x.n43) return { ok: true, critico: true, texto: `Extracto N43 de ${x.cuenta.nombre} que cubra todo el periodo`, detalle: [] };
       if (x.generable) {
@@ -225,6 +227,27 @@ export function hojaGastoPago(d) {
 
 // Excel del banco: un libro por cuenta con TODOS los movimientos del periodo en orden cronológico (el orden dentro del día sale de la cadena de saldos),
 // con su saldo, si están conciliados y con qué factura. Más una hoja de control (movimientos y totales que deben coincidir con el N43).
+// Listado de movimientos de una cuenta en PDF (generado por la app; no es el extracto oficial del banco). Orden cronológico con saldos.
+export function pdfExtracto(d, x) {
+  const movs = d.movs.filter((m) => m.cuenta_id === x.cuenta.id);
+  const exIni = x.extractos.find((e) => e.fecha_desde === d.desde && e.saldo_inicial != null);
+  const ord = ordenarConSaldos(movs, exIni ? exIni.saldo_inicial : null);
+  const fmt = (n) => (Math.round(num(n) * 100) / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const entra = r2(movs.filter((m) => num(m.importe) > 0).reduce((s, m) => s + num(m.importe), 0)), sale = r2(movs.filter((m) => num(m.importe) < 0).reduce((s, m) => s - num(m.importe), 0));
+  const cab = [{ negrita: `MOVIMIENTOS DE ${x.cuenta.nombre}`.toUpperCase() }, `IBAN ${x.cuenta.iban || '-'}`, `Periodo ${fmtFecha(d.desde)} a ${fmtFecha(d.hasta)}`, 'Listado generado desde los movimientos importados (no es el extracto oficial del banco).', ''];
+  const tit = { negrita: `${'FECHA'.padEnd(11)}${'CONCEPTO'.padEnd(52)}${'IMPORTE'.padStart(13)}${'SALDO'.padStart(14)}` };
+  const filas = ord.ordenados.map((m) => {
+    const conc = String(m.concepto || '').replace(/\s+/g, ' ').trim();
+    const trozos = conc.match(/.{1,50}/g) || [''];
+    const sd = m.saldo === null || m.saldo === undefined || m.saldo === '' ? '' : fmt(m.saldo);
+    return trozos.map((t, i) => i === 0 ? `${fmtFecha(m.fecha).padEnd(11)}${t.padEnd(52)}${fmt(m.importe).padStart(13)}${sd.padStart(14)}` : `${''.padEnd(11)}${t}`);
+  }).flat();
+  const pie = ['', { negrita: `Saldo inicial ${ord.saldo_inicial === null ? '(desconocido)' : fmt(ord.saldo_inicial)}  Entradas ${fmt(entra)}  Salidas -${fmt(sale)}` }, { negrita: `Saldo final ${ord.saldo_inicial === null ? '(desconocido)' : fmt(r2(ord.saldo_inicial + entra - sale))}  Movimientos ${movs.length}` }];
+  const todas = [tit, ...filas, ...pie], porPag = 70, paginas = [];
+  let i = 0; while (i < todas.length || !paginas.length) { const primera = !paginas.length, cuerpo = todas.slice(i, i + (primera ? porPag - cab.length : porPag - 1)); paginas.push(primera ? [...cab, ...cuerpo] : [tit, ...cuerpo]); i += cuerpo.length; if (!cuerpo.length) break; }
+  return crearPdf(paginas, { titulo: `${x.cuenta.nombre} ${d.desde} a ${d.hasta}` });
+}
+
 export function hojasBanco(d) {
   const nombreG = (g) => (g ? `${g.empresa || ''}${g.factura_nr ? ` ${g.factura_nr}` : ''}` : '');
   const factura = (m) => d.enlaces.filter((e) => e.movimiento_id === m.id).map((e) => nombreG(d.gastosPorId.get(e.gasto_id))).filter(Boolean).join(' + ') || (m.gasto_id ? nombreG(d.gastosPorId.get(m.gasto_id)) : '');
@@ -379,7 +402,7 @@ export function textoLeeme({ d, nombre, etiqueta, envios = [], notas = [], falta
     ...(d.gEnviados.length && !d.gMes.some(enviado) ? [`- ${d.gEnviados.length} gastos del periodo ya se enviaron en un envío anterior y no se repiten.`] : []),
     ...d.gViejosIncl.map((g) => `- Anterior al trimestre en curso, incluido a petición: ${lineaGasto(g)}`), '');
   lineas.push('ARCHIVOS DEL BANCO',
-    '- Carpeta "Banco": de cada cuenta, el Excel con TODOS los movimientos del periodo en orden cronológico (hoja "Movimientos" y hoja "Control" con los totales), el extracto en PDF y el N43 (Norma 43).',
+    '- Carpeta "Banco": de cada cuenta, el Excel con TODOS los movimientos del periodo en orden cronológico (hoja "Movimientos" y hoja "Control" con los totales), el extracto en PDF (si no hay uno subido, un listado generado con los movimientos) y el N43 (Norma 43).',
     '- "Facturas gastos": ZIP con todas las facturas de los gastos del envío. "FactCheck": cuadre mensual de ingresos (alumnos / facturación / banco)' + (esTrimestre(d.periodos) ? ' y trimestral.' : '.'),
     ...d.porCuenta.filter((x) => !x.n43 && x.usable).map((x) => `- N43 de ${x.cuenta.nombre}: generado a partir de los ${x.n43gen.movimientos} movimientos del extracto (del ${fmtFecha(d.desde)} al ${fmtFecha(d.hasta)}); saldo inicial ${fmtEUR2(x.n43gen.saldo_inicial)}${x.n43gen.fiable ? '' : ' (desconocido, se ha supuesto 0)'}, saldo final ${fmtEUR2(x.n43gen.saldo_final)}${x.mesesSinMovs.length ? `. OJO: no hay movimientos de ${x.mesesSinMovs.map(nombrePeriodo).join(', ')}` : ''}.`), '');
   lineas.push('CONCILIACIÓN BANCARIA Y ABONOS',

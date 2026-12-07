@@ -56,7 +56,7 @@ try:
         page.get_by_role("button", name="Entrar").click()
         page.get_by_role("link", name="Control", exact=True).click()
         page.get_by_label("Mes del envío").fill("2026-11"); page.get_by_label("Mes del envío").dispatch_event("change")
-        expect(page.locator(".checklist")).to_contain_text("Extracto PDF de BBVA principal")
+        expect(page.locator(".checklist")).to_contain_text("PDF de BBVA principal: se genera")
 
         print("1. gastos no enviados y aviso de anteriores al trimestre")
         expect(page.locator(".gestoria-grid h3").first).to_have_text("Envío de Noviembre 2026")
@@ -126,6 +126,7 @@ try:
         for esperado in ["Resumen gestoria 2026-T4.xlsx", "Gastos 2026-T4.xlsx", "Ingresos 2026-T4.xlsx", "Conciliacion bancaria 2026-T4.xlsx", "Balance 2026-T4.xlsx", "LEEME.txt"]:
             check(any(n.endswith(esperado) for n in nom), f"el ZIP trae {esperado}")
         check(any("Banco/" in n and n.endswith("(generado).n43") for n in nom), "el ZIP trae el N43 generado")
+        check(any("Banco/" in n and n.endswith("(generado).pdf") for n in nom), "el ZIP trae el PDF generado")
         bx = [n for n in nom if "Banco/Banco " in n and n.endswith(".xlsx")]
         check(len(bx) >= 1, f"Excel del banco por cuenta: {bx}")
         import openpyxl as _ox

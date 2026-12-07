@@ -1,5 +1,6 @@
 // Pruebas de la lógica del envío a la gestoría (sin navegador): node test/test_gestoria.mjs
 import assert from 'node:assert/strict';
+import { pdfExtracto } from '../app/js/gestoria-datos.js';
 import { datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre, faltaFactura } from '../app/js/gestoria-datos.js';
 import { crearXlsx } from '../app/js/zip.js';
 
@@ -91,8 +92,12 @@ let c43 = d.checks.find((c) => /Extracto N43 de BBVA/.test(c.texto));
 ok(c43 && c43.ok && /se genera con los 4 movimientos/.test(c43.texto), 'N43 se genera con los movimientos importados');
 ok(d.porCuenta[0].generable && d.porCuenta[0].n43gen.texto.startsWith('11'), 'N43 generado disponible');
 eq([d.porCuenta[0].n43gen.saldo_inicial, d.porCuenta[0].n43gen.saldo_final, d.porCuenta[0].n43gen.fiable], [1000, 1148, true], 'saldos del N43 deducidos de la columna de saldo');
-let pdf = d.checks.find((c) => /Extracto PDF de BBVA/.test(c.texto));
-ok(!pdf.ok && pdf.critico && /Noviembre 2026/.test(pdf.detalle[0]), 'falta el PDF: detalle del mes');
+let pdf = d.checks.find((c) => /PDF de BBVA/.test(c.texto));
+ok(pdf.ok && /se genera con los movimientos/.test(pdf.texto), 'sin PDF subido pero con movimientos: el PDF se genera');
+const bytesPdf = pdfExtracto(d, d.porCuenta[0]), txtPdf = new TextDecoder('latin1').decode(bytesPdf);
+ok(txtPdf.startsWith('%PDF-1.4') && txtPdf.trimEnd().endsWith('%%EOF') && /\/Count 1/.test(txtPdf) && /Saldo final/.test(txtPdf), 'PDF generado con estructura válida y totales');
+const iF = txtPdf.indexOf('/Contents'), pos = (t) => txtPdf.indexOf(t);
+ok(pos('Saldo inicial') > 0 && pos('Saldo final') > pos('Saldo inicial'), 'el PDF lista los movimientos y los totales al final');
 // sin movimientos de un mes -> no se puede generar
 d = datosPeriodo({ ...base, periodos: ['2026-11', '2027-01'] });
 ok(!d.porCuenta[0].generable && /Enero 2027/.test(d.checks.find((c) => /Extracto N43 de BBVA/.test(c.texto)).detalle[0]), 'mes sin movimientos: N43 no generable y se dice cuál');
