@@ -91,7 +91,7 @@ try:
         print("3. confirmar gastos anteriores al trimestre")
         page.get_by_role("button", name="Revisar…").click()
         dlg = page.get_by_role("alertdialog"); expect(dlg).to_contain_text("Vieja Septiembre SL")
-        dlg.get_by_role("checkbox").first.check(); dlg.get_by_role("button", name="Incluir los marcados").click()
+        dlg.get_by_role("checkbox").first.check(); dlg.get_by_role("button", name="Aplicar a los marcados").click()
         expect(page.locator(".checklist")).to_contain_text("(1 incluidos)")
         check(True, "el gasto anterior entra solo tras confirmarlo")
 
@@ -161,7 +161,7 @@ try:
         print("7. marcar enviado varios meses")
         page.get_by_role("button", name="Marcar como enviado").click()
         page.get_by_role("alertdialog").get_by_role("button", name=re.compile("^Marcar enviado")).click()
-        expect(page.locator(".toast").last).to_contain_text("marcado como enviado")
+        expect(page.get_by_role("alertdialog")).to_contain_text("Mover facturas", timeout=8000)  # tras marcar se ofrece mover las facturas de OneDrive
         envs = page.evaluate("window.__mock.db.gestoria_envios.map(e => e.periodo).sort()")
         check(envs == ["2026-10", "2026-11", "2026-12"], f"un envío por cada mes del trimestre {envs}")
         check(page.evaluate("window.__mock.db.gastos.filter(x => ['g1','g3','g5','g6'].includes(x.id)).every(x => x.fiscontal === 'True')"), "los gastos enviados quedan marcados")
@@ -169,6 +169,19 @@ try:
         expect(page.locator(".gestoria-grid .pill").first).to_have_text(re.compile("Enviado"))
         page.screenshot(path=str(TEST / "shots" / "gestoria_ui.png"), full_page=True) if (TEST / "shots").exists() else None
         # (las fuentes de Google se bloquean a propósito: por eso se ignora «Failed to load resource»)
+        # tras marcar como enviado se ofrece mover las facturas de OneDrive: se cierra
+        dlg = page.get_by_role("alertdialog")
+        expect(dlg).to_contain_text("Mover facturas")
+        dlg.get_by_role("button", name="Cancelar").click()
+        check(True, "tras marcar como enviado se ofrece mover las facturas de OneDrive")
+        print("8. marcar los anteriores como ya enviados sin enviarlos")
+        page.get_by_role("button", name="Revisar…").click()
+        dlg = page.get_by_role("alertdialog")
+        dlg.get_by_role("combobox").select_option("enviados")
+        dlg.get_by_role("checkbox").first.check()
+        dlg.get_by_role("button", name="Aplicar a los marcados").click()
+        expect(page.locator(".checklist")).to_contain_text("Sin gastos sin enviar de trimestres anteriores")
+        check(True, "los anteriores marcados como ya enviados dejan de avisar")
         check(not [e for e in errores if "favicon" not in e and "Failed to load resource" not in e], f"sin errores en la consola {errores}")
         b.close()
     print(f"\nTODO OK ({ok} comprobaciones)")

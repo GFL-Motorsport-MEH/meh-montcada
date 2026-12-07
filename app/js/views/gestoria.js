@@ -122,16 +122,34 @@ async function renderGestoria(cont, ctx) {
       c.accion === 'viejos' && editar ? h('button', { class: 'btn small', onclick: () => revisarViejos(d) }, 'Revisar…') : null);
   }
 
-  // Gastos anteriores al trimestre en curso: se avisa y solo entran los que se marquen
+  // Gastos anteriores al trimestre en curso: se avisa y solo entran los que se marquen.
+  // También se pueden marcar como YA enviados (se enviaron en su día y se olvidó marcarlos) sin volver a enviarlos.
   async function revisarViejos(d) {
     const filas = d.gViejos.map((g) => ({ g, c: h('input', { type: 'checkbox', checked: viejosIncluidos.has(g.id), 'aria-label': lineaGasto(g) }) }));
-    const ok = await confirmar({ titulo: 'Gastos anteriores al trimestre en curso', ok: 'Incluir los marcados',
-      texto: h('div', {}, h('p', {}, `Estos ${filas.length} gastos son de antes del ${fmtFecha(inicioTrimestre(d.desde))} (el trimestre en curso empieza ahí) y no se han enviado nunca a la gestoría. Marca los que quieras incluir en este envío:`),
+    const accion = h('select', { 'aria-label': 'Qué hacer con los marcados' },
+      h('option', { value: 'incluir' }, 'Incluirlos en este envío'),
+      h('option', { value: 'enviados' }, 'Marcarlos como ya enviados (sin enviarlos de nuevo)'));
+    const todos = h('button', { type: 'button', class: 'btn-link', onclick: () => { const on = filas.some(({ c }) => !c.checked); filas.forEach(({ c }) => { c.checked = on; }); } }, 'Marcar / desmarcar todos');
+    const ok = await confirmar({ titulo: 'Gastos anteriores al trimestre en curso', ok: 'Aplicar a los marcados',
+      texto: h('div', {}, h('p', {}, `Estos ${filas.length} gastos son de antes del ${fmtFecha(inicioTrimestre(d.desde))} (el trimestre en curso empieza ahí) y no constan como enviados a la gestoría. Marca los que quieras:`), todos,
         h('ul', { class: 'lista-viejos' }, filas.map(({ g, c }) => h('li', {}, h('label', { class: 'check small' }, c, lineaGasto(g))))),
-        h('p', { class: 'muted small' }, 'Lo que no marques seguirá sin enviar y volverá a avisarte.')) });
+        h('label', { class: 'small campo-bloque' }, 'Con los marcados: ', accion),
+        h('p', { class: 'muted small' }, 'Lo que no marques seguirá sin enviar y volverá a avisarte. «Ya enviados» los quita de la lista y deja de avisar (no se envían otra vez).')) });
     if (!ok) return;
-    viejosIncluidos.clear();
-    for (const { g, c } of filas) if (c.checked) viejosIncluidos.add(g.id);
+    const marcados = filas.filter(({ c }) => c.checked).map(({ g }) => g);
+    if (accion.value === 'enviados') {
+      if (!marcados.length) return;
+      try {
+        const act = await db.marcarGastosGestoria(marcados.map((g) => g.id), hoyISO());
+        for (const g of act) { const l = gastosPorCurso.get(g.curso_id); if (!l) continue; const j = l.findIndex((x) => x.id === g.id); if (j >= 0) l[j] = g; ctx.setGastos?.(g.curso_id, l); }
+        for (const g of marcados) viejosIncluidos.delete(g.id);
+        ctx.refrescarResumen?.();
+        toast(`${act.length} gastos marcados como ya enviados`);
+      } catch (ex) { toast(ex.message, 'error'); }
+    } else {
+      viejosIncluidos.clear();
+      for (const { g, c } of filas) if (c.checked) viejosIncluidos.add(g.id);
+    }
     pintar();
   }
 

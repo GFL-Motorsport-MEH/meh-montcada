@@ -1,6 +1,6 @@
 // Pruebas de la lógica del envío a la gestoría (sin navegador): node test/test_gestoria.mjs
 import assert from 'node:assert/strict';
-import { datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre } from '../app/js/gestoria-datos.js';
+import { datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre, faltaFactura } from '../app/js/gestoria-datos.js';
 import { crearXlsx } from '../app/js/zip.js';
 
 let n = 0; const ok = (c, msg) => { assert.ok(c, msg); n++; };
@@ -156,4 +156,10 @@ const dSinFecha = datosPeriodo({ ...base, gastos: [...gastos, g('sf', 'Sin fecha
 ok(dSinFecha.checks.some((c) => !c.ok && c.critico && /sin fecha/.test(c.texto)), 'aviso crítico de gastos sin fecha (no caerían en ningún mes)');
 const dOtra = datosPeriodo({ ...base, movimientos: [...movimientos, { ...mv('mx', '2026-11-09', 'CUENTA VIEJA', -5, null), cuenta_id: 'kx' }], periodos: ['2026-11'] });
 ok(hojasBanco(dOtra).some((x) => x.nombre === 'Otras cuentas' && x.movimientos === 1) && dOtra.checks.some((c) => !c.ok && /cuentas bancarias no activas/.test(c.texto)), 'movimientos de cuentas no activas: hoja «Otras cuentas» y aviso');
+// 8) comisiones del banco: basta el extracto, no piden factura
+const gCom = g('com1', 'Banc Sabadell', 0.26, '2026-11-30', { link_factura: '', tipo: 'Comisiones', concepto: 'Comisiones TPV' });
+const dCom = datosPeriodo({ ...base, gastos: [...gastos, gCom], movimientos: [...movimientos, mv('mc1', '2026-11-12', 'IMP COMISION .', -0.07, 800), mv('mc2', '2026-11-12', 'COMISIONES .', -0.35, 800)], periodos: ['2026-11'] });
+ok(!dCom.sinFra.includes(gCom) && !faltaFactura(gCom), 'el gasto de comisiones sin factura no cuenta como «falta factura»');
+ok(dCom.comisiones.length === 2 && !dCom.pagosSin.some((m) => /COMISION/.test(m.concepto)), 'los movimientos de comisión no piden factura');
+ok(hojaGastoPago(dCom).filas.some((f) => /Comisión del banco/.test(f[0])) && dCom.checks.some((c) => c.info && /comisiones del banco/.test(c.texto)), 'salen en la hoja gasto-pago (gris) y como aviso informativo');
 console.log(`gestoría: ${n} comprobaciones OK`);
