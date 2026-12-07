@@ -18,6 +18,10 @@ const MAX_BYTES = 25 * 1024 * 1024;
 // quién puede subir/quitar en cada área (función de permisos de la base de datos + permiso)
 const AREAS: Record<string, [string, string]> = { portal: ['perm_edita_todo', 'ac_portal'], gastos: ['perm_edita', 'fact'], academia: ['perm_edita', 'ac_alumnos'] };
 // de qué tabla/columna se lee el identificador del archivo («od:<id>») al pedir un enlace
+// carpeta de facturas de la gestoría (en el OneDrive de la persona, fuera de la carpeta de la web): solo se lista y se mueve DENTRO de ella
+const FACTURAS = 'MEH/Gestoria/Facturas & Nominas';
+const ENVIADOS = '!Enviados FISCONTAL';
+const esCarpetaGastos = (n: string) => /^Gastos/i.test(n) && !/maria/i.test(n); // «Gastos Maria» (no desgravables) no se toca
 const TABLAS: Record<string, string> = { ac_portal_docs: 'ruta', gastos: 'link_factura' };
 
 const cors = (req: Request) => {
@@ -141,6 +145,48 @@ Deno.serve(async (req) => {
       if (!String(it.parentReference?.path || '').includes(`/drive/root:/${RAIZ}`)) return json({ error: 'Ese archivo no está en la carpeta de la web.' }, 403);
       await graph(`/me/drive/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
       return json({ ok: true });
+    }
+    if (accion === 'facturas_listar') {
+      if (!await puede('gastos')) return json({ error: 'No tienes permiso.' }, 403);
+      const trims = (Array.isArray(body.trimestres) ? body.trimestres : []).map(String).filter((t) => /^\d{4} [1-4]T$/.test(t)).slice(0, 8);
+      const hijos = async (base: string) => { const out: any[] = []; let url: string | null = `/me/drive/${base}/children?$top=200&$select=id,name,size,folder,file`; for (let i = 0; i < 6 && url; i++) { const j = await (await graph(url)).json(); out.push(...(j.value || [])); url = j['@odata.nextLink'] ? String(j['@odata.nextLink']).replace(GRAPH, '') : null; } return out; };
+      const carpetas: any[] = [];
+      for (const t of trims) {
+        let sub: any[];
+        try { sub = await hijos(`root:/${ruta(...FACTURAS.split('/'), t)}:`); } catch (e) { carpetas.push({ trimestre: t, error: (e as Error).message }); continue; }
+        for (const c of sub.filter((x) => x.folder && esCarpetaGastos(x.name))) {
+          const dentro = await hijos(`items/${encodeURIComponent(c.id)}`);
+          carpetas.push({ trimestre: t, carpeta: c.name, carpeta_id: c.id, enviados: dentro.some((x) => x.folder && x.name === ENVIADOS), archivos: dentro.filter((x) => x.file).map((x) => ({ id: x.id, nombre: x.name, tamano: x.size })) });
+        }
+      }
+      return json({ carpetas });
+    }
+    if (accion === 'facturas_mover') {
+      if (!await puede('gastos')) return json({ error: 'No tienes permiso.' }, 403);
+      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 300);
+      const enviadosDe = new Map<string, string>(); // carpeta de gastos -> id de «!Enviados FISCONTAL»
+      const resultados: any[] = [];
+      for (const it of items) {
+        const id = String(it?.id || '');
+        if (!/^[\w!\-]+$/.test(id)) { resultados.push({ id, ok: false, error: 'Identificador no válido.' }); continue; }
+        try {
+          const f = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=id,name,file,parentReference`)).json();
+          const pr = f.parentReference || {}; let p = String(pr.path || ''); try { p = decodeURIComponent(p); } catch { /* ya viene sin codificar */ }
+          const seg = p.split('/').pop() || '';
+          const dentro = p.includes(`/drive/root:/${FACTURAS}/`) && esCarpetaGastos(seg);
+          if (!f.file || !dentro) { resultados.push({ id, ok: false, error: 'Ese archivo no está en una carpeta de gastos de FACTURAS.' }); continue; }
+          let destino = enviadosDe.get(pr.id);
+          if (!destino) {
+            const lista = await (await graph(`/me/drive/items/${encodeURIComponent(pr.id)}/children?$top=200&$select=id,name,folder`)).json();
+            destino = (lista.value || []).find((x: any) => x.folder && x.name === ENVIADOS)?.id;
+            if (!destino) destino = (await (await graph(`/me/drive/items/${encodeURIComponent(pr.id)}/children`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ENVIADOS, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }) })).json()).id;
+            enviadosDe.set(pr.id, destino!);
+          }
+          await graph(`/me/drive/items/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parentReference: { id: destino } }) });
+          resultados.push({ id, ok: true, nombre: f.name });
+        } catch (e) { resultados.push({ id, ok: false, error: (e as Error).message }); }
+      }
+      return json({ resultados });
     }
     return json({ error: 'Acción no reconocida.' }, 400);
   } catch (e) {

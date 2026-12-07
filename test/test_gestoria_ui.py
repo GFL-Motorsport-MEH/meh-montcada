@@ -15,7 +15,7 @@ def g(i, empresa, cant, f, **kw):
          "link_factura": "storage:x.pdf", "metodo_pago": "Tarjeta", "sin_factura": False, "revisado": True, "fiscontal": "False", "mes": "noviembre",
          "categoria_id": "c2", "subcategoria_id": "s2", "concepto": f"Concepto {empresa}", "pago": "True", "updated_at": "2026-11-06T00:00:00Z"}
     r.update(kw); return r
-gastos = [g(1, "Acme SL", 100, "2026-11-05", nif="B123"), g(2, "Previntegral", 50, "2026-11-10", fiscontal="True", fiscontal_fecha="2026-12-01"),
+gastos = [g(1, "Acme SL", 100, "2026-11-05", nif="B123"), g(2, "Previntegral", 50, "2026-11-10", fiscontal="True", fiscontal_fecha="2026-12-01", factura_nr="P2026/15444"),
           g(3, "Luz Octubre SL", 80, "2026-10-20"), g(4, "Vieja Septiembre SL", 30, "2026-09-15"), g(5, "Sin Pago SL", 200, "2026-11-12", link_factura=None, sin_factura=False),
           g(6, "Tarjeta Dic SL", 40, "2026-12-03")]
 mv = lambda i, f, c, imp, saldo, **kw: {"id": f"m{i}", "cuenta_id": "k1", "fecha": f, "fecha_valor": f, "concepto": c, "importe": imp, "saldo": saldo, "estado": "pendiente", "clave": f"c{i}", "centro_id": "cen-montcada", **kw}
@@ -64,6 +64,16 @@ try:
         check("1 gastos del periodo ya se enviaron antes" in txt, "avisa de los gastos ya enviados que no se incluyen")
         check("1 gastos sin enviar de antes del trimestre en curso (0 incluidos)" in txt, "avisa de los anteriores al trimestre en curso")
         check("N43 de BBVA principal: se genera con los 3 movimientos" in txt, "el N43 se generará con los movimientos importados")
+
+        print("1b. mover facturas a !Enviados FISCONTAL")
+        page.get_by_role("button", name="Mover facturas a !Enviados FISCONTAL").click()
+        dlg = page.get_by_role("alertdialog"); expect(dlg).to_contain_text("Previntegral_Factura P2026-15444.pdf")
+        check("2026 4T" in dlg.inner_text() and "Gastos MIMAG" in dlg.inner_text(), "el diálogo enseña trimestre y carpeta")
+        check("Copia dudosa.pdf" not in dlg.inner_text().split("No se mueven")[0], "lo dudoso no está marcado para mover")
+        dlg.get_by_role("button", name="Mover los marcados").click()
+        page.wait_for_timeout(500)
+        movs = page.evaluate("window.__mock.calls.filter(c => c.body && c.body.accion === 'facturas_mover')")
+        check(len(movs) == 1 and movs[0]["body"]["items"] == [{"id": "od-prev"}], f"solo se mueve la factura segura: {movs}")
 
         print("2. pop-up del icono !")
         ico = page.locator(".checklist li.aviso", has_text="de antes del trimestre").locator(".chk-ico")

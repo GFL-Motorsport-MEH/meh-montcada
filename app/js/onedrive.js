@@ -27,6 +27,9 @@ export async function subir(area, carpeta, file) {
   if (!det || det.error) throw new Error(det?.error || 'No se ha podido subir a OneDrive.');
   return 'od:' + det.id;
 }
+// Facturas de la gestoría (OneDrive\\MEH\\Gestoria\\Facturas & Nominas\\<AAAA nT>\\Gastos…): listar (solo lectura) y mover a «!Enviados FISCONTAL»
+export const listarFacturas = (trimestres) => invocar({ accion: 'facturas_listar', trimestres }).then((r) => r.carpetas || []);
+export const moverFacturas = (ids) => invocar({ accion: 'facturas_mover', items: ids.map((id) => ({ id })) }).then((r) => r.resultados || []);
 export const enlace = (tabla, id) => invocar({ accion: 'enlace', tabla, id }).then((r) => r.url);
 export const quitar = (area, item) => invocar({ accion: 'quitar', area, item });
 export const esOD = (v) => typeof v === 'string' && v.startsWith('od:');

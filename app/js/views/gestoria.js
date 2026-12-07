@@ -8,6 +8,8 @@ import { crearZip, crearXlsx, descargarBlob } from '../zip.js';
 import { parsearN43, cuentaN43, esN43 } from '../n43.js';
 import { ponerClaves } from '../banco.js';
 import { ponerPopup } from '../popup-detalle.js';
+import * as od from '../onedrive.js';
+import { emparejarFacturas, trimestresDe } from '../facturas-enviadas.js';
 import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
 
 export { rangoPeriodo, nombrePeriodo };
@@ -104,7 +106,8 @@ async function renderGestoria(cont, ctx) {
           h('label', { class: 'small campo-bloque' }, `Notas del envío (van en el ZIP${ps.length > 1 ? `; se guardan en ${nombrePeriodo(claveNota())}` : ''})`, notasEnvio()),
           h('div', { class: 'acciones' },
             h('button', { class: 'btn primary', onclick: () => descargarPaquete(d, criticos, faltan) }, 'Descargar paquete (ZIP)'),
-            editar ? h('button', { class: 'btn', onclick: () => marcarEnviado(d, faltan) }, nEnv === ps.length ? 'Volver a marcar como enviado' : 'Marcar como enviado') : null)),
+            editar ? h('button', { class: 'btn', onclick: () => marcarEnviado(d, faltan) }, nEnv === ps.length ? 'Volver a marcar como enviado' : 'Marcar como enviado') : null,
+            editar && d.gEnviados.length ? h('button', { class: 'btn', title: 'Mueve las facturas de los gastos ya enviados a la carpeta «!Enviados FISCONTAL» de su carpeta de gastos en OneDrive (te enseña la lista antes de mover nada)', onclick: () => moverFacturasEnviadas() }, 'Mover facturas a !Enviados FISCONTAL') : null)),
         // ----- notas -----
         seccionNotas()),
       seccionExtractos(d),
@@ -318,6 +321,35 @@ async function renderGestoria(cont, ctx) {
     toast(errores.length ? `Paquete descargado, pero ${errores.length} archivos no se han podido añadir (mira LEEME.txt)` : 'Paquete descargado', errores.length ? 'error' : 'ok');
   }
 
+  // Mueve en OneDrive las facturas de los gastos enviados a «!Enviados FISCONTAL» (dentro de su carpeta «Gastos…» de cada trimestre).
+  // Solo mueve lo que se empareja con seguridad por nº de factura y lo que el usuario deja marcado; lo dudoso solo se lista.
+  async function moverFacturasEnviadas() {
+    const d = datos(), gs = d.gEnviados;
+    if (!gs.length) { toast('No hay gastos enviados en este periodo.', 'error'); return; }
+    try {
+      const est = await od.estado();
+      if (!est.conectado) { toast('OneDrive no está conectado (Configuración > OneDrive).', 'error'); return; }
+      toast('Buscando las facturas en OneDrive…');
+      const carpetas = await od.listarFacturas(trimestresDe(gs));
+      const fallos = carpetas.filter((c) => c.error);
+      if (fallos.length && !carpetas.some((c) => c.archivos)) { toast(`No encuentro las carpetas en OneDrive: ${fallos[0].error}`, 'error'); return; }
+      const r = emparejarFacturas(gs, carpetas, (g) => ctx.state.centros.find((c) => c.id === g.centro_id)?.nombre || '');
+      const filas = r.seguros.map((x) => ({ x, c: h('input', { type: 'checkbox', checked: true, 'aria-label': x.archivo.nombre }) }));
+      const lg = (g) => `${g.empresa || ''} ${g.factura_nr || ''}`.trim();
+      const ok = await confirmar({ titulo: 'Mover facturas a «!Enviados FISCONTAL»', ok: filas.length ? 'Mover los marcados' : 'Cerrar', texto: h('div', {},
+        h('p', {}, filas.length ? `Se han encontrado ${filas.length} facturas de gastos enviados. Marca las que quieras mover (cada una pasa a «!Enviados FISCONTAL» dentro de su carpeta de gastos; no se borra nada):` : 'No hay ninguna factura que se pueda mover con seguridad.'),
+        h('ul', { class: 'lista-viejos' }, filas.map(({ x, c }) => h('li', {}, h('label', { class: 'check small' }, c, `${x.archivo.trimestre} › ${x.archivo.carpeta} › ${x.archivo.nombre}  ←  ${x.gastos.map(lg).join(' + ')}`)))),
+        r.dudosos.length ? h('div', {}, h('p', { class: 'small' }, `No se mueven (dudosas, ${r.dudosos.length}):`), h('ul', { class: 'small muted' }, r.dudosos.map((q) => h('li', {}, `${lg(q.gasto)}: ${q.motivo} (${q.archivos.map((a) => a.nombre).join(' | ')})`)))) : null,
+        r.sinArchivo.length ? h('p', { class: 'muted small' }, `${r.sinArchivo.length} gastos sin archivo con ese nº de factura (quizá ya movido o aún sin guardar): ${r.sinArchivo.slice(0, 6).map(lg).join(', ')}${r.sinArchivo.length > 6 ? '…' : ''}`) : null,
+        fallos.length ? h('p', { class: 'muted small' }, `Carpetas no encontradas: ${fallos.map((f) => f.trimestre).join(', ')}`) : null) });
+      const ids = filas.filter(({ c }) => c.checked).map(({ x }) => x.archivo.id);
+      if (!ok || !ids.length) return;
+      const res = await od.moverFacturas(ids);
+      const bien = res.filter((x) => x.ok).length, mal = res.filter((x) => !x.ok);
+      toast(mal.length ? `Movidas ${bien}; ${mal.length} no se han podido mover: ${mal[0].error}` : `${bien} facturas movidas a «!Enviados FISCONTAL»`, mal.length ? 'error' : 'ok');
+    } catch (ex) { toast(ex.message, 'error'); }
+  }
+
   async function marcarEnviado(d, faltan) {
     const pend = d.lista.filter((g) => !enviado(g));
     const nombre = nombreSeleccion(d.periodos);
@@ -340,6 +372,7 @@ async function renderGestoria(cont, ctx) {
       ctx.refrescarResumen?.();
       toast(`${nombre} marcado como enviado`);
       pintar();
+      od.estado().then((est) => { if (est.conectado) moverFacturasEnviadas(); }).catch(() => {});
     } catch (ex) { toast(ex.message, 'error'); }
   }
 

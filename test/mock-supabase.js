@@ -116,6 +116,11 @@ export function createClient() {
       async invoke(nombre, { body }) {
         window.__mock.calls.push({ fn: nombre, body });
         const yo = session && db.profiles.find((p) => p.id === session.user.id);
+        if (nombre === 'onedrive') {
+          if (body.accion === 'estado') return { data: { conectado: true, cuenta: 'prueba@example.com', carpeta: 'MEH Web' }, error: null };
+          if (body.accion === 'facturas_listar') return { data: { carpetas: [{ trimestre: '2026 4T', carpeta: 'Gastos MIMAG', carpeta_id: 'cM', enviados: false, archivos: [{ id: 'od-prev', nombre: 'Previntegral_Factura P2026-15444.pdf' }, { id: 'od-dup', nombre: 'Copia dudosa.pdf' }] }] }, error: null };
+          if (body.accion === 'facturas_mover') return { data: { resultados: body.items.map((i) => ({ id: i.id, ok: true })) }, error: null };
+        }
         if (!(yo && yo.activo && yo.rol === 'admin')) return { data: { error: 'Solo un administrador puede gestionar usuarios' }, error: null };
         if (body.accion === 'crear') {
           if (body.email && db.profiles.some((p) => p.email === body.email)) return { data: { error: 'Ya existe un usuario con ese email' }, error: null };
