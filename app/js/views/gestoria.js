@@ -10,7 +10,7 @@ import { ponerClaves } from '../banco.js';
 import { ponerPopup } from '../popup-detalle.js';
 import * as od from '../onedrive.js';
 import { emparejarFacturas, trimestresDe } from '../facturas-enviadas.js';
-import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
+import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, esNomina, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
 
 export { rangoPeriodo, nombrePeriodo };
 export { cubre, datosPeriodo, hojasPaquete, estadoBanco } from '../gestoria-datos.js';
@@ -314,11 +314,15 @@ async function renderGestoria(cont, ctx) {
       } else errores.push('FactCheck: ningún mes del envío está en el curso abierto (cambia de curso y vuelve a descargar)');
     } catch (ex) { errores.push(`FactCheck: ${ex.message}`); }
     // todas las facturas de gastos, en un ZIP aparte dentro del paquete
-    const facturas = [];
+    const facturas = [], usados = new Set();
     for (const g of d.enStorage) {
       const ruta = g.link_factura.slice(8);
       const ext = (ruta.match(/\.(\w{2,5})$/) || [, 'pdf'])[1].toLowerCase();
-      try { facturas.push({ nombre: `${limpio(`${fechaGasto(g)} ${g.empresa} ${g.factura_nr || ''} ${num(g.cantidad).toFixed(2)}`)}.${ext}`, datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() }); }
+      // nombre original del archivo (el almacén lo guarda como «<marca de tiempo>-<nombre original>»)
+      const orig = decodeURIComponent(ruta.split('/').pop().replace(/^\d{10,}-/, '')) || `${g.empresa || 'factura'}.${ext}`;
+      let nombreF = orig, k = 2; while (usados.has(nombreF.toLowerCase())) nombreF = orig.replace(/(\.\w{2,5})?$/, ` (${k++})$1`);
+      usados.add(nombreF.toLowerCase());
+      try { facturas.push({ nombre: nombreF, datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() }); }
       catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${ex.message}`); }
     }
     if (facturas.length) archivos.push({ nombre: `${base}/Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
@@ -344,7 +348,7 @@ async function renderGestoria(cont, ctx) {
   // Mueve en OneDrive las facturas de los gastos enviados a «!Enviados FISCONTAL» (dentro de su carpeta «Gastos…» de cada trimestre).
   // Solo mueve lo que se empareja con seguridad por nº de factura y lo que el usuario deja marcado; lo dudoso solo se lista.
   async function moverFacturasEnviadas() {
-    const d = datos(), gs = d.gEnviados;
+    const d = datos(), gs = d.gEnviados.filter((g) => !esNomina(g));
     if (!gs.length) { toast('No hay gastos enviados en este periodo.', 'error'); return; }
     try {
       const est = await od.estado();

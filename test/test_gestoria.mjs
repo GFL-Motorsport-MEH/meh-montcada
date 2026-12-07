@@ -167,4 +167,10 @@ const dCom = datosPeriodo({ ...base, gastos: [...gastos, gCom], movimientos: [..
 ok(!dCom.sinFra.includes(gCom) && !faltaFactura(gCom), 'el gasto de comisiones sin factura no cuenta como «falta factura»');
 ok(dCom.comisiones.length === 2 && !dCom.pagosSin.some((m) => /COMISION/.test(m.concepto)), 'los movimientos de comisión no piden factura');
 ok(hojaGastoPago(dCom).filas.some((f) => /Comisión del banco/.test(f[0])) && dCom.checks.some((c) => c.info && /comisiones del banco/.test(c.texto)), 'salen en la hoja gasto-pago (gris) y como aviso informativo');
+// 9) nóminas: no piden factura ni van en el ZIP de facturas
+const gNom = g('nom1', 'Empleada', 900, '2026-11-30', { link_factura: '', tipo: 'Nomina', concepto: 'Nómina noviembre' });
+const gNomSt = g('nom2', 'Empleada', 900, '2026-11-30', { link_factura: 'storage:general/1796251147727-Nomina_nov.pdf', tipo: 'Nomina' });
+const dNom = datosPeriodo({ ...base, gastos: [...gastos, gNom, gNomSt], periodos: ['2026-11'] });
+ok(!faltaFactura(gNom) && !dNom.sinFra.includes(gNom), 'una nómina sin archivo no cuenta como «falta factura»');
+ok(dNom.lista.includes(gNom) && !dNom.enStorage.includes(gNomSt), 'la nómina sigue en el listado de gastos pero su archivo no va al ZIP de facturas');
 console.log(`gestoría: ${n} comprobaciones OK`);

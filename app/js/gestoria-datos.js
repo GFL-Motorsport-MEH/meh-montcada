@@ -45,7 +45,8 @@ export const fechaGasto = (g) => g.fecha_factura || g.fecha_pago || '';
 export const enviado = (g) => String(g.fiscontal) === 'True';
 // Gasto sin factura = sin enlace a la factura y sin marcar "sin factura" (como Mod_FaltaFacturas)
 // Las comisiones del banco no necesitan factura: basta con que salgan en el extracto (la gestoría las pasa a su cuenta de comisiones)
-export const faltaFactura = (g) => !String(g.link_factura || '').trim() && !g.sin_factura && num(g.cantidad) !== 0 && !esGastoComision(g);
+export const esNomina = (g) => normalizar(g.tipo || '') === 'nomina';
+export const faltaFactura = (g) => !String(g.link_factura || '').trim() && !g.sin_factura && num(g.cantidad) !== 0 && !esGastoComision(g) && !esNomina(g); // las nóminas no llevan factura al paquete
 export const esComisionMov = (m) => num(m.importe) < 0 && (!!familiaComision(m) || /^(imp\.? comision|comisiones?\b)/.test(normalizar(m.concepto || '')));
 const TOL = 0.10; // margen de céntimos, como en Conciliación
 const esEfectivo = (g) => /efectivo|caja/i.test(g.metodo_pago || '');
@@ -117,7 +118,7 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
   });
   const sinFra = lista.filter(faltaFactura);
   const soloEnlace = lista.filter((g) => /^https?:/i.test(String(g.link_factura || '').trim()));
-  const enStorage = lista.filter((g) => String(g.link_factura || '').startsWith('storage:'));
+  const enStorage = lista.filter((g) => !esNomina(g) && String(g.link_factura || '').startsWith('storage:'));
   const porRevisar = lista.filter((g) => g.revisado === false);
   const pagosSin = movs.filter(pagoSinGasto);
   const comisiones = movs.filter((m) => m.estado === 'pendiente' && esComisionMov(m)); // salen en el extracto y con eso vale: no piden factura
