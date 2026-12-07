@@ -100,6 +100,14 @@ function aplicarPagos(filas, entradas) {
   return hay;
 }
 
+// Cobrado por método de pago y mes, sacado de Pagos (para Factcheck). null si el curso no tiene Pagos (entonces valen los datos guardados).
+export async function ingresosMetodoDePagos(cursoId) {
+  try {
+    const pc = await pagosDelCurso(cursoId); if (!pc.hayCuotas) return null;
+    return Object.entries(pc.metodos).flatMap(([metodo, meses]) => Object.entries(meses).map(([mes, importe]) => ({ curso_id: cursoId, mes, metodo, importe })));
+  } catch { return null; }
+}
+
 // Ingresos del curso tal como los ve Balance, Panel y Factcheck: lo guardado, pero con lo cobrado en Pagos por encima.
 export async function ingresosConPagos(registros, cursoId, cursoNombre) {
   let entradas; let hayCuotas = false;

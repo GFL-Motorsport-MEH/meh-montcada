@@ -4,6 +4,7 @@ import { h, clear, ajustarAncho, cargando, toast, fmtEUR2, num, MESES, capitaliz
 import * as db from '../db.js';
 import { registrarSeccion } from './control.js';
 import { fechaEnMes } from '../gastos-ops.js';
+import { ingresosMetodoDePagos } from './ingresos.js';
 import { aNumero } from '../facturacion.js';
 
 // método -> [valor en ingresos_metodo, valor en facturación, campo manual del banco]
@@ -26,7 +27,8 @@ async function renderFactcheck(cont, ctx) {
   const [ay, am] = pers.at(-1).split('-').map(Number);
   const hasta = `${pers.at(-1)}-${String(new Date(ay, am, 0).getDate()).padStart(2, '0')}`;
   // facturación y banco llegan ya sumados por mes (no se descargan las líneas)
-  const [ingresos, metodosIng, manual, factTot, bancoTot, bancoMet] = await Promise.all([ctx.ingresosPagos(curso.id, curso.nombre), db.getIngresosMetodo(curso.id), db.getFactcheckManual(),
+  const [ingresos, metodosIng, manual, factTot, bancoTot, bancoMet] = await Promise.all([ctx.ingresosPagos(curso.id, curso.nombre), ingresosMetodoDePagos(curso.id).then((r) => r || db.getIngresosMetodo(curso.id)),   // lo cobrado en Pagos por método; si el curso no tiene Pagos, lo guardado
+     db.getFactcheckManual(),
     db.getFactcheckFacturacion(desde, hasta), db.getFactcheckBanco(desde, hasta), db.getFactcheckBancoMetodo(desde, hasta)]);
   const ingCentro = ctx.ingresosDelCentro(ingresos);
   const delPeriodo = new Set(periodos.map((p) => p.periodo));
