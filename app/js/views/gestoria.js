@@ -8,7 +8,7 @@ import { crearZip, crearXlsx, descargarBlob } from '../zip.js';
 import { parsearN43, cuentaN43, esN43 } from '../n43.js';
 import { ponerClaves } from '../banco.js';
 import { ponerPopup } from '../popup-detalle.js';
-import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, datosPeriodo, hojasPaquete, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
+import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
 
 export { rangoPeriodo, nombrePeriodo };
 export { cubre, datosPeriodo, hojasPaquete, estadoBanco } from '../gestoria-datos.js';
@@ -272,29 +272,46 @@ async function renderGestoria(cont, ctx) {
     const base = `Gestoria ${etiqueta}`;
     const archivos = [];
     const hojas = hojasPaquete(d, ctx), rs = hojasResumen(d, ctx, todosGastos());
-    const xlsx = async (n, hs) => archivos.push({ nombre: `${base}/${n} ${etiqueta}.xlsx`, datos: await crearXlsx(hs).arrayBuffer() });
+    const xlsx = async (n, hs, carpeta = '') => archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.xlsx`, datos: await crearXlsx(hs).arrayBuffer() });
     await xlsx('Resumen gestoria', [{ nombre: 'Resumen', filas: rs.resumen }, { nombre: 'Gastos por categoria', filas: rs.categorias }, { nombre: 'Proveedores', filas: rs.proveedores, fondos: rs.fondosProv }, { nombre: 'Alertas', filas: rs.alertas, fondos: rs.fondosAl }]);
     await xlsx('Gastos', [{ nombre: 'Gastos', filas: hojas.gastos, fondos: hojas.fondosGastos }]);
     await xlsx('Ingresos', [{ nombre: 'Facturas emitidas', filas: hojas.ingresos }]);
     await xlsx('Conciliacion bancaria', [{ nombre: hojas.gastoPago.nombre, filas: hojas.gastoPago.filas, fondos: hojas.gastoPago.fondos }, { nombre: 'Conciliación', filas: hojas.conciliacion }, { nombre: 'Abonos', filas: hojas.abonos },
       { nombre: 'Factura en varios pagos', filas: hojas.variosPagos }, { nombre: 'Pago de varias facturas', filas: hojas.variosFacturas }, { nombre: 'Sin factura', filas: hojas.ignorados }]);
-    await xlsx('Balance', [{ nombre: 'Balance', filas: hojas.balance }, { nombre: 'Movimientos banco', filas: hojas.banco }]);
+    await xlsx('Balance', [{ nombre: 'Balance', filas: hojas.balance }]);
     const errores = [];
+    // FactCheck: mensual siempre; trimestral solo cuando se envía un trimestre completo
+    try {
+      const { cargarFactcheck, filasFactcheck } = await import('./factcheck.js');
+      const F = await cargarFactcheck(ctx), trim = esTrimestre(d.periodos);
+      const mens = filasFactcheck(F, d.periodos, 'mes'), tri = trim ? filasFactcheck(F, d.periodos, 'trimestre') : null;
+      if (mens) {
+        const hs = [{ nombre: 'FactCheck mensual', filas: [mens.cab, ...mens.filas] }];
+        if (tri) hs.push({ nombre: 'FactCheck trimestral', filas: [tri.cab, ...tri.filas] });
+        await xlsx('FactCheck', hs);
+        if (mens.fuera.length) errores.push(`FactCheck: ${mens.fuera.map(nombrePeriodo).join(', ')} no está en el curso abierto, no sale en el FactCheck`);
+      } else errores.push('FactCheck: ningún mes del envío está en el curso abierto (cambia de curso y vuelve a descargar)');
+    } catch (ex) { errores.push(`FactCheck: ${ex.message}`); }
+    // todas las facturas de gastos, en un ZIP aparte dentro del paquete
+    const facturas = [];
     for (const g of d.enStorage) {
       const ruta = g.link_factura.slice(8);
       const ext = (ruta.match(/\.(\w{2,5})$/) || [, 'pdf'])[1].toLowerCase();
-      try { archivos.push({ nombre: `${base}/Facturas gastos/${limpio(`${fechaGasto(g)} ${g.empresa} ${g.factura_nr || ''} ${num(g.cantidad).toFixed(2)}`)}.${ext}`, datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() }); }
+      try { facturas.push({ nombre: `${limpio(`${fechaGasto(g)} ${g.empresa} ${g.factura_nr || ''} ${num(g.cantidad).toFixed(2)}`)}.${ext}`, datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() }); }
       catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${ex.message}`); }
     }
+    if (facturas.length) archivos.push({ nombre: `${base}/Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
+    // banco: Excel (todos los movimientos, en orden cronológico), PDF y N43 de cada cuenta
+    for (const l of hojasBanco(d)) await xlsx(`Banco ${limpio(l.nombre)}`, l.hojas, 'Banco/');
     for (const x of d.porCuenta) {
       for (const e of x.extractos) for (const [k, n, tipo] of [['archivo_pdf', 'nombre_pdf', 'pdf'], ['archivo_n43', 'nombre_n43', 'n43']]) {
         if (!e[k]) continue;
         const ext = tipo === 'pdf' ? 'pdf' : ((e[n] || '').match(/\.(\w{2,4})$/) || [, 'n43'])[1];
-        try { archivos.push({ nombre: `${base}/Extractos/${limpio(x.cuenta.nombre)} ${e.fecha_desde} a ${e.fecha_hasta}.${ext}`, datos: await (await db.descargarArchivo('gestoria', e[k])).arrayBuffer() }); }
+        try { archivos.push({ nombre: `${base}/Banco/${limpio(x.cuenta.nombre)} ${e.fecha_desde} a ${e.fecha_hasta}.${ext}`, datos: await (await db.descargarArchivo('gestoria', e[k])).arrayBuffer() }); }
         catch (ex) { errores.push(`Extracto ${x.cuenta.nombre}: ${ex.message}`); }
       }
       // sin N43 subido que cubra el periodo: se genera con los movimientos importados
-      if (!x.n43 && x.usable) archivos.push({ nombre: `${base}/Extractos/${nombreN43(x, d).replace(/\.n43$/, ' (generado).n43')}`, datos: x.n43gen.texto });
+      if (!x.n43 && x.usable) archivos.push({ nombre: `${base}/Banco/${nombreN43(x, d).replace(/\.n43$/, ' (generado).n43')}`, datos: x.n43gen.texto });
     }
     archivos.push({ nombre: `${base}/LEEME.txt`, datos: textoLeeme({ d, nombre, etiqueta, envios, notas, faltan, errores }) });
     descargarBlob(crearZip(archivos), `${base}.zip`);

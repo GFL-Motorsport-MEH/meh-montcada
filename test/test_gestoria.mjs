@@ -1,6 +1,6 @@
 // Pruebas de la lógica del envío a la gestoría (sin navegador): node test/test_gestoria.mjs
 import assert from 'node:assert/strict';
-import { datosPeriodo, hojasPaquete, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre } from '../app/js/gestoria-datos.js';
+import { datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre } from '../app/js/gestoria-datos.js';
 import { crearXlsx } from '../app/js/zip.js';
 
 let n = 0; const ok = (c, msg) => { assert.ok(c, msg); n++; };
@@ -144,4 +144,16 @@ d = datosPeriodo({ ...base, periodos: ['2026-10', '2026-11'], viejosIncluidos: n
 const txt = textoLeeme({ d, nombre: nombreSeleccion(d.periodos), etiqueta: etiquetaArchivo(d.periodos), envios: [{ periodo: '2026-11', notas: 'Nota de noviembre' }], notas: [{ periodo: '2026-10', texto: 'Nota de octubre', hecho: false }, { periodo: '2026-02', texto: 'No debe salir', hecho: false }], faltan: d.checks.filter((c) => !c.ok) });
 ok(/Octubre, noviembre 2026/.test(txt) && /Noviembre 2026: Nota de noviembre/.test(txt) && /Octubre 2026: Nota de octubre/.test(txt) && !/No debe salir/.test(txt), 'LEEME con las notas de los meses elegidos');
 ok(/Anterior al trimestre en curso, incluido a petición: .*Vieja SL/.test(txt) && /N43 de BBVA principal: generado/.test(txt) && /Gasto - Pago/.test(txt), 'LEEME explica gastos anteriores, N43 generado y colores');
+// 7) banco: Excel por cuenta con todos los movimientos en orden cronológico y que no se pierda nada
+d = datosPeriodo({ ...base, periodos: ['2026-11'] });
+const lb = hojasBanco(d);
+eq(lb.map((x) => x.nombre), ['BBVA principal'], 'un libro de banco por cuenta (sin «Otras cuentas» si no hay)');
+const fechasB = lb[0].hojas[0].filas.slice(1).map((f) => f[0]).filter((x) => /^2026/.test(String(x)));
+ok(fechasB.length === d.movs.length && fechasB.join() === [...fechasB].sort().join(), 'el Excel del banco trae TODOS los movimientos del mes en orden cronológico');
+ok(lb[0].hojas[1].filas[1][2] === d.movs.length, 'hoja Control: nº de movimientos');
+ok(d.movs.every((m, i) => i === 0 || d.movs[i - 1].fecha <= m.fecha), 'd.movs ordenados por fecha');
+const dSinFecha = datosPeriodo({ ...base, gastos: [...gastos, g('sf', 'Sin fecha SL', 12, null)], periodos: ['2026-11'] });
+ok(dSinFecha.checks.some((c) => !c.ok && c.critico && /sin fecha/.test(c.texto)), 'aviso crítico de gastos sin fecha (no caerían en ningún mes)');
+const dOtra = datosPeriodo({ ...base, movimientos: [...movimientos, { ...mv('mx', '2026-11-09', 'CUENTA VIEJA', -5, null), cuenta_id: 'kx' }], periodos: ['2026-11'] });
+ok(hojasBanco(dOtra).some((x) => x.nombre === 'Otras cuentas' && x.movimientos === 1) && dOtra.checks.some((c) => !c.ok && /cuentas bancarias no activas/.test(c.texto)), 'movimientos de cuentas no activas: hoja «Otras cuentas» y aviso');
 console.log(`gestoría: ${n} comprobaciones OK`);

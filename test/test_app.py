@@ -775,7 +775,7 @@ try:
         nombres = zipfile.ZipFile(zp).namelist()
         print("   ZIP:", len(nombres), "archivos")
         check(any(n.endswith("Gastos 2026-06.xlsx") for n in nombres) and any(n.endswith("Ingresos 2026-06.xlsx") for n in nombres) and any(n.endswith("Balance 2026-06.xlsx") for n in nombres), "ZIP con listados de gastos, ingresos y balance")
-        check(any("/Extractos/" in n and n.endswith(".pdf") for n in nombres) and any("/Extractos/" in n and n.endswith(".n43") for n in nombres), "ZIP con los extractos PDF y N43")
+        check(any("/Banco/" in n and n.endswith(".pdf") for n in nombres) and any("/Banco/" in n and n.endswith(".n43") for n in nombres), "ZIP con los extractos PDF y N43")
         leeme = zipfile.ZipFile(zp).read([n for n in nombres if n.endswith("LEEME.txt")][0]).decode("utf-8")
         check("Preguntar por el IVA" in leeme, "LEEME con las notas del mes")
         import openpyxl, io

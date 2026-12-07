@@ -17,8 +17,8 @@ const METODOS = [
   ['Efectivo', 'EFECTIVO', 'Efectivo', 'banco_efectivo'],
 ];
 
-async function renderFactcheck(cont, ctx) {
-  clear(cont, cargando());
+// Datos del FactCheck del curso actual (también los usa Control > Gestoría para su hoja)
+export async function cargarFactcheck(ctx) {
   const { state } = ctx;
   const curso = ctx.cursoActual();
   const periodos = MESES.map((m) => ({ mes: m, periodo: fechaEnMes(curso, m).slice(0, 7) }));
@@ -31,7 +31,6 @@ async function renderFactcheck(cont, ctx) {
      db.getFactcheckManual(),
     db.getFactcheckFacturacion(desde, hasta), db.getFactcheckBanco(desde, hasta), db.getFactcheckBancoMetodo(desde, hasta)]);
   const ingCentro = ctx.ingresosDelCentro(ingresos);
-  const delPeriodo = new Set(periodos.map((p) => p.periodo));
   const valManual = (periodo, campo) => manual.find((x) => x.periodo === periodo && x.campo === campo)?.valor;
 
   // datos automáticos por mes natural (YYYY-MM)
@@ -59,6 +58,34 @@ async function renderFactcheck(cont, ctx) {
     }
     return d;
   }
+  return { curso, periodos, manual, valManual, calcular };
+}
+
+// Filas para el Excel de la gestoría: una por mes ('mes') o una por trimestre ('trimestre', suma de sus meses del curso).
+// Devuelve null si ninguno de los meses pedidos está en el curso actual.
+export function filasFactcheck(F, pers, modo) {
+  const d = F.calcular();
+  const dentro = pers.filter((p) => d.has(p));
+  if (!dentro.length) return null;
+  const bancoTotal = (per) => F.valManual(per, 'banco_total') ?? d.get(per).bancoAuto;
+  const grupos = modo === 'mes' ? dentro.map((p) => [`${capitalizar(F.periodos.find((x) => x.periodo === p).mes)} ${p.slice(0, 4)}`, [p]])
+    : [...dentro.reduce((m, p) => { const t = `${Math.ceil(Number(p.slice(5)) / 3)}T ${p.slice(0, 4)}`; m.set(t, [...(m.get(t) || []), p]); return m; }, new Map())];
+  const suma = (ps, fn) => r2(ps.reduce((s, p) => s + num(fn(p)), 0));
+  const cab = [modo === 'mes' ? 'Mes' : 'Trimestre', 'Ingresos - Control alumnos', 'Ingresos - Facturación', 'Ingresos - Banco', 'Fact. − alumnos', 'Banco − fact.',
+    ...METODOS.flatMap(([nom]) => [`${nom} - Alumnos`, `${nom} - Facturación`, `${nom} - ${nom === 'Efectivo' ? 'Caja' : 'Banco'}`])];
+  const filas = grupos.map(([label, ps]) => {
+    const ing = suma(ps, (p) => d.get(p).ing), fact = suma(ps, (p) => d.get(p).fact), banco = suma(ps, bancoTotal);
+    return [label, ing, fact, banco, r2(fact - ing), r2(banco - fact),
+      ...METODOS.flatMap(([k, , , campo]) => [suma(ps, (p) => d.get(p).m[k].ing), suma(ps, (p) => d.get(p).m[k].fact), suma(ps, (p) => F.valManual(p, campo) ?? d.get(p).m[k].banco)])];
+  });
+  return { cab, filas, fuera: pers.filter((p) => !d.has(p)) };
+}
+const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
+
+async function renderFactcheck(cont, ctx) {
+  clear(cont, cargando());
+  const F = await cargarFactcheck(ctx);
+  const { curso, periodos, manual, valManual, calcular } = F;
 
   let modo = 'mes';
   const tabla = h('div');

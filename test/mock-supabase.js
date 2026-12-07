@@ -146,6 +146,9 @@ export function createClient() {
       window.__mock.calls.push({ rpc: fn, args });
       const yo = session && db.profiles.find((p) => p.id === session.user.id);
       const norm = (x) => (x || '').toLowerCase().trim();
+      if (fn === 'factcheck_facturacion') return { data: [{ periodo: '2026-10', metodo_pago: 'Tarjeta', total: 300 }, { periodo: '2026-11', metodo_pago: 'Transferencia', total: 150 }], error: null };
+      if (fn === 'factcheck_banco') return { data: [{ periodo: '2026-10', centro_id: null, total: 300 }, { periodo: '2026-11', centro_id: null, total: 140 }], error: null };
+      if (fn === 'factcheck_banco_metodo') return { data: [{ periodo: '2026-10', centro_id: null, metodo: 'tpv', total: 300 }], error: null };
       if (fn === 'password_cambiada') { yo.debe_cambiar_password = false; return { data: null, error: null }; }
       if (fn === 'escaner_empresas') return { data: (db.empresas || []).map((e) => ({ id: e.id, nombre_comercial: e.nombre_comercial, razon_social: e.razon_social || null, cif: e.cif || null, iban: e.iban || null })), error: null };
       if (fn === 'escaner_proveedores') {

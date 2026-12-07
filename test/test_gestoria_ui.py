@@ -115,7 +115,24 @@ try:
         check(dl.value.suggested_filename == "Gestoria 2026-T4.zip", "nombre del ZIP del trimestre")
         for esperado in ["Resumen gestoria 2026-T4.xlsx", "Gastos 2026-T4.xlsx", "Ingresos 2026-T4.xlsx", "Conciliacion bancaria 2026-T4.xlsx", "Balance 2026-T4.xlsx", "LEEME.txt"]:
             check(any(n.endswith(esperado) for n in nom), f"el ZIP trae {esperado}")
-        check(any("Extractos/" in n and n.endswith("(generado).n43") for n in nom), "el ZIP trae el N43 generado")
+        check(any("Banco/" in n and n.endswith("(generado).n43") for n in nom), "el ZIP trae el N43 generado")
+        bx = [n for n in nom if "Banco/Banco " in n and n.endswith(".xlsx")]
+        check(len(bx) >= 1, f"Excel del banco por cuenta: {bx}")
+        import openpyxl as _ox
+        wbb = _ox.load_workbook(io.BytesIO(z.read(bx[0])))
+        fb = [r[0].value for r in wbb["Movimientos"].iter_rows(min_row=2) if r[0].value and str(r[0].value)[:2] == "20"]
+        check(len(fb) == 4 and fb == sorted(fb), f"el Excel del banco trae los 4 movimientos en orden cronológico {fb}")
+        ctrl = [c.value for c in wbb["Control"][2]]
+        check(ctrl[2] == 4 and ctrl[-1] == "Sí", f"hoja Control cuadra con el N43 {ctrl}")
+        check(any(n.endswith("Facturas gastos 2026-T4.zip") for n in nom), "el ZIP trae el ZIP de facturas de gastos")
+        fcx = [n for n in nom if n.endswith("FactCheck 2026-T4.xlsx")]
+        check(len(fcx) == 1, f"el ZIP trae el FactCheck: {fcx}")
+        if fcx:
+            wf = _ox.load_workbook(io.BytesIO(z.read(fcx[0])))
+            check(wf.sheetnames == ["FactCheck mensual", "FactCheck trimestral"], f"hojas del FactCheck del trimestre: {wf.sheetnames}")
+            print("    ", [[c.value for c in r][:6] for r in wf["FactCheck trimestral"].iter_rows()])
+            check(wf["FactCheck mensual"].max_row == 4, "mensual: cabecera + 3 meses")
+        print("    FactCheck:", fcx, [l for l in z.read([n for n in nom if n.endswith("LEEME.txt")][0]).decode().split("\r\n") if "FactCheck" in l])
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(z.read([n for n in nom if n.endswith("Conciliacion bancaria 2026-T4.xlsx")][0])))
         ws = wb["Gasto - Pago"]
