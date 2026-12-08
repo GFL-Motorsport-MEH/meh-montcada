@@ -1,6 +1,7 @@
 // Control > Gestoría: paquete para la gestoría de un mes, de varios meses o de un trimestre (ZIP con listados, facturas, extractos,
 // conciliación gasto-pago resaltada, balance y resumen), extractos bancarios (PDF y N43, o N43 generado desde los movimientos importados),
 // comprobación de que no falta nada (con el detalle al dejar el ratón quieto sobre el icono), notas y registro de envíos.
+import { leerV, guardarV } from '../vista.js';
 import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, num, hoyISO } from '../ui.js';
 import * as db from '../db.js';
 import { registrarSeccion } from './control.js';
@@ -115,11 +116,22 @@ async function renderGestoria(cont, ctx) {
   }
 
   // Un punto de la comprobación: icono (con pop-up de detalle al dejar el ratón quieto) + texto + botón si hay acción
+  // abre Control > Conciliación bancaria con el filtro «Ignorados» para añadir el comentario para la gestoría
+  function irAIgnorados() {
+    try {
+      localStorage.setItem('meh.control', 'conciliacion');
+      guardarV('conciliacion.f', { ...leerV('conciliacion.f', {}), estado: 'ignorado', tipo: '' });
+    } catch { /* sin almacenamiento */ }
+    window.location.hash = '#/control';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }
+
   function checkItem(c, d) {
     const ico = h('span', { class: `chk-ico${c.detalle?.length ? ' con-detalle' : ''}`, ...(c.detalle?.length ? { role: 'img', 'aria-label': `Ver detalle: ${c.texto}` } : { 'aria-hidden': 'true' }) }, c.ok ? (c.info ? 'ℹ' : '✓') : c.critico ? '✗' : '!');
     if (c.detalle?.length) ponerPopup(ico, () => ({ titulo: c.texto, lineas: c.detalle }));
     return h('li', { class: `${c.ok ? 'ok' : c.critico ? 'falta' : 'aviso'}${c.info ? ' info' : ''}` }, ico, h('span', {}, c.texto),
-      c.accion === 'viejos' && editar ? h('button', { class: 'btn small', onclick: () => revisarViejos(d) }, 'Revisar…') : null);
+      c.accion === 'viejos' && editar ? h('button', { class: 'btn small', onclick: () => revisarViejos(d) }, 'Revisar…') : null,
+      c.accion === 'conciliacion-ignorados' ? h('button', { class: 'btn small', onclick: irAIgnorados }, 'Ir a Conciliación…') : null);
   }
 
   // Gastos anteriores al trimestre en curso: se avisa y solo entran los que se marquen.
