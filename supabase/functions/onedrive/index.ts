@@ -5,7 +5,9 @@
 //   iniciar  (solo admin) -> { url } para iniciar sesión en Microsoft una vez y autorizar la conexión
 //   subir    (multipart: area, carpeta, file) -> { id, nombre }          area: portal | gastos | academia
 //   enlace   (tabla, id) -> { url }  enlace temporal de descarga; la fila se lee con la sesión del usuario (así rige su RLS)
-//   quitar   (area, item) -> { ok }
+//   quitar   (area, item) -> { ok }   solo archivos dentro de la carpeta de la web
+//   facturas_listar (trimestres:['2026 3T']) -> carpetas «Gastos…» de cada trimestre con sus archivos (solo lectura)
+//   facturas_mover  (items:[{id}]) -> mueve cada archivo a «!Enviados FISCONTAL» de su misma carpeta de gastos (nada fuera de FACTURAS)
 //   subir_factura (multipart: carpeta «AAAA nT/Gastos …», nombre?, file) -> { id, nombre }  guarda en Facturas & Nominas con el nombre original
 //   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
 // GET ?code&state: vuelta de Microsoft tras autorizar (sin sesión; el «state» va firmado y caduca a los 10 min).
