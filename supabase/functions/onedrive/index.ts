@@ -9,6 +9,7 @@
 //   facturas_listar (trimestres:['2026 3T']) -> carpetas «Gastos…» de cada trimestre con sus archivos (solo lectura)
 //   facturas_mover  (items:[{id}]) -> mueve cada archivo a «!Enviados FISCONTAL» de su misma carpeta de gastos (nada fuera de FACTURAS)
 //   subir_factura (multipart: carpeta «AAAA nT/Gastos …», nombre?, file) -> { id, nombre }  guarda en Facturas & Nominas con el nombre original
+//   renombrar_factura (item, nombre) -> renombra un archivo de Facturas & Nominas
 //   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
 // GET ?code&state: vuelta de Microsoft tras autorizar (sin sesión; el «state» va firmado y caduca a los 10 min).
 // Secretos: MS_CLIENT_ID, MS_CLIENT_SECRET. Opcional: ONEDRIVE_CARPETA (por defecto «MEH Web»).
@@ -177,6 +178,16 @@ Deno.serve(async (req) => {
       const f = await dentroDeFacturas(id);
       const dl = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=@microsoft.graph.downloadUrl,webUrl`)).json();
       return json({ url: dl['@microsoft.graph.downloadUrl'] || dl.webUrl, nombre: f.name });
+    }
+    if (accion === 'renombrar_factura') { // renombra un archivo que ya está en Facturas & Nominas (el enlace por identificador no cambia)
+      if (!await puede('gastos')) return json({ error: 'No tienes permiso.' }, 403);
+      const id = String(body.item || '').replace(/^od:/, '');
+      const f = await dentroDeFacturas(id);
+      const ext = (String(f.name).match(/\.\w{1,5}$/) || [''])[0];
+      let nombre = limpio(String(body.nombre || '')); if (ext && !nombre.toLowerCase().endsWith(ext.toLowerCase())) nombre += ext;
+      if (nombre === f.name) return json({ id, nombre });
+      const r = await (await graph(`/me/drive/items/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nombre }) })).json();
+      return json({ id, nombre: r.name });
     }
     if (accion === 'descargar_factura') { // bytes de la factura (para el ZIP de la gestoría), en base64
       if (!(await puede('gastos') || await puedeVer())) return json({ error: 'No tienes permiso.' }, 403);

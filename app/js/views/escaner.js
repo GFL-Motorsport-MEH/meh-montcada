@@ -11,7 +11,7 @@ import { comboEmpresa } from '../combo-empresa.js';
 // Renombrado al formato estándar «AAMMDD - Empresa - Nº - Concepto»: preparado pero DESACTIVADO por ahora (20-nov-2026).
 // Con false se sigue subiendo con el nombre original del archivo y el botón «Renombrar» no hace nada.
 // Se activa poniéndolo en true cuando la conexión con OneDrive pueda renombrar de verdad.
-const RENOMBRAR_ACTIVO = false;
+const RENOMBRAR_ACTIVO = true; // el archivo de OneDrive se renombra a «AAMMDD - Empresa - Nº - Concepto» (se puede cambiar el nombre propuesto antes de crear el gasto)
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
 const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
@@ -374,8 +374,15 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
         const aSubir = RENOMBRAR_ACTIVO ? new File([file], nombreFinal(), { type: file.type || 'application/pdf' }) : file;
         // OneDrive es el almacén de las facturas: carpeta del trimestre y del centro; si no está conectado, se guarda en la app como antes
         const conectado = (await od.estado()).conectado;
-        link = conectado ? await od.subirFacturaOD(aSubir, carpetaFinal(), RENOMBRAR_ACTIVO ? nombreFinal() : file.name)
-          : await subirFactura(aSubir, RENOMBRAR_ACTIVO ? carpetaFinal() : 'general');
+        if (conectado) {
+          // lo normal: la factura ya está guardada a mano en OneDrive -> se enlaza ese archivo (y se renombra); si no está, se sube a su carpeta
+          const trim = carpetaFinal().split('/')[0];
+          const hay = await od.buscarFacturaOD(file, trim).catch(() => null);
+          if (hay) {
+            link = 'od:' + hay.id;
+            if (RENOMBRAR_ACTIVO && nombreFinal() && nombreFinal() !== hay.nombre) { try { await od.renombrarFacturaOD(link, nombreFinal()); } catch (ex) { toast('Enlazada a OneDrive, pero no se ha podido renombrar: ' + ex.message, 'error'); } }
+          } else link = await od.subirFacturaOD(aSubir, carpetaFinal(), RENOMBRAR_ACTIVO ? nombreFinal() : file.name);
+        } else link = await subirFactura(aSubir, RENOMBRAR_ACTIVO ? carpetaFinal() : 'general');
       } catch (ex) { toast('No se ha podido subir la factura (se crea el gasto sin adjunto): ' + ex.message, 'error'); }
       const empresa = iEmp.value.trim();
       entregar({

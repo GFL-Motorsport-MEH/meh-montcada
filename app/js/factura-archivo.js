@@ -32,7 +32,12 @@ export function botonSubirFactura({ carpeta, destino, onSubido, etiqueta = 'Subi
     try {
       // OneDrive es el almacén de las facturas (carpeta del trimestre y centro); sin conexión se guarda en la app
       const dest = destino?.(), od = dest ? await import('./onedrive.js') : null;
-      const link = dest && (await od.estado()).conectado ? await od.subirFacturaOD(file, dest, file.name) : await subirFactura(file, carpeta());
+      let link;
+      if (dest && (await od.estado()).conectado) {
+        // si ya la guardaste a mano en OneDrive, se enlaza ese archivo en vez de subir otra copia
+        const hay = await od.buscarFacturaOD(file, dest.split('/')[0]).catch(() => null);
+        link = hay ? 'od:' + hay.id : await od.subirFacturaOD(file, dest, file.name);
+      } else link = await subirFactura(file, carpeta());
       await onSubido(link, file);
     }
     catch (ex) { toast('No se ha subido: ' + ex.message, 'error'); }

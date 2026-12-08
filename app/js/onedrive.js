@@ -40,6 +40,17 @@ export async function subirFacturaOD(file, carpeta, nombre) {
   if (!det || det.error) throw new Error(det?.error || 'No se ha podido subir la factura a OneDrive.');
   return 'od:' + det.id;
 }
+export const renombrarFacturaOD = (item, nombre) => invocar({ accion: 'renombrar_factura', item, nombre }).then((r) => r.nombre);
+// ¿Está ya este archivo en OneDrive (guardado a mano por el usuario)? Se busca en las carpetas de gastos del trimestre por nombre (y tamaño si coincide).
+export async function buscarFacturaOD(file, trimestre) {
+  const carpetas = await listarFacturas([trimestre]);
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9.]+/g, '');
+  const todos = carpetas.filter((c) => c.archivos).flatMap((c) => c.archivos.map((a) => ({ ...a, carpeta: c.carpeta })));
+  const mismo = todos.filter((a) => norm(a.nombre) === norm(file.name));
+  const porTam = mismo.filter((a) => a.tamano === file.size);
+  const c = porTam.length ? porTam : mismo;
+  return c.length === 1 ? c[0] : null;
+}
 export const enlaceFactura = (item) => invocar({ accion: 'enlace_factura', item }).then((r) => r.url);
 // bytes de una factura de OneDrive (para el ZIP de la gestoría): { nombre, datos: ArrayBuffer }
 export async function descargarFactura(item) {
