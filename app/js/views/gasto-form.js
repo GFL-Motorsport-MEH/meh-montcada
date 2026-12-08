@@ -2,7 +2,7 @@
 import { h, toast, confirmar, MESES, capitalizar, mesDeFecha, hoyISO, tituloCategoria, fmtEUR2, fmtFecha, fmtFechaHora, importeEscrito } from '../ui.js';
 import { crearGasto, crearGastos, actualizarGasto, borrarGasto } from '../db.js';
 import { dividirEnMeses, dividirEnCentros } from '../gastos-ops.js';
-import { botonSubirFactura, abrirFactura, esArchivoSubido, bloqueFactura } from '../factura-archivo.js';
+import { botonSubirFactura, abrirFactura, esArchivoSubido, bloqueFactura, carpetaFacturaOD } from '../factura-archivo.js';
 
 const esVerdad = (v) => /^(true|1|x|verdadero)$/i.test(String(v ?? '').trim());
 
@@ -141,6 +141,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
           h('label', { class: 'check check-resaltado' }, cResaltado, 'Resaltar en amarillo')),
         campo('Factura (enlace o archivo)', h('div', { class: 'link-factura' }, fLink,
           botonSubirFactura({ carpeta: () => state.cursos.find((c) => c.id === fCurso.value)?.nombre || 'general',
+            destino: () => carpetaFacturaOD({ fecha_factura: fFechaFactura.value, fecha_pago: fFechaPago.value }, state.centros.find((c) => c.id === fCentro.value)?.nombre),
             onSubido: (link, file) => { fLink.value = link; sucio = true; cSinFactura.checked = false; toast(`"${file.name}" subido. Guarda el gasto para conservarlo.`); } }),
           h('button', { type: 'button', class: 'btn small', onclick: () => { const v = fLink.value.trim(); if (v) abrirFactura(v); } }, 'Abrir')), { full: true }),
         campo('NIF', fNif), campo('IBAN', fIban), campo('SWIFT', fSwift),

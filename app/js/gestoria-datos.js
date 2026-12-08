@@ -118,7 +118,7 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
   });
   const sinFra = lista.filter(faltaFactura);
   const soloEnlace = lista.filter((g) => /^https?:/i.test(String(g.link_factura || '').trim()));
-  const enStorage = lista.filter((g) => !esNomina(g) && String(g.link_factura || '').startsWith('storage:'));
+  const enStorage = lista.filter((g) => !esNomina(g) && /^(storage|od):/.test(String(g.link_factura || '')));
   const porRevisar = lista.filter((g) => g.revisado === false);
   const pagosSin = movs.filter(pagoSinGasto);
   const comisiones = movs.filter((m) => m.estado === 'pendiente' && esComisionMov(m)); // salen en el extracto y con eso vale: no piden factura

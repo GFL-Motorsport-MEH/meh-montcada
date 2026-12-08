@@ -1,6 +1,7 @@
 // Escáner de facturas: lee un PDF o una foto, saca proveedor, NIF, fecha, nº e importe, y propone el gasto
 // completando la clasificación con la del último gasto de ese proveedor. Todo se hace en el navegador.
 import { h, clear, toast, fmtEUR2, fmtFecha, mesDeFecha, MESES, hoyISO, normalizar, num, tituloCategoria, capitalizar, importeEscrito } from '../ui.js';
+import * as od from '../onedrive.js';
 import { subirFactura, escanerProveedores, escanerEmpresas, escanerSugerencia, escanerDuplicado, gastosDeEmpresaMes, getPlantillas } from '../db.js';
 import { analizarFactura, rutaSugerida, idPedido, tipoAbono, mejorNombre } from '../escaner-parse.js';
 import { esNomina, analizarNomina } from '../escaner-nomina.js';
@@ -371,7 +372,10 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       let link = null;
       try {
         const aSubir = RENOMBRAR_ACTIVO ? new File([file], nombreFinal(), { type: file.type || 'application/pdf' }) : file;
-        link = await subirFactura(aSubir, RENOMBRAR_ACTIVO ? carpetaFinal() : 'general');
+        // OneDrive es el almacén de las facturas: carpeta del trimestre y del centro; si no está conectado, se guarda en la app como antes
+        const conectado = (await od.estado()).conectado;
+        link = conectado ? await od.subirFacturaOD(aSubir, carpetaFinal(), RENOMBRAR_ACTIVO ? nombreFinal() : file.name)
+          : await subirFactura(aSubir, RENOMBRAR_ACTIVO ? carpetaFinal() : 'general');
       } catch (ex) { toast('No se ha podido subir la factura (se crea el gasto sin adjunto): ' + ex.message, 'error'); }
       const empresa = iEmp.value.trim();
       entregar({

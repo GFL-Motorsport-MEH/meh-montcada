@@ -58,3 +58,23 @@ export function emparejarFacturas(gastos, carpetas, centroDe = () => '') {
   return { seguros: lista, dudosos, sinArchivo, sinEsperar };
 }
 function addSeguro(m, archivo, g, motivo) { const e = m.get(archivo.id) || { archivo, gastos: [], motivo }; e.gastos.push(g); m.set(archivo.id, e); }
+
+// Nombre original de una factura guardada en la app: el almacén la guarda como «<carpeta>/<marca de tiempo>-<nombre original>»
+export const nombreOriginalApp = (link) => { const n = String(link || '').replace(/^storage:/, '').split('/').pop() || ''; try { return decodeURIComponent(n.replace(/^\d{10,}-/, '')); } catch { return n.replace(/^\d{10,}-/, ''); } };
+
+// Facturas guardadas solo en la app -> su archivo en OneDrive. Primero por el mismo nombre de archivo (en la carpeta del trimestre) y,
+// si no, por nº de factura y empresa. Devuelve { seguros: [{ archivo, gastos }], dudosos, sinArchivo }.
+export function emparejarAlmacenadas(gastos, carpetas, centroDe = () => '') {
+  const archivos = carpetas.filter((c) => c.archivos).flatMap((c) => c.archivos.map((a) => ({ ...a, trimestre: c.trimestre, carpeta: c.carpeta, carpeta_id: c.carpeta_id, clave: alnum(a.nombre) })));
+  const porNombre = new Map(), resto = [], dudosos = [];
+  for (const g of gastos) {
+    const nom = alnum(nombreOriginalApp(g.link_factura)), f = fechaGasto(g);
+    const trims = new Set([f && trimestreDeFecha(f), g.fecha_pago && trimestreDeFecha(g.fecha_pago)].filter(Boolean));
+    const cand = nom.length >= 6 ? archivos.filter((a) => trims.has(a.trimestre) && a.clave === nom) : [];
+    if (cand.length === 1) { const e = porNombre.get(cand[0].id) || { archivo: cand[0], gastos: [], motivo: 'mismo nombre de archivo' }; e.gastos.push(g); porNombre.set(cand[0].id, e); }
+    else if (cand.length > 1) dudosos.push({ gasto: g, archivos: cand, motivo: 'Hay varios archivos con ese nombre' });
+    else resto.push(g);
+  }
+  const r = emparejarFacturas(resto, carpetas, centroDe);
+  return { seguros: [...porNombre.values(), ...r.seguros], dudosos: [...dudosos, ...r.dudosos], sinArchivo: [...r.sinArchivo, ...r.sinEsperar] };
+}

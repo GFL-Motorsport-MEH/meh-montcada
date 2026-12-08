@@ -1,6 +1,6 @@
 // node test/test_facturas_enviadas.mjs — emparejado de facturas de OneDrive con los gastos enviados (nombres reales de «2026 3T»)
 import assert from 'node:assert/strict';
-import { emparejarFacturas, esperaFactura, trimestresDe, trimestreDeFecha } from '../app/js/facturas-enviadas.js';
+import { emparejarAlmacenadas, nombreOriginalApp, emparejarFacturas, esperaFactura, trimestresDe, trimestreDeFecha } from '../app/js/facturas-enviadas.js';
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
 const g = (id, empresa, factura_nr, fecha_factura, extra = {}) => ({ id, empresa, factura_nr, fecha_factura, cantidad: 10, link_factura: 'https://drive.google.com/file/d/x', ...extra });
@@ -37,4 +37,14 @@ eq(ids(ex.seguros), ['a9'], 'link «od:» identifica el archivo exacto');
 eq(trimestresDe([g(1, 'x', '1', '2026-09-30'), g(2, 'y', '2', '2026-10-01', { fecha_pago: '2026-07-02' })]), ['2026 3T', '2026 4T'], 'trimestres a mirar');
 eq(trimestreDeFecha('2026-12-31'), '2026 4T', 'trimestre de una fecha');
 ok(esperaFactura(g(1, 'x', 'F26/2956', '2026-01-01')) && !esperaFactura(g(1, 'x', 'Prestamo ', '2026-01-01')), 'qué gastos esperan factura');
+// facturas guardadas solo en la app: primero por nombre de archivo, luego por nº de factura
+const app = (id, empresa, nr, fecha, nombre) => g(id, empresa, nr, fecha, { link_factura: `storage:2026_3T_Gastos_MIMAG/1794955309635-${nombre}` });
+eq(nombreOriginalApp('storage:general/1796596784666-OBRAMAT_-_N_FacturaF0018.pdf'), 'OBRAMAT_-_N_FacturaF0018.pdf', 'nombre original sin la marca de tiempo');
+const ra = emparejarAlmacenadas([
+  app('s1', 'Servicio TPV', '', '2026-08-01', 'Servicio TPV.pdf'),                       // mismo nombre
+  app('s2', 'Securitas', '2607C01021160', '2026-07-15', 'scan_0001.pdf'),                  // nombre distinto, nº de factura
+  app('s3', 'Nadie', '99999999', '2026-08-01', 'otro.pdf'),                                // no está en OneDrive
+], carpetas);
+eq(ra.seguros.map((x) => [x.archivo.id, x.gastos[0].id, x.motivo]).sort(), [['a1', 's2', 'nº de factura'], ['a9', 's1', 'mismo nombre de archivo']], 'se reenlaza por nombre y por nº de factura');
+eq(ra.sinArchivo.map((x) => x.id), ['s3'], 'la que no está en OneDrive queda aparte');
 console.log(`facturas enviadas: ${n} comprobaciones OK`);

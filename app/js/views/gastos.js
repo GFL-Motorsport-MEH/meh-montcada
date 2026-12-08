@@ -9,7 +9,7 @@ import { vista, leerV, guardarV, filtroFecha, pasaFecha, fechaActiva, describirF
 import { crearGastos, moverGastosACentro, actualizarGasto, getListas, agrupar, getGastosPendientes } from '../db.js';
 import { generarGastosDelMes } from './plantillas.js';
 import { abrirEscaner } from './escaner.js';
-import { abrirFactura, esArchivoSubido, botonSubirFactura } from '../factura-archivo.js';
+import { abrirFactura, esArchivoSubido, botonSubirFactura, carpetaFacturaOD } from '../factura-archivo.js';
 
 const POR_PAGINA = 100;
 const esVerdad = (v) => /^(true|1|x|verdadero|s[ií])$/i.test(String(v ?? '').trim());
@@ -487,7 +487,7 @@ export async function renderGastos(view, ctx) {
         ? h('button', { type: 'button', class: 'ib ok', title: 'Abrir la factura', 'aria-label': etq('Abrir factura', g), onclick: () => (url ? window.open(url, '_blank', 'noopener') : abrirFactura(g.link_factura)) }, svg(ICO.doc))
         : h('span', { class: 'ib ok', title: g.link_factura }, svg(ICO.doc));
     } else {
-      factura = botonSubirFactura({ clase: 'ib warn', etiqueta: '', carpeta: () => curso.nombre,
+      factura = botonSubirFactura({ clase: 'ib warn', etiqueta: '', carpeta: () => curso.nombre, destino: () => carpetaFacturaOD(g, nombreCentro.get(g.centro_id)),
         onSubido: async (link) => { if (await guardar(g, { link_factura: link, sin_factura: false })) { toast('Factura adjuntada'); pintar(); } } });
       const b = factura.querySelector('button'); b.title = 'Adjuntar la factura (PDF o foto)'; b.setAttribute('aria-label', etq('Adjuntar factura', g)); b.append(svg(ICO.subir));
     }

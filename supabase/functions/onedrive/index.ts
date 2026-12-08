@@ -6,6 +6,8 @@
 //   subir    (multipart: area, carpeta, file) -> { id, nombre }          area: portal | gastos | academia
 //   enlace   (tabla, id) -> { url }  enlace temporal de descarga; la fila se lee con la sesión del usuario (así rige su RLS)
 //   quitar   (area, item) -> { ok }
+//   subir_factura (multipart: carpeta «AAAA nT/Gastos …», nombre?, file) -> { id, nombre }  guarda en Facturas & Nominas con el nombre original
+//   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
 // GET ?code&state: vuelta de Microsoft tras autorizar (sin sesión; el «state» va firmado y caduca a los 10 min).
 // Secretos: MS_CLIENT_ID, MS_CLIENT_SECRET. Opcional: ONEDRIVE_CARPETA (por defecto «MEH Web»).
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
@@ -97,6 +99,7 @@ Deno.serve(async (req) => {
     if (!perfil?.activo) return json({ error: 'Usuario sin acceso.' }, 403);
     const puede = async (area: string) => { const a = AREAS[area]; if (!a) return false; const { data } = await usuario.rpc(a[0], { p: a[1] }); return data === true; };
 
+    const puedeVer = async () => { const { data } = await usuario.rpc('perm_ve', { p: 'fact' }); return data === true; }; // abrir facturas: basta con poder ver los gastos
     const ct = req.headers.get('content-type') || '';
     const form = ct.includes('multipart/form-data') ? await req.formData() : null;
     const body = form ? Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === 'string')) : await req.json().catch(() => ({}));
@@ -145,6 +148,42 @@ Deno.serve(async (req) => {
       if (!String(it.parentReference?.path || '').includes(`/drive/root:/${RAIZ}`)) return json({ error: 'Ese archivo no está en la carpeta de la web.' }, 403);
       await graph(`/me/drive/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
       return json({ ok: true });
+    }
+    // ---- facturas de gastos: OneDrive es el almacén (OneDrive\MEH\Gestoria\Facturas & Nominas\<AAAA nT>\<Gastos…>) ----
+    const dentroDeFacturas = async (id: string) => {
+      if (!/^[\w!\-]+$/.test(id)) throw new Error('Identificador no válido.');
+      const f = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=id,name,file,size,parentReference`)).json();
+      let p = String(f.parentReference?.path || ''); try { p = decodeURIComponent(p); } catch { /* ya viene sin codificar */ }
+      if (!f.file || !p.includes(`/drive/root:/${FACTURAS}/`)) throw new Error('Ese archivo no está en la carpeta de facturas.');
+      return f;
+    };
+    if (accion === 'subir_factura') {
+      const f = form?.get('file');
+      if (!(f instanceof File)) return json({ error: 'Falta el archivo.' }, 400);
+      if (!await puede('gastos')) return json({ error: 'No tienes permiso para subir facturas.' }, 403);
+      if (f.size > MAX_BYTES) return json({ error: 'El archivo pasa de 25 MB.' }, 400);
+      const [trim, ent, ...resto] = String(body.carpeta || '').split('/').map((x) => x.trim());
+      if (resto.length || !/^\d{4} [1-4]T$/.test(trim || '') || !/^(Gastos|Nominas)[\w .&\-]{0,40}$/i.test(ent || '')) return json({ error: 'Carpeta no válida: debe ser «AAAA nT/Gastos …» o «AAAA nT/Nominas».' }, 400);
+      const nombre = limpio(String(body.nombre || f.name));
+      const r = await graph(`/me/drive/root:/${ruta(...FACTURAS.split('/'), trim, ent, nombre)}:/content?@microsoft.graph.conflictBehavior=rename`, { method: 'PUT', body: await f.arrayBuffer(), headers: { 'Content-Type': f.type || 'application/octet-stream' } });
+      const it = await r.json();
+      return json({ id: it.id, nombre: it.name });
+    }
+    if (accion === 'enlace_factura') { // enlace temporal para abrir una factura por su identificador
+      if (!(await puede('gastos') || await puedeVer())) return json({ error: 'No tienes permiso.' }, 403);
+      const id = String(body.item || '').replace(/^od:/, '');
+      const f = await dentroDeFacturas(id);
+      const dl = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=@microsoft.graph.downloadUrl,webUrl`)).json();
+      return json({ url: dl['@microsoft.graph.downloadUrl'] || dl.webUrl, nombre: f.name });
+    }
+    if (accion === 'descargar_factura') { // bytes de la factura (para el ZIP de la gestoría), en base64
+      if (!(await puede('gastos') || await puedeVer())) return json({ error: 'No tienes permiso.' }, 403);
+      const id = String(body.item || '').replace(/^od:/, '');
+      const f = await dentroDeFacturas(id);
+      if ((f.size || 0) > MAX_BYTES) return json({ error: 'El archivo pasa de 25 MB.' }, 400);
+      const bytes = new Uint8Array(await (await graph(`/me/drive/items/${encodeURIComponent(id)}/content`)).arrayBuffer());
+      let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return json({ nombre: f.name, base64: btoa(bin) });
     }
     if (accion === 'facturas_listar') {
       if (!await puede('gastos')) return json({ error: 'No tienes permiso.' }, 403);

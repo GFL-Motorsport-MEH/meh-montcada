@@ -4,7 +4,7 @@ import * as db from '../db.js';
 import { agrupar } from '../deshacer.js';
 import { ordenGuardado, guardarOrden } from '../orden-compartido.js';
 import * as om from '../orden-multi.js';
-import { botonSubirFactura } from '../factura-archivo.js';
+import { botonSubirFactura, carpetaFacturaOD } from '../factura-archivo.js';
 import { faltaFactura } from '../gestoria-datos.js';
 import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular, FECHA_VACIA } from '../vista.js';
 
@@ -125,7 +125,7 @@ async function renderFaltaFact(cont, ctx) {
       h('td', { class: 'num' }, fmtEUR2(num(g.cantidad))),
       h('td', { class: 'acciones-falta' }, link,
         h('button', { class: 'btn small', onclick: () => { const v = link.value.trim(); if (v) guardar(x, { link_factura: v }, tr); else link.focus(); } }, 'Guardar'),
-        botonSubirFactura({ carpeta: () => curso.nombre, onSubido: (l) => guardar(x, { link_factura: l }, tr) }),
+        botonSubirFactura({ carpeta: () => curso.nombre, destino: () => carpetaFacturaOD(g, ctx.state.centros.find((c) => c.id === g.centro_id)?.nombre), onSubido: (l) => guardar(x, { link_factura: l }, tr) }),
         h('button', { class: 'btn small', onclick: () => guardar(x, { sin_factura: true }, tr) }, 'Sin factura')));
     link.addEventListener('keydown', (e) => { if (e.key === 'Enter' && link.value.trim()) guardar(x, { link_factura: link.value.trim() }, tr); });
     return tr;

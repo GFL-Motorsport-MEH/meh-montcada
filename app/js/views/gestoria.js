@@ -315,15 +315,24 @@ async function renderGestoria(cont, ctx) {
     } catch (ex) { errores.push(`FactCheck: ${ex.message}`); }
     // todas las facturas de gastos, en un ZIP aparte dentro del paquete
     const facturas = [], usados = new Set();
+    const poner = (orig, ext, g) => {
+      const o = orig || `${g.empresa || 'factura'}.${ext}`;
+      let nombreF = o, k = 2; while (usados.has(nombreF.toLowerCase())) nombreF = o.replace(/(\.\w{2,5})?$/, ` (${k++})$1`);
+      usados.add(nombreF.toLowerCase()); return nombreF;
+    };
     for (const g of d.enStorage) {
-      const ruta = g.link_factura.slice(8);
-      const ext = (ruta.match(/\.(\w{2,5})$/) || [, 'pdf'])[1].toLowerCase();
-      // nombre original del archivo (el almacén lo guarda como «<marca de tiempo>-<nombre original>»)
-      const orig = decodeURIComponent(ruta.split('/').pop().replace(/^\d{10,}-/, '')) || `${g.empresa || 'factura'}.${ext}`;
-      let nombreF = orig, k = 2; while (usados.has(nombreF.toLowerCase())) nombreF = orig.replace(/(\.\w{2,5})?$/, ` (${k++})$1`);
-      usados.add(nombreF.toLowerCase());
-      try { facturas.push({ nombre: nombreF, datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() }); }
-      catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${ex.message}`); }
+      try {
+        if (g.link_factura.startsWith('od:')) { // OneDrive: el archivo con su nombre original
+          const f = await od.descargarFactura(g.link_factura);
+          facturas.push({ nombre: poner(f.nombre, 'pdf', g), datos: f.datos });
+          continue;
+        }
+        const ruta = g.link_factura.slice(8);
+        const ext = (ruta.match(/\.(\w{2,5})$/) || [, 'pdf'])[1].toLowerCase();
+        // nombre original del archivo (el almacén lo guarda como «<marca de tiempo>-<nombre original>»)
+        let orig = ruta.split('/').pop().replace(/^\d{10,}-/, ''); try { orig = decodeURIComponent(orig); } catch { /* */ }
+        facturas.push({ nombre: poner(orig, ext, g), datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() });
+      } catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${ex.message}`); }
     }
     if (facturas.length) archivos.push({ nombre: `${base}/Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
     // banco: Excel (todos los movimientos, en orden cronológico), PDF y N43 de cada cuenta

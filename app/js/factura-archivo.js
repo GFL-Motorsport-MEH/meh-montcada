@@ -2,7 +2,13 @@
 import { h, toast } from './ui.js';
 import { subirFactura, urlFactura } from './db.js';
 
-export const esArchivoSubido = (link) => String(link || '').startsWith('storage:');
+export const esArchivoSubido = (link) => /^(storage|od):/.test(String(link || ''));
+
+// Carpeta de OneDrive para la factura de un gasto: «AAAA nT/Gastos MIMAG» (o «… Alcantarilla» según el centro), por la fecha de la factura
+export function carpetaFacturaOD(g, nombreCentro = '') {
+  const f = g?.fecha_factura || g?.fecha_pago || new Date().toISOString().slice(0, 10);
+  return `${f.slice(0, 4)} ${Math.ceil(Number(f.slice(5, 7)) / 3)}T/${/alcantarilla/i.test(nombreCentro || '') ? 'Gastos MIMAG Alcantarilla' : 'Gastos MIMAG'}`;
+}
 
 // Abre la factura en otra pestaña (la ventana se abre antes de pedir el enlace firmado para que el navegador no la bloquee)
 export async function abrirFactura(link) {
@@ -15,7 +21,7 @@ export async function abrirFactura(link) {
 }
 
 // Botón "Subir PDF": elige archivo, lo sube y llama a onSubido(link)
-export function botonSubirFactura({ carpeta, onSubido, etiqueta = 'Subir PDF', clase = 'btn small' }) {
+export function botonSubirFactura({ carpeta, destino, onSubido, etiqueta = 'Subir PDF', clase = 'btn small' }) {
   const input = h('input', { type: 'file', accept: 'application/pdf,image/*', hidden: true, 'aria-label': 'Archivo de la factura' });
   const btn = h('button', { type: 'button', class: clase, onclick: () => input.click() }, etiqueta);
   input.addEventListener('change', async () => {
@@ -23,7 +29,12 @@ export function botonSubirFactura({ carpeta, onSubido, etiqueta = 'Subir PDF', c
     if (!file) return;
     if (file.size > 20 * 1024 * 1024) { toast('El archivo pasa de 20 MB.', 'error'); return; }
     btn.disabled = true; if (etiqueta) btn.textContent = 'Subiendo…';
-    try { const link = await subirFactura(file, carpeta()); await onSubido(link, file); }
+    try {
+      // OneDrive es el almacén de las facturas (carpeta del trimestre y centro); sin conexión se guarda en la app
+      const dest = destino?.(), od = dest ? await import('./onedrive.js') : null;
+      const link = dest && (await od.estado()).conectado ? await od.subirFacturaOD(file, dest, file.name) : await subirFactura(file, carpeta());
+      await onSubido(link, file);
+    }
     catch (ex) { toast('No se ha subido: ' + ex.message, 'error'); }
     finally { btn.disabled = false; if (etiqueta) btn.textContent = etiqueta; }
   });

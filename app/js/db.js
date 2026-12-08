@@ -529,7 +529,13 @@ export async function urlFactura(link) {
     if (error) throw new Error(traducirError(error));
     return data.signedUrl;
   }
+  if (link.startsWith('od:')) return (await import('./onedrive.js')).enlaceFactura(link);
   return /^https?:\/\//i.test(link) ? link : null;
+}
+
+// Gastos cuya factura está guardada solo en la app (Storage): hay que pasarlas a OneDrive
+export async function getGastosEnApp() {
+  return selectAll('gastos', 'id,empresa,factura_nr,fecha_factura,fecha_pago,cantidad,tipo,centro_id,link_factura,sin_factura', (q) => q.like('link_factura', 'storage:%').order('id', { ascending: true }));
 }
 
 // ---------- usuarios ----------

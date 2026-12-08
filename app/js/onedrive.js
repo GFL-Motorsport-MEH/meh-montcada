@@ -30,6 +30,24 @@ export async function subir(area, carpeta, file) {
 // Facturas de la gestoría (OneDrive\\MEH\\Gestoria\\Facturas & Nominas\\<AAAA nT>\\Gastos…): listar (solo lectura) y mover a «!Enviados FISCONTAL»
 export const listarFacturas = (trimestres) => invocar({ accion: 'facturas_listar', trimestres }).then((r) => r.carpetas || []);
 export const moverFacturas = (ids) => invocar({ accion: 'facturas_mover', items: ids.map((id) => ({ id })) }).then((r) => r.resultados || []);
+// Facturas de gastos: OneDrive\MEH\Gestoria\Facturas & Nominas\<AAAA nT>\<Gastos…>. carpeta = «AAAA nT/Gastos MIMAG». Devuelve «od:<id>».
+export async function subirFacturaOD(file, carpeta, nombre) {
+  const f = new FormData();
+  f.append('accion', 'subir_factura'); f.append('carpeta', carpeta); f.append('nombre', nombre || file.name); f.append('file', file, file.name);
+  const { data, error } = await supabase.functions.invoke('onedrive', { body: f });
+  let det = data;
+  if (error) { try { det = await error.context.json(); } catch { det = { error: error.message }; } }
+  if (!det || det.error) throw new Error(det?.error || 'No se ha podido subir la factura a OneDrive.');
+  return 'od:' + det.id;
+}
+export const enlaceFactura = (item) => invocar({ accion: 'enlace_factura', item }).then((r) => r.url);
+// bytes de una factura de OneDrive (para el ZIP de la gestoría): { nombre, datos: ArrayBuffer }
+export async function descargarFactura(item) {
+  const r = await invocar({ accion: 'descargar_factura', item });
+  const bin = atob(r.base64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return { nombre: r.nombre, datos: u.buffer };
+}
 export const enlace = (tabla, id) => invocar({ accion: 'enlace', tabla, id }).then((r) => r.url);
 export const quitar = (area, item) => invocar({ accion: 'quitar', area, item });
 export const esOD = (v) => typeof v === 'string' && v.startsWith('od:');
