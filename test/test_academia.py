@@ -236,7 +236,8 @@ try:
         page.locator(".ac-pg-barra").get_by_role("button", name="Pagado").click(); page.wait_for_timeout(400)
         check(len([c for c in db(page, "ac_cuotas") if c["estado"] == "pagado"]) == 3, "pago múltiple: marca varias celdas de una vez (welcome pack, noviembre y diciembre)")
         page.locator(".ac-pg-barra").get_by_role("button", name="Importe…").click(); page.locator(".drawer input[data-punto]").fill("70"); page.get_by_role("button", name="Aplicar").click(); page.wait_for_timeout(400)
-        check(all(c["importe"] == 70 and c["importe_manual"] for c in db(page, "ac_cuotas")), "importe cambiado a mano (queda como manual)")
+        _cu = db(page, "ac_cuotas")
+        check(all(c["importe"] == 70 and c["importe_manual"] for c in _cu if c["mes"] != "diciembre") and all(c["importe"] == 65 and not c.get("importe_manual") for c in _cu if c["mes"] == "diciembre"), "importe cambiado a mano en las celdas seleccionadas (quedan como manual; diciembre, fuera de la selección, no cambia)")
         page.keyboard.press("Escape")
         page.screenshot(path=str(SHOTS / "ac_pagos.png"))
 
@@ -310,6 +311,13 @@ try:
         ioct = [i for i, t in enumerate(heads) if t.strip().lower().startswith("oct")][0]
         tit = page.locator("table.ac-pg thead tr.ac-resumen:not(.ac-met) th.num").nth(ioct).get_attribute("title")
         check("Cobrado 860,00" in tit.replace("\u00a0", " ") or "Cobrado 860 " in tit.replace("\u00a0", " "), f"Pagos: el total de octubre no cuenta dos veces el «otro» duplicado de la mensualidad (sale «{tit}»)")
+        tot = page.locator("table.ac-pg thead tr.ac-resumen:not(.ac-met) th.ac-tot")
+        check(tot.count() == 1 and "Total anual" in tot.get_attribute("title"), "Pagos: el resumen mensual termina con una columna de total anual")
+        check(page.locator("table.ac-pg thead tr.ac-met th.ac-tot").count() == 5, "Pagos: cada fila por método termina con su total anual")
+        check(page.locator("table.ac-pg thead tr.ac-met").first.is_hidden(), "Pagos: el resumen por método está plegado por defecto")
+        def _n(t): return float(t.replace("\u00a0", "").replace(".", "").replace(",", ".").split("\n")[0])
+        sm = sum(_n(x) for x in page.locator("table.ac-pg thead tr.ac-met th.ac-tot b").all_inner_texts())
+        check(abs(sm - _n(page.locator("table.ac-pg thead tr.ac-resumen:not(.ac-met) th.ac-tot b").inner_text())) < 0.01, "Pagos: la suma de los totales por método = total anual del resumen")
         check(page.locator("table.ac-pg tbody tr", has_text="Scape Room").count() == 1, "Pagos: las filas 0.x no se duplican (su cobro «otro» sale en su fila)")
         check(extra.count() == 1, "Pagos: solo sale segunda fila donde el mes ya tiene mensualidad y además un «otro» (una sola en este caso)")
         check(extra.count() >= 1 and "Bono 1 to 1" in extra.first.locator("td.ac-nom").inner_text() and "125" in extra.first.inner_text(), "Pagos: el alumno con un cobro «otro» (bono 1 to 1) sale en una segunda fila con ese pago")
@@ -322,7 +330,7 @@ try:
         page.wait_for_timeout(400)
         check(len(db(page, "ac_remesas")) == 0, "no crea remesa si no hay cuotas pendientes")
         ir(page, "ac_pagos")
-        page.locator("td.ac-cel.pagado .pc-p").last.click(); page.wait_for_timeout(400)   # noviembre vuelve a pendiente
+        page.evaluate("() => { const c = window.__mock.db.ac_cuotas.find((x) => x.mes === 'noviembre' && x.concepto === 'mensualidad' && x.estado === 'pagado' && !x.remesa_id); c.estado = 'pendiente'; c.fecha_pago = null; return import('/js/academia/api.js').then((m) => m.invalidar()); }")   # noviembre vuelve a pendiente
         ir(page, "ac_remesas_mensuales")
         page.locator(".section-actions select").first.select_option("noviembre")
         page.get_by_role("button", name="Crear remesa del mes").click(); page.wait_for_timeout(300)

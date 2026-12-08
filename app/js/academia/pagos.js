@@ -64,7 +64,7 @@ export async function renderPagos(view, ctx) {
   const kv = {};
   const kpi = (k, l, sub) => { kv[k] = h('div', { class: 'value' }); return h('div', { class: 'card kpi' }, h('div', { class: 'label' }, l), kv[k], sub ? h('div', { class: 'sub' }, sub) : null); };
   const mini = (k, l) => { kv[k] = h('b', {}); return h('span', { class: 'ac-mini' }, l + ': ', kv[k]); };
-  let verMet = (() => { try { return localStorage.getItem('ac_pagos_met') !== '0'; } catch { return true; } })();
+  let verMet = (() => { try { return localStorage.getItem('ac_pagos_met') === '1'; } catch { return false; } })();
   const btnMet = h('button', { type: 'button', class: 'btn small', title: 'Mostrar u ocultar el resumen por método de pago', onclick: () => { verMet = !verMet; try { localStorage.setItem('ac_pagos_met', verMet ? '1' : '0'); } catch { /* sin almacenamiento */ } aplicaMet(); } });
   const aplicaMet = () => { for (const r of filasMet) r.hidden = !verMet; btnMet.textContent = verMet ? 'Ocultar resumen por método' : 'Mostrar resumen por método'; btnMet.setAttribute('aria-pressed', String(verMet)); const cr = resumen.querySelector('.ac-caret'); if (cr) cr.textContent = verMet ? '▾' : '▸'; };
   const ordenEl = h('span', { class: 'ac-orden' });
@@ -73,10 +73,12 @@ export async function renderPagos(view, ctx) {
   const contable = (a) => !esOtro(a) && !/^(1\s*to\s*1|empresas?)$/i.test((a.modalidad || '').trim());
   const METS = [['Domiciliacion', /^domicil/i], ['Transferencia', /^transf/i], ['TPV / Tarjeta', /^(tpv|tarjeta)/i], ['Efectivo', /^efect/i], ['Otros / sin método', null]];
   const metIdx = (c) => { const m = (c.metodo_pago || '').trim(); const i = METS.findIndex(([, re]) => re && re.test(m)); return i < 0 ? METS.length - 1 : i; };
+  const enCols = (c) => COLS.some((k) => c.mes === k.m && (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro' && !esDup(c)))); // cuota que cae en alguna columna
   const filasMet = METS.map(([n]) => h('tr', { class: 'ac-resumen ac-met' }));
   function pintarMetodos() {
     const col = (c) => { const t = totales(c); return h('th', { class: 'num' + (t.total ? (t.pagado >= t.total - 0.005 ? ' ok' : ' falta') : ' vacio'), title: `Cobrado ${fmtEUR2(t.pagado)} de ${fmtEUR2(t.total)}` }, t.total ? [h('b', {}, fmtN(t.pagado)), h('span', { class: 'ac-de' }, fmtN(t.total))] : ''); };
-    METS.forEach(([n], i) => clear(filasMet[i], h('th', { colspan: 6, class: 'l' }, n), COLS.map((k) => col(cuotas.filter((c) => metIdx(c) === i && (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro' && !esDup(c))) && c.mes === k.m)))));
+    const colTot = (c) => { const e = col(c); e.classList.add('ac-tot'); e.title = 'Total anual · ' + e.title; return e; };
+    METS.forEach(([n], i) => clear(filasMet[i], h('th', { colspan: 6, class: 'l' }, n), COLS.map((k) => col(cuotas.filter((c) => metIdx(c) === i && (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro' && !esDup(c))) && c.mes === k.m))), colTot(cuotas.filter((c) => metIdx(c) === i && enCols(c)))));
   }
   function pintarKpis() {
     kv.rec.textContent = String(cuotas.filter((c) => c.estado === 'pagado' && !c.recibo_hecho && !(c.concepto === 'otro' && esDup(c))).length);
@@ -86,7 +88,7 @@ export async function renderPagos(view, ctx) {
   const resumen = h('tr', { class: 'ac-resumen' });
   function pintarPie() {
     const col = (c) => { const t = totales(c); return h('th', { class: 'num' + (t.total ? (t.pagado >= t.total - 0.005 ? ' ok' : ' falta') : ' vacio'), title: `Cobrado ${fmtEUR2(t.pagado)} de ${fmtEUR2(t.total)} · pendiente ${fmtEUR2(t.total - t.pagado)}` }, t.total ? [h('b', {}, fmtN(t.pagado)), h('span', { class: 'ac-de' }, fmtN(t.total))] : ''); };
-    clear(resumen, h('th', { colspan: 6, class: 'l ac-tog', title: 'Mostrar u ocultar el desglose por método de pago', onclick: () => btnMet.click() }, 'Cobrado / total (€) ', h('span', { class: 'ac-caret' }, verMet ? '▾' : '▸')), COLS.map((k) => col(cuotas.filter((c) => (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro' && !esDup(c))) && c.mes === k.m))));
+    clear(resumen, h('th', { colspan: 6, class: 'l ac-tog', title: 'Mostrar u ocultar el desglose por método de pago', onclick: () => btnMet.click() }, 'Cobrado / total (€) ', h('span', { class: 'ac-caret' }, verMet ? '▾' : '▸')), COLS.map((k) => col(cuotas.filter((c) => (c.concepto === k.c || (k.c === 'mensualidad' && c.concepto === 'otro' && !esDup(c))) && c.mes === k.m))), (() => { const e = col(cuotas.filter(enCols)); e.classList.add('ac-tot'); e.title = 'Total anual · ' + e.title; return e; })());
   }
 
   // ---------- celdas ----------
@@ -270,7 +272,7 @@ export async function renderPagos(view, ctx) {
       cuotaMensual(a),
       COLS.map((_, ci) => { const td = h('td', { class: 'ac-cel', 'data-r': String(r), 'data-c': String(ci) }); celdas.set(claveSel(a, ci), td); return td; }))));
     rows.forEach((a) => COLS.forEach((_, ci) => pintaCelda(a, ci)));
-    if (!rows.length) clear(cuerpo, h('tr', {}, h('td', { colspan: 18, class: 'empty' }, 'No hay alumnos con estos filtros. Fija la cuota de cada alumno en su fila y genera las mensualidades.')));
+    if (!rows.length) clear(cuerpo, h('tr', {}, h('td', { colspan: 19, class: 'empty' }, 'No hay alumnos con estos filtros. Fija la cuota de cada alumno en su fila y genera las mensualidades.')));
   }
   // Modo de pago editable: cambia también la ficha del alumno (base de datos de Alumnos), así que pide permiso; si pasa a domiciliación, ofrece añadir sus cuotas pendientes a las remesas abiertas.
   const esDomi = (m) => /domicil|sepa|recibo/i.test(m || '');
@@ -370,9 +372,9 @@ export async function renderPagos(view, ctx) {
 
   const th = (k, t, cls, extra) => { const el = h('th', { class: 'ac-ord ' + (cls || ''), title: 'Clic: ordenar por esta columna (los clics anteriores desempatan) · repetir: ▲ → ▼ → quitar', onclick: () => ordenar(k) }, t, h('span', { class: 'ac-fl' }), extra || null); cabs.set(k, el); return el; };
   const tb = h('table', { class: 'data ac-pg' },
-    h('colgroup', {}, ['38px', '210px', '60px', '64px', '96px', '54px'].map((w) => h('col', { style: `width:${w}` })), COLS.map(() => h('col'))),
+    h('colgroup', {}, ['38px', '210px', '60px', '64px', '96px', '54px'].map((w) => h('col', { style: `width:${w}` })), COLS.map(() => h('col')), h('col', { style: 'width:78px' })),
     h('thead', {}, ...filasMet, resumen, h('tr', {}, th('num', 'ID'), th('nombre', 'Alumno', 'l'), th('nivel', 'Nivel'), th('curso', 'Curso'), th('modo', 'Modo pago'), th('cuota', 'Cuota'),
-      COLS.map((k, ci) => th('c' + ci, k.t, 'ac-mes', h('div', { class: 'ac-sub' }, '€ · P · R'))))), cuerpo);
+      COLS.map((k, ci) => th('c' + ci, k.t, 'ac-mes', h('div', { class: 'ac-sub' }, '€ · P · R'))), h('th', { class: 'ac-tot num', title: 'Total anual: cobrado / total' }, 'Total', h('div', { class: 'ac-sub' }, 'año')))), cuerpo);
   pintarFlechas();
   if (f.modo && !modos.includes(f.modo)) f.modo = '';
   if (f.nivel && !niveles.includes(f.nivel)) f.nivel = '';
