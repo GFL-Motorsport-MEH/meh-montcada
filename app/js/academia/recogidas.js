@@ -81,25 +81,18 @@ export async function renderRecogidas(view, ctx) {
     const visibles = new Set(filas.map((r) => r.id));
     const enVista = pagos.filter((p) => visibles.has(p.recogida_id));
     const suma = (l) => l.reduce((t, p) => t + Number(p.importe), 0);
-    const pend = enVista.filter((p) => !p.traspasado_at); const hechos = enVista.filter((p) => p.traspasado_at);
     const kpi = (t, v, sub) => h('div', { class: 'card kpi' }, h('div', { class: 'label' }, t), h('div', { class: 'value' }, v), sub ? h('div', { class: 'small muted' }, sub) : null);
     async function alternar(r, m, marcado, caja) {
       caja.disabled = true;
       try {
         if (marcado) { const nuevo = await api.ins('ac_recogidas_pagos', { recogida_id: r.id, alumno_id: r.alumno_id, curso_id: curso.id, mes: m, fecha: fechaMes(m), importe: PRECIO, metodo: 'efectivo' }); pagos.push({ ...nuevo, alumno: r.alumno }); }
         else { const pg = pagoDe(r, m); if (pg) { await api.del('ac_recogidas_pagos', pg.id); pagos.splice(pagos.indexOf(pg), 1); } }
-        pintarPagos();
+        ctx.limpiarCache?.(); pintarPagos();
       } catch (ex) { caja.checked = !marcado; caja.disabled = false; toast('No se ha guardado: ' + ex.message, 'error'); }
     }
-    async function llevarAIngresos(l) {
-      const meses2 = MES_CURSO.filter((m) => l.some((p) => p.mes === m));
-      if (!(await confirmar({ titulo: 'Llevar pagos a Ingresos', texto: `${l.length} pagos en efectivo · ${fmtEUR2(suma(l))}. Se suman a Ingresos → Activities · Recogidas (${meses2.join(', ')}). Después ya no se podrán desmarcar desde aquí.`, ok: 'Llevar a Ingresos' }))) return;
-      try { const r = await api.traspasarPagosAIngresos(curso, l.map((p) => p.id), ctx.state.perfil?.id); ctx.limpiarCache?.(); toast(`${r.pagos} pagos (${fmtEUR2(r.total)}) llevados a Ingresos`); recargar(); } catch (ex) { toast('No se ha podido: ' + ex.message, 'error'); }
-    }
-    const caja = (r, m) => { const pg = pagoDe(r, m); const c = h('input', { type: 'checkbox', checked: !!pg, disabled: !editor || !!pg?.traspasado_at, title: pg?.traspasado_at ? 'Ya está en Ingresos: no se puede desmarcar desde aquí' : `${nombreAlumno(r.alumno)} · ${m}`, 'aria-label': `${nombreAlumno(r.alumno)} ${m}` }); c.addEventListener('change', () => alternar(r, m, c.checked, c)); return c; };
+    const caja = (r, m) => { const pg = pagoDe(r, m); const c = h('input', { type: 'checkbox', checked: !!pg, disabled: !editor, title: `${nombreAlumno(r.alumno)} · ${m}`, 'aria-label': `${nombreAlumno(r.alumno)} ${m}` }); c.addEventListener('change', () => alternar(r, m, c.checked, c)); return c; };
     const filtros = h('div', { class: 'filters filters-3' }, h('input', { type: 'search', placeholder: 'Buscar alumno…', value: f.pq, oninput: (e) => { f.pq = e.target.value; pintarPagos(); } }),
-      h('span', { class: 'small muted' }, 'Marca el mes cobrado: cada pago son 10 € en efectivo.'),
-      h('div', { class: 'ac-fila' }, editor ? h('button', { class: 'btn small', type: 'button', disabled: !pend.length, title: 'Suma los pagos marcados a la hoja Ingresos (Activities · Recogidas). Solo se hace cuando tú lo pides.', onclick: () => llevarAIngresos(pend) }, `Llevar a Ingresos (${pend.length} · ${fmtEUR2(suma(pend))})`) : null));
+      h('span', { class: 'small muted' }, 'Marca el mes cobrado: cada pago son 10 € en efectivo. El total de cada mes se escribe solo en Pagos (fila 0.7 Recogidas) y de ahí pasa a Ingresos.'), h('span'));
     const th = (t, num) => h('th', { class: num ? 'num' : '' }, t);
     const tabla2 = filas.length ? h('div', { class: 'table-wrap card-tabla' }, h('table', { class: 'data ac-compacta' },
       h('thead', {}, h('tr', {}, th('#'), th('Alumno'), th('Centro'), ...MES_CURSO.map((m) => th(m.slice(0, 3).toUpperCase())), th('Total', true))),
@@ -108,7 +101,7 @@ export async function renderRecogidas(view, ctx) {
         h('tr', {}, h('th', { colspan: 3 }, 'Total €'), ...MES_CURSO.map((m) => h('th', { class: 'num' }, fmtEUR2(suma(enVista.filter((p) => p.mes === m))))), h('th', { class: 'num' }, fmtEUR2(suma(enVista)))))))
       : h('div', { class: 'card empty' }, 'No hay alumnos con recogida activa.');
     clear(cont, filtros,
-      h('div', { class: 'kpi-row kpi-4' }, kpi('Pagos', String(enVista.length), 'Cada pago: 10 € en efectivo'), kpi('Total cobrado', fmtEUR2(suma(enVista))), kpi('Pendiente de llevar a Ingresos', fmtEUR2(suma(pend)), `${pend.length} pagos`), kpi('Ya en Ingresos', fmtEUR2(suma(hechos)), `${hechos.length} pagos`)), tabla2);
+      h('div', { class: 'kpi-row kpi-2' }, kpi('Pagos', String(enVista.length), 'Cada pago: 10 € en efectivo'), kpi('Total cobrado', fmtEUR2(suma(enVista)), 'Va a Pagos → 0.7 Recogidas')), tabla2);
   }
   const selDia = sel(DIAS.slice(1, 6).map((n, i) => [String(i + 1), n]), f.dia, { onchange: (e) => { f.dia = e.target.value; pintar(); } }); selDia.hidden = vista !== 'dia';
   const selServ = sel([['', 'Todos los servicios'], ...SERVICIOS], f.servicio, { onchange: (e) => { f.servicio = e.target.value; pintar(); } });

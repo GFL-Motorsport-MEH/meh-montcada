@@ -766,12 +766,8 @@ try:
         check("20,00" in page.locator("main tfoot").inner_text(), "fila de totales: 20,00 €")
         cajas.nth(1).uncheck(); page.wait_for_timeout(600); cajas.nth(1).check(); page.wait_for_timeout(600)
         check(len(db(page, "ac_recogidas_pagos")) == 2, "desmarcar y volver a marcar un mes deja un solo pago por mes")
-        check(not any(i.get("tipo") == "Recogidas" for i in (db(page, "ingresos") or [])), "nada llega a Ingresos sin pedirlo")
-        page.get_by_role("button", name="Llevar a Ingresos").click(); page.wait_for_timeout(300)
-        page.locator(".modal-center, .overlay").get_by_role("button", name="Llevar a Ingresos").last.click(); page.wait_for_timeout(900)
-        ing = [i for i in (db(page, "ingresos") or []) if i.get("tipo") == "Recogidas"]
-        check(len(ing) == 2 and all(float(i["cantidad"]) == 10 and i["grupo"] == "Activities" for i in ing), "al pulsar el botón, 10 € por mes pasan a Ingresos (Activities · Recogidas)")
-        check(all(x["traspasado_at"] for x in db(page, "ac_recogidas_pagos")), "los pagos quedan marcados como traspasados")
+        check(page.get_by_role("button", name="Llevar a Ingresos").count() == 0, "ya no hay botón «Llevar a Ingresos» (el total va solo a Pagos → 0.7 Recogidas)")
+        check("0.7 Recogidas" in page.locator("main").inner_text(), "se avisa de que el total pasa a Pagos (0.7 Recogidas)")
         ir(page, "ac_recogidas")
 
         print("12d. pagos: importar el export del CRM")

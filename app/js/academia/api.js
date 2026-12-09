@@ -284,7 +284,7 @@ export async function escanearFicha(imagen, tipo) {
   return det.datos;
 }
 
-// ---------- Recogidas: documentos de los padres (bucket privado) y traspaso de pagos a Ingresos ----------
+// ---------- Recogidas: documentos de los padres (bucket privado) ----------
 const NOMBRE_SEGURO = (n) => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.\-]+/g, '_').slice(-80);
 export async function subirDocRecogida(file, alumnoId, tipo) {
   const ruta = `${alumnoId}/${tipo}-${Date.now()}-${NOMBRE_SEGURO(file.name)}`;
@@ -296,35 +296,6 @@ export async function urlDocRecogida(ruta) {
   const { data, error } = await supabase.storage.from('recogidas-docs').createSignedUrl(ruta, 600);
   if (error) throw new Error(traducirError(error));
   return data.signedUrl;
-}
-
-// Lleva pagos de recogidas a la hoja Ingresos (fila Activities / All / Recogidas, una celda por mes). Solo se llama a petición del usuario.
-// Primero marca los pagos (solo los que aún no estaban traspasados, así un doble clic no duplica) y luego suma a la celda de cada mes.
-const MES_NATURAL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-export async function traspasarPagosAIngresos(curso, ids, perfilId) {
-  const marcados = chk(await supabase.from('ac_recogidas_pagos').update({ traspasado_at: new Date().toISOString(), traspasado_por: perfilId || null })
-    .in('id', ids).is('traspasado_at', null).select('id,fecha,mes,importe'));
-  const porMes = new Map();
-  for (const p of marcados) { const mes = p.mes || MES_NATURAL[Number(p.fecha.slice(5, 7)) - 1]; porMes.set(mes, Math.round(((porMes.get(mes) || 0) + Number(p.importe)) * 100) / 100); }
-  const hecho = [];
-  try {
-    for (const [mes, suma] of porMes) {
-      const filas = chk(await supabase.from('ingresos').select('id,cantidad').eq('curso_id', curso.id).eq('grupo', 'Activities').eq('level', 'All').eq('tipo', 'Recogidas').eq('mes', mes));
-      if (filas.length) chk(await supabase.from('ingresos').update({ cantidad: Math.round((Number(filas[0].cantidad) + suma) * 100) / 100 }).eq('id', filas[0].id));
-      else {
-        const i = MES_NATURAL.indexOf(mes); const y1 = Number(String(curso.nombre).slice(0, 4)); const anio = i + 1 >= 9 ? y1 : y1 + 1;
-        chk(await supabase.from('ingresos').insert({ curso_id: curso.id, trimestre: `${Math.ceil((i + 1) / 3)}T ${anio}`, mes, grupo: 'Activities', level: 'All', tipo: 'Recogidas', cantidad: suma }));
-      }
-      hecho.push([mes, suma]);
-    }
-  } catch (ex) {
-    // si algo falla a medias, se desmarcan los pagos de los meses que no llegaron a sumarse
-    const pendientes = marcados.filter((p) => !hecho.some(([m]) => m === (p.mes || MES_NATURAL[Number(p.fecha.slice(5, 7)) - 1]))).map((p) => p.id);
-    if (pendientes.length) await supabase.from('ac_recogidas_pagos').update({ traspasado_at: null, traspasado_por: null }).in('id', pendientes);
-    invalidar(); throw ex;
-  }
-  invalidar();
-  return { pagos: marcados.length, total: marcados.reduce((s, p) => s + Number(p.importe), 0), meses: hecho };
 }
 
 // Precarga en segundo plano tras entrar: lo que usan Alumnos, Pagos, Remesas, Horarios… del curso para que al cambiar de pestaña ya esté descargado.
