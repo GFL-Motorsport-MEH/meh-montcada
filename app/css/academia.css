@@ -556,3 +556,6 @@ tr.ac-resumen th.ac-tog { cursor: pointer; user-select: none; }
 
 /* total anual al final de las filas de resumen */
 table.ac-pg th.ac-tot { border-left: 2px solid var(--border, #d0d5dd); background: rgba(0,0,0,.03); }
+
+.ac-nuevo-motivo[hidden] { display: none; }
+.ac-nuevo-motivo { margin-top: 6px; }
