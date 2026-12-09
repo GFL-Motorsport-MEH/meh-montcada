@@ -107,6 +107,9 @@ async function renderGestoria(cont, ctx) {
           h('label', { class: 'small campo-bloque' }, `Notas del envío (van en el ZIP${ps.length > 1 ? `; se guardan en ${nombrePeriodo(claveNota())}` : ''})`, notasEnvio()),
           h('div', { class: 'acciones' },
             h('button', { class: 'btn primary', onclick: () => descargarPaquete(d, criticos, faltan) }, 'Descargar paquete (ZIP)'),
+            h('details', { class: 'sueltos' }, h('summary', { class: 'btn' }, 'Descargar archivos sueltos'),
+              h('div', { class: 'ac-fila', style: 'gap:6px;flex-wrap:wrap;margin-top:6px' }, [['Resumen', 'Resumen gestoría'], ['Gastos', 'Gastos'], ['Ingresos', 'Ingresos'], ['Conciliacion', 'Conciliación bancaria'], ['Balance', 'Balance'], ['FactCheck', 'FactCheck'], ['Banco', 'Banco (Excel, PDF, N43)'], ['Facturas', 'Facturas (ZIP)'], ['Leeme', 'LEEME']]
+                .map(([k, t]) => h('button', { class: 'btn small', type: 'button', onclick: () => descargarPaquete(d, criticos, faltan, k) }, t)))),
             editar ? h('button', { class: 'btn', onclick: () => marcarEnviado(d, faltan) }, nEnv === ps.length ? 'Volver a marcar como enviado' : 'Marcar como enviado') : null,
             editar && d.gEnviados.length ? h('button', { class: 'btn', title: 'Mueve las facturas de los gastos ya enviados a la carpeta «!Enviados FISCONTAL» de su carpeta de gastos en OneDrive (te enseña la lista antes de mover nada)', onclick: () => moverFacturasEnviadas() }, 'Mover facturas a !Enviados FISCONTAL') : null)),
         // ----- notas -----
@@ -294,9 +297,10 @@ async function renderGestoria(cont, ctx) {
   }
 
   // ----- paquete ZIP -----
-  async function descargarPaquete(d, criticos, faltan) {
+  async function descargarPaquete(d, criticos, faltan, solo = null) {
+    const quiere = (k) => !solo || solo === k; // solo = un archivo suelto en vez de todo el paquete
     const nombre = nombreSeleccion(d.periodos), etiqueta = etiquetaArchivo(d.periodos);
-    if (criticos.length) {
+    if (criticos.length && !solo) {
       const seguir = await confirmar({ titulo: 'Falta documentación', ok: 'Descargar igualmente', peligro: true,
         texto: h('div', {}, h('p', {}, `Para ${nombre} falta:`), h('ul', {}, criticos.map((c) => h('li', {}, c.texto))), h('p', { class: 'muted small' }, 'Lo mejor es subirlo todo antes de mandarlo a la gestoría.')) });
       if (!seguir) return;
@@ -314,7 +318,7 @@ async function renderGestoria(cont, ctx) {
     await xlsx('Balance', [{ nombre: 'Balance', filas: hojas.balance }]);
     const errores = [];
     // FactCheck: mensual siempre; trimestral solo cuando se envía un trimestre completo
-    try {
+    if (quiere('FactCheck')) try {
       const { cargarFactcheck, filasFactcheck } = await import('./factcheck.js');
       const F = await cargarFactcheck(ctx), trim = esTrimestre(d.periodos);
       const mens = filasFactcheck(F, d.periodos, 'mes'), tri = trim ? filasFactcheck(F, d.periodos, 'trimestre') : null;
@@ -332,7 +336,7 @@ async function renderGestoria(cont, ctx) {
       let nombreF = o, k = 2; while (usados.has(nombreF.toLowerCase())) nombreF = o.replace(/(\.\w{2,5})?$/, ` (${k++})$1`);
       usados.add(nombreF.toLowerCase()); return nombreF;
     };
-    for (const g of d.enStorage) {
+    for (const g of (quiere('Facturas') ? d.enStorage : [])) {
       try {
         if (g.link_factura.startsWith('od:')) { // OneDrive: el archivo con su nombre original
           const f = await od.descargarFactura(g.link_factura);
@@ -348,8 +352,8 @@ async function renderGestoria(cont, ctx) {
     }
     if (facturas.length) archivos.push({ nombre: `${base}/Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
     // banco: Excel (todos los movimientos, en orden cronológico), PDF y N43 de cada cuenta
-    for (const l of hojasBanco(d)) await xlsx(`Banco ${limpio(l.nombre)}`, l.hojas, 'Banco/');
-    for (const x of d.porCuenta) {
+    for (const l of (quiere('Banco') ? hojasBanco(d) : [])) await xlsx(`Banco ${limpio(l.nombre)}`, l.hojas, 'Banco/');
+    for (const x of (quiere('Banco') ? d.porCuenta : [])) {
       for (const e of x.extractos) for (const [k, n, tipo] of [['archivo_pdf', 'nombre_pdf', 'pdf'], ['archivo_n43', 'nombre_n43', 'n43']]) {
         if (!e[k]) continue;
         const ext = tipo === 'pdf' ? 'pdf' : ((e[n] || '').match(/\.(\w{2,4})$/) || [, 'n43'])[1];
@@ -362,6 +366,16 @@ async function renderGestoria(cont, ctx) {
       if (!x.n43 && x.usable) archivos.push({ nombre: `${base}/Banco/${nombreN43(x, d).replace(/\.n43$/, ' (generado).n43')}`, datos: x.n43gen.texto });
     }
     archivos.push({ nombre: `${base}/LEEME.txt`, datos: textoLeeme({ d, nombre, etiqueta, envios, notas, faltan, errores }) });
+    if (solo) { // archivos sueltos: solo los que pidió, con su nombre (varios → un ZIP pequeño)
+      const rel = (a) => a.nombre.slice(base.length + 1);
+      const pide = { Resumen: 'Resumen gestoria', Gastos: 'Gastos ', Ingresos: 'Ingresos', Conciliacion: 'Conciliacion bancaria', Balance: 'Balance', FactCheck: 'FactCheck', Facturas: 'Facturas gastos', Banco: 'Banco/', Leeme: 'LEEME' }[solo];
+      const sel = archivos.filter((a) => rel(a).startsWith(pide));
+      if (!sel.length) { toast('No hay nada que descargar de esto en el periodo.', 'error'); return; }
+      if (sel.length === 1) descargarBlob(new Blob([sel[0].datos]), rel(sel[0]).split('/').pop());
+      else descargarBlob(crearZip(sel.map((a) => ({ ...a, nombre: rel(a) }))), `${solo} ${etiqueta}.zip`);
+      toast(errores.length ? `Descargado, pero ${errores.length} cosas no se han podido añadir` : 'Descargado', errores.length ? 'error' : 'ok');
+      return;
+    }
     descargarBlob(crearZip(archivos), `${base}.zip`);
     toast(errores.length ? `Paquete descargado, pero ${errores.length} archivos no se han podido añadir (mira LEEME.txt)` : 'Paquete descargado', errores.length ? 'error' : 'ok');
   }

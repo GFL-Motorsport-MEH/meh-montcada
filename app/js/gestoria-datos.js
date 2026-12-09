@@ -220,10 +220,24 @@ export function hojaGastoPago(d) {
   for (const m of d.comisiones.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) grupos.comision.push([['Comisión del banco (basta el extracto)', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || ''], 'gris']);
   for (const m of d.ignorados.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) grupos.explicado.push([['Sin factura, explicado', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || '(sin comentario)'], 'gris']);
   for (const g of d.lista.filter((x) => x.abono_cerrado)) grupos.archivado.push([['Archivado sin pago en el banco', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), '', '', '', '', '', g.abono_cerrado_nota || '(sin comentario)'], 'gris']);
+  // Control de que no se quede nada por el camino: cada gasto del envío y cada salida del banco del periodo tiene que haber salido en alguna fila de arriba
+  const usadosG = new Set(), usadosM = new Set();
+  for (const g of [...d.sinPago, ...d.abonosSinCobro, ...d.parciales, ...d.lista.filter((x) => esEfectivo(x) && num(x.cantidad) > 0), ...d.lista.filter((x) => x.abono_cerrado)]) usadosG.add(g.id);
+  for (const m of [...d.pagosSin, ...d.comisiones, ...d.ignorados]) usadosM.add(m.id);
+  for (const x of d.conc.filas) { usadosG.add(x.g.id); usadosM.add(x.m.id); }
+  for (const g of d.parciales) for (const e of d.enlaces) if (e.gasto_id === g.id) usadosM.add(e.movimiento_id);
+  const sinClasif = [];
+  for (const g of d.lista.filter((x) => num(x.cantidad) !== 0 && !usadosG.has(x.id)).sort((a, b) => fechaGasto(a).localeCompare(fechaGasto(b)))) sinClasif.push([['REVISAR: gasto que no encaja en ninguna situación', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), g.fecha_pago || '', '', g.check_banca ? 'Marcado como comprobado en el banco, sin movimiento enlazado' : '', '', '', g.comentarios || ''], 'rojo']);
+  for (const m of d.movs.filter((x) => num(x.importe) < 0 && x.estado !== 'ignorado' && !usadosM.has(x.id)).sort((a, b) => a.fecha.localeCompare(b.fecha))) sinClasif.push([['REVISAR: salida del banco que no encaja en ninguna situación', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || (m.estado === 'conciliado' ? 'Conciliado por otra vía (remesa, devolución…)' : '')], 'rojo']);
+  grupos.sinClasificar = sinClasif;
   const filas = [cab], fondos = [null];
-  for (const k of ['pagoSinFra', 'gastoSinPago', 'abonoSinCobro', 'parcial', 'ok', 'caja', 'comision', 'explicado', 'archivado']) for (const [f, fondo] of grupos[k]) { filas.push(f); fondos.push(fondo); }
+  for (const k of ['pagoSinFra', 'gastoSinPago', 'abonoSinCobro', 'parcial', 'sinClasificar', 'ok', 'caja', 'comision', 'explicado', 'archivado']) for (const [f, fondo] of grupos[k]) { filas.push(f); fondos.push(fondo); }
   if (filas.length === 1) filas.push(['Sin gastos ni pagos en este periodo']);
-  return { nombre: 'Gasto - Pago', filas, fondos, cuentas: { pagoSinFra: grupos.pagoSinFra.length, gastoSinPago: grupos.gastoSinPago.length, abonoSinCobro: grupos.abonoSinCobro.length, parcial: grupos.parcial.length } };
+  const nGastos = d.lista.filter((x) => num(x.cantidad) !== 0).length, nSal = d.movs.filter((x) => num(x.importe) < 0 && x.estado !== 'ignorado').length;
+  const nGsin = sinClasif.filter((r) => /^REVISAR: gasto/.test(r[0][0])).length, nMsin = sinClasif.length - nGsin;
+  filas.push([], ['CONTROL', `Gastos del envío: ${nGastos}`, `Clasificados: ${nGastos - nGsin}`, nGsin ? `SIN CLASIFICAR: ${nGsin}` : 'Todos clasificados', '', `Salidas del banco: ${nSal}`, '', `Clasificadas: ${nSal - nMsin}`, '', '', nMsin ? `SIN CLASIFICAR: ${nMsin}` : 'Todas clasificadas']);
+  fondos.push(null, nGsin || nMsin ? 'rojo' : 'verde');
+  return { nombre: 'Gasto - Pago', filas, fondos, sinClasificar: sinClasif.length, cuentas: { pagoSinFra: grupos.pagoSinFra.length, gastoSinPago: grupos.gastoSinPago.length, abonoSinCobro: grupos.abonoSinCobro.length, parcial: grupos.parcial.length } };
 }
 
 // Excel del banco: un libro por cuenta con TODOS los movimientos del periodo en orden cronológico (el orden dentro del día sale de la cadena de saldos),
@@ -281,7 +295,7 @@ export function hojasPaquete(d, ctx) {
   const gastos = [['Fecha factura', 'Fecha pago', 'Empresa', 'NIF', 'Nº factura', 'Concepto', 'Importe', 'Categoría', 'Subcategoría', 'Método de pago', 'Pagado', 'Centro', 'Factura', 'Mes anterior sin enviar', 'Comentarios', 'Tipo', 'Banco'],
     ...d.lista.map((g) => [g.fecha_factura || '', g.fecha_pago || '', g.empresa || '', g.nif || '', g.factura_nr || '', g.concepto || '', num(g.cantidad),
       nombreCat(ctx, g)?.nombre || g.categoria_texto || '', nombreSub(ctx, g)?.nombre || g.subcategoria_texto || '', g.metodo_pago || '', g.pago || '', centro(g.centro_id),
-      g.sin_factura ? 'Sin factura' : esGastoComision(g) && !String(g.link_factura || '').trim() ? 'Comisión bancaria (extracto)' : String(g.link_factura || '').startsWith('storage:') ? 'En el ZIP' : (g.link_factura || 'FALTA'), marca(g), g.comentarios || '', esAbono(g) ? 'ABONO / NOTA DE CRÉDITO (importe negativo)' : 'Factura', estadoBanco(g, d)])];
+      g.sin_factura ? 'Sin factura' : esGastoComision(g) && !String(g.link_factura || '').trim() ? 'Comisión bancaria (extracto)' : /^(storage|od):/.test(String(g.link_factura || '')) ? 'En el ZIP' : (g.link_factura || 'FALTA'), marca(g), g.comentarios || '', esAbono(g) ? 'ABONO / NOTA DE CRÉDITO (importe negativo)' : 'Factura', estadoBanco(g, d)])];
   const fondosGastos = [null, ...d.lista.map((g) => (faltaFactura(g) ? 'rojo' : d.sinPago.includes(g) ? 'amarillo' : null))];
   gastos.push([], ['', '', '', '', '', 'TOTAL', d.lista.reduce((s, g) => s + num(g.cantidad), 0)]);
   const ingresos = [['Nº factura', 'Nº recibo', 'Fecha operación', 'Fecha pago', 'Alumno', 'Centro', 'Descripción', 'Método de pago', 'Base', 'IVA', 'Total'],
