@@ -307,17 +307,17 @@ export async function renderPagos(view, ctx) {
   }
   function cuotaMensual(a) {
     const i = inscPor.get(a.id);
-    const inp = h('input', { type: 'text', inputmode: 'decimal', 'data-punto': '1', autocomplete: 'off', step: '0.01', class: 'cell ac-imp', value: i?.cuota_mensual || '', disabled: !editor, title: 'Cuota mensual pactada (las cuotas ya generadas no cambian: selecciónalas y usa «Importe…»)', 'aria-label': `Cuota de ${nombreAlumno(a)}` });
+    const inp = h('input', { type: 'text', inputmode: 'decimal', 'data-punto': '1', autocomplete: 'off', step: '0.01', class: 'cell ac-imp', value: i?.cuota_mensual || '', disabled: !editor, title: 'Cuota mensual pactada (al cambiarla se actualizan las mensualidades pendientes de este mes y siguientes; las pagadas y las anteriores no cambian)', 'aria-label': `Cuota de ${nombreAlumno(a)}` });
     inp.addEventListener('change', async () => {
       const v = Number(inp.value || 0);
       try {
         if (i) Object.assign(i, await api.upd('ac_inscripciones', i.id, { cuota_mensual: v }));
         else inscPor.set(a.id, await api.ins('ac_inscripciones', { alumno_id: a.id, curso_id: curso.id, cuota_mensual: v }));
         inp.classList.add('saved'); setTimeout(() => inp.classList.remove('saved'), 800);
-        { // el servidor deja una nota en la cuota del mes en curso si aún no está pagada
+        { // el servidor actualiza las mensualidades pendientes de este mes y siguientes (y deja nota en la de este mes)
           const nuevas = await api.cuotas(curso.id); let avisos = 0;
-          for (const n of nuevas) { const c = cuotaPor.get(`${n.alumno_id}|${n.concepto}|${n.mes}`); if (c && n.nota_cambio !== c.nota_cambio) { Object.assign(c, n); avisos++; } }
-          if (avisos) { toast('Cuota cambiada: se ha dejado una nota en el cargo de este mes para cuadrar importes.'); rows.forEach((x) => COLS.forEach((_, ci) => pintaCelda(x, ci))); }
+          for (const n of nuevas) { const c = cuotaPor.get(`${n.alumno_id}|${n.concepto}|${n.mes}`); if (c && (n.nota_cambio !== c.nota_cambio || Number(n.importe) !== Number(c.importe))) { Object.assign(c, n); avisos++; } }
+          if (avisos) { toast('Cuota cambiada: se ha actualizado en las mensualidades pendientes de este mes y de los siguientes.'); rows.forEach((x) => COLS.forEach((_, ci) => pintaCelda(x, ci))); }
         }
       } catch (ex) { toast(ex.message, 'error'); }
     });
