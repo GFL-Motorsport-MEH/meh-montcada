@@ -26,6 +26,13 @@ export const selMotivo = (items, baja, { onGuardado } = {}) => selColor(items, b
   try { const { supabase } = await import('../db.js'); const { error } = await supabase.from('ac_bajas').update({ motivo: v }).eq('id', baja.id); if (error) throw error; baja.motivo = v; api.invalidar(); toast('Motivo guardado'); onGuardado?.(); }
   catch (ex) { e.target.value = antes || ''; e.target.dispatchEvent(new Event('repintar')); toast('No se ha guardado: ' + ex.message, 'error'); }
 } });
+// comentarios de la baja: se editan en el sitio y se guardan al salir del cuadro
+export const editarComentario = (baja, { filas = 2 } = {}) => h('textarea', { class: 'ac-comentario-baja', rows: filas, placeholder: 'Comentarios de la baja…', 'aria-label': 'Comentarios de la baja', onclick: (e) => e.stopPropagation(),
+  onchange: async (e) => {
+    const v = e.target.value.trim() || null; const antes = baja.comentarios || null;
+    try { const { supabase } = await import('../db.js'); const { error } = await supabase.from('ac_bajas').update({ comentarios: v }).eq('id', baja.id); if (error) throw error; baja.comentarios = v; api.invalidar(); toast('Comentario guardado'); }
+    catch (ex) { e.target.value = antes || ''; toast('No se ha guardado: ' + ex.message, 'error'); }
+  } }, baja.comentarios || '');
 export const pillMotivo = (m) => h('span', { class: 'ac-motivo', style: `--c:${colorMotivo(m)}` }, m || 'Sin motivo');
 
 export async function renderBajas(view, ctx) {
@@ -54,7 +61,7 @@ export async function renderBajas(view, ctx) {
       { t: 'ID', v: (b) => (b.alumno?.num ? String(Math.round(b.alumno.num)) : h('span', { class: 'muted' }, '—')) },
       { t: 'Alumno', v: (b) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${colorMotivo(b.motivo)}` }), b.alumno ? h('strong', {}, nombreAlumno(b.alumno)) : h('span', { class: 'muted' }, 'Sin alumno enlazado')) },
       { t: 'Nivel', v: (b) => b.alumno?.nivel || '' }, { t: 'Alta', v: (b) => fmtFecha(b.fecha_alta) }, { t: 'Baja', v: (b) => fmtFecha(b.fecha_baja) },
-      { t: 'Permanencia', v: (b) => permanencia(b.fecha_alta, b.fecha_baja) }, { t: 'Motivo', s: (b) => b.motivo || '', v: (b) => (editor ? h('span', { onclick: (e) => e.stopPropagation() }, selMotivo(itemsMotivo, b, { onGuardado: recargar })) : pillMotivo(b.motivo)) }, { t: 'Comentarios', v: (b) => b.comentarios || '' },
+      { t: 'Permanencia', v: (b) => permanencia(b.fecha_alta, b.fecha_baja) }, { t: 'Motivo', s: (b) => b.motivo || '', v: (b) => (editor ? h('span', { onclick: (e) => e.stopPropagation() }, selMotivo(itemsMotivo, b, { onGuardado: recargar })) : pillMotivo(b.motivo)) }, { t: 'Comentarios', s: (b) => b.comentarios || '', v: (b) => (editor ? editarComentario(b) : b.comentarios || '') },
     ], filas, { vacio: 'No hay bajas registradas.', clase: 'ac-tabla-bajas', onClick: (b) => { const a = alumnos.find((x) => x.id === b.alumno_id); if (a) abrirFicha(a, ctx, recargar); } }));
   };
   pintaChips(); pintaTabla();

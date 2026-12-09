@@ -8,7 +8,7 @@ import { calcularFamilias, esActivo, esDescHermanos } from './familias.js';
 import { abrirEscaneo } from './escanear.js';
 import { esDomi, ofrecerRemesas } from './alta_remesas.js';
 import { vista as vistaEstado, vincular, avisoFiltros, busqueda } from '../vista.js';
-import { pillMotivo, selMotivo, usarColoresLista, permanencia, colorMotivo as colorMotivoFicha } from './bajas.js';
+import { pillMotivo, selMotivo, editarComentario, usarColoresLista, permanencia, colorMotivo as colorMotivoFicha } from './bajas.js';
 
 const ESTADOS = [['inscrito', 'Inscrito'], ['prematricula', 'Pre-matrícula'], ['baja', 'Baja'], ['antiguo', 'Antiguo']];
 const pillEstado = (e) => pill((ESTADOS.find((x) => x[0] === e) || [0, e])[1], e === 'inscrito' ? 'ok' : e === 'prematricula' ? 'warn' : 'off');
@@ -316,7 +316,7 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
     const bs = (await api.bajas()).filter((b) => b.alumno_id === alumno.id).sort((x, y) => (y.fecha_baja || '').localeCompare(x.fecha_baja || ''));
     clear(el, bs.length ? bs.map((b) => h('div', { class: 'ac-nota ac-baja-ficha', style: `--c:${colorMotivoFicha(b.motivo)}` },
       h('div', { class: 'ac-fila' }, ctx.edita('ac_bajas') ? selMotivo(lc, b) : pillMotivo(b.motivo), h('strong', {}, `Baja el ${fmtFecha(b.fecha_baja)}`), h('span', { class: 'small muted' }, `Alta ${fmtFecha(b.fecha_alta)} · ${permanencia(b.fecha_alta, b.fecha_baja)}`)),
-      b.comentarios ? h('div', { class: 'small' }, b.comentarios) : null)) : h('div', { class: 'muted small' }, 'Sin bajas registradas.'));
+      ctx.edita('ac_bajas') ? editarComentario(b, { filas: 3 }) : b.comentarios ? h('div', { class: 'small' }, b.comentarios) : null)) : h('div', { class: 'muted small' }, 'Sin bajas registradas.'));
   }
 
   async function pintarCuotas(el) {

@@ -559,3 +559,4 @@ table.ac-pg th.ac-tot { border-left: 2px solid var(--border, #d0d5dd); backgroun
 
 .ac-nuevo-motivo[hidden] { display: none; }
 .ac-nuevo-motivo { margin-top: 6px; }
+.ac-comentario-baja { width: 100%; min-width: 200px; box-sizing: border-box; font: inherit; font-size: 12.5px; padding: 4px 6px; resize: vertical; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; }
