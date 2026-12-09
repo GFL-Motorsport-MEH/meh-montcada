@@ -1,4 +1,4 @@
-import { h, clear, fmtEUR, fmtEUR2, fmtPct, num, MESES, MESES_CORTO, capitalizar, tituloCategoria, mesDeFecha, cargando } from '../ui.js';
+import { h, clear, fmtEUR, fmtEUR2, fmtPct, num, MESES_BAL, MESES_BAL_CORTO, capitalizar, tituloCategoria, mesDeFecha, cargando } from '../ui.js';
 import { barrasAgrupadas, barrasClasificadas, esEstrecho } from '../charts.js';
 
 const EXCLUIDAS = ['INVERSION', 'WELCOME PACK']; // igual que los gráficos del Excel
@@ -18,7 +18,7 @@ export function calcularResumen(gastos, ingresos, taxonomia) {
     const v = num(r.cantidad);
     res.ingresos += v;
     if (/welcome/i.test(r.tipo || '')) res.ingresosWP += v;
-    const i = MESES.indexOf((r.mes || '').trim().toLowerCase());
+    const i = MESES_BAL.indexOf((r.mes || '').trim().toLowerCase());
     if (i >= 0) res.ingresosMes[i] += v; else res.ingresosSinMes += v;
   }
   for (const g of gastos) {
@@ -29,7 +29,7 @@ export function calcularResumen(gastos, ingresos, taxonomia) {
     res.gastos += v;
     if (operativo) res.gastosOperativos += v;
     res.porCategoria.set(nombre, (res.porCategoria.get(nombre) || 0) + v);
-    const i = MESES.indexOf(g.mes || mesDeFecha(g.fecha_pago || g.fecha_factura));
+    const i = MESES_BAL.indexOf(g.mes || mesDeFecha(g.fecha_pago || g.fecha_factura));
     if (i >= 0) {
       res.gastosMes[i] += v;
       if (operativo) res.gastosMesOperativos[i] += v;
@@ -65,10 +65,10 @@ export async function renderPanel(view, ctx) {
     const gas = excluir ? r.gastosMesOperativos : r.gastosMes;
     subMensual.textContent = (excluir ? 'Gastos sin Inversión ni Welcome Pack' : 'Todos los gastos')
       + (r.ingresosSinMes > 0 ? ` · ${fmtEUR(r.ingresosSinMes)} de ingresos sin mes asignado (Welcome Pack) no salen aquí` : '');
-    clear(chartHolder, barrasAgrupadas(MESES_CORTO, [
+    clear(chartHolder, barrasAgrupadas(MESES_BAL_CORTO, [
       { nombre: 'Ingresos', clase: 'bar-ing', valores: r.ingresosMes },
       { nombre: 'Gastos', clase: 'bar-gas', valores: gas },
-    ], { etiquetasLargas: MESES.map(capitalizar), ariaLabel: `Ingresos y gastos por mes, curso ${curso.nombre}`, ancho: esEstrecho() ? 360 : 640 }));
+    ], { etiquetasLargas: MESES_BAL.map(capitalizar), ariaLabel: `Ingresos y gastos por mes, curso ${curso.nombre}`, ancho: esEstrecho() ? 360 : 640 }));
   }
   pintarMensual();
   const catHolder = h('div');

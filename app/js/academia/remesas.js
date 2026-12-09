@@ -87,7 +87,8 @@ export async function renderRemesas(view, ctx) {
   activarLeyendas();
   const curso = ctx.cursoActual();
   const editor = ctx.edita('ac_remesas') || ctx.edita('ac_pagos');
-  const [lista0, doms0, alumnos, insc, cambios, envios0, notas0] = await Promise.all([api.remesasLista(), api.domiciliaciones(), api.alumnos(), api.inscripciones(curso.id), api.cuotaCambios(curso.id), api.remesaEnvios(curso.id), api.domiNotas().catch(() => [])]);
+  const [lista0, doms0, alumnos, insc, cambios, envios0, notas0, cuotas0] = await Promise.all([api.remesasLista(), api.domiciliaciones(), api.alumnos(), api.inscripciones(curso.id), api.cuotaCambios(curso.id), api.remesaEnvios(curso.id), api.domiNotas().catch(() => []), api.cuotas(curso.id).catch(() => [])]);
+  let cuotasPagos = [...cuotas0];
   let lista = [...lista0]; let doms = [...doms0]; let envios = [...envios0]; const notas = [...notas0];
   // última remesa ya enviada del curso y sus líneas: las cuotas de la próxima remesa se comparan con ella
   const ultimoEnvio = () => [...envios].sort((a, b) => (b.enviado_el || '').localeCompare(a.enviado_el || ''))[0] || null;
@@ -123,6 +124,7 @@ export async function renderRemesas(view, ctx) {
   const notasDe = (id) => notasPor.get(id) || [];
 
   const f = vistaEstado('remesas.f', { q: '', remesa: '', banco: '', soloCambios: false, soloAvisos: false, vista: 'main' }); // se recuerda al refrescar
+  let mesCalc = f.mes && MESES.includes(f.mes) ? f.mes : mesSiguiente(); // mes de la remesa que se está viendo: su importe sale de Pagos
   if (!['main', 'pend', 'arch'].includes(f.vista)) f.vista = 'main';
   const envioOrden = () => [...envios].sort((a, b) => (b.enviado_el || '').localeCompare(a.enviado_el || ''));
   let lineasEnvioFull = []; // líneas del mes seleccionado cuando es un envío guardado
@@ -133,7 +135,15 @@ export async function renderRemesas(view, ctx) {
   const calc = () => {
     const rp = remPor();
     const imp = (a) => Number(inscPor.get(a.id)?.cuota_mensual || 0);
-    const mk = (d, a) => { const rem = d?.remesa_id ? rp.get(d.remesa_id) : null; const per = rem?.periodicidad || 1; return { dom: d, a, rem, cuota: imp(a), per, importe: cmp2(imp(a) * per) }; };
+    // el importe de la remesa es lo que Pagos tiene como cuota del mes elegido (en remesas de varios meses, la suma del periodo); si Pagos aún no tiene esa cuota, la de la ficha
+    const delPagos = (a, per) => {
+      const i0 = MESES.indexOf(mesCalc); if (i0 < 0) return cmp2(imp(a) * per);
+      const ms = Array.from({ length: per }, (_, n) => MESES[i0 + n]).filter(Boolean); // sin dar la vuelta: el curso acaba en agosto
+      let tot = 0, n = 0;
+      for (const c of cuotasPagos) if (c.alumno_id === a.id && c.concepto === 'mensualidad' && c.estado !== 'exento' && ms.includes(c.mes)) { tot += Number(c.importe || 0); n += 1; }
+      return cmp2(tot + Math.max(0, per - n) * imp(a));
+    };
+    const mk = (d, a) => { const rem = d?.remesa_id ? rp.get(d.remesa_id) : null; const per = rem?.periodicidad || 1; return { dom: d, a, rem, cuota: imp(a), per, importe: delPagos(a, per) }; };
     const activos = doms.filter((d) => !d.archivado && alPor.has(d.alumno_id));
     const archivados = doms.filter((d) => d.archivado && alPor.has(d.alumno_id));
     const conRemesa = new Set(activos.filter((d) => d.remesa_id).map((d) => d.alumno_id));
@@ -510,7 +520,7 @@ export async function renderRemesas(view, ctx) {
       if (!Number.isFinite(v) || v < 0) { inp.value = String(x.importe); return; }
       const cuotaNueva = cmp2(v / x.per);
       if (!await confirmar({ titulo: 'Cambiar la cuota', texto: `${nombreAlumno(x.a)}: ${fmtEUR2(x.importe)} → ${fmtEUR2(v)}.${x.per > 1 ? ` La remesa cobra ${x.per} meses de golpe, así que la cuota mensual pasa a ${fmtEUR2(cuotaNueva)}.` : ''} Es la cuota mensual de su inscripción, así que también cambia en Alumnos.`, ok: 'Cambiar' })) { inp.value = String(x.importe); return; }
-      try { Object.assign(ins, await api.upd('ac_inscripciones', ins.id, { cuota_mensual: cuotaNueva })); calc(); pintarTodo(); toast('Cuota actualizada también en Alumnos'); } catch (ex) { inp.value = String(x.importe); toast(ex.message, 'error'); }
+      try { Object.assign(ins, await api.upd('ac_inscripciones', ins.id, { cuota_mensual: cuotaNueva })); api.invalidarTabla('ac_cuotas'); cuotasPagos = [...await api.cuotas(curso.id).catch(() => cuotasPagos)]; calc(); pintarTodo(); toast('Cuota actualizada también en Alumnos'); } catch (ex) { inp.value = String(x.importe); toast(ex.message, 'error'); }
     });
     return h('td', { class: `num ${camb ? 'ac-cuota-cambio' : ''}`, 'data-tip': camb ? `Cuota distinta a la última remesa enviada (${mesUltimo}): ${fmtEUR2(camb.anterior)} → ${fmtEUR2(camb.nueva)} en la remesa de ${camb.mes}` : null }, inp);
   };
@@ -616,7 +626,7 @@ export async function renderRemesas(view, ctx) {
   if (f.mes && MESES.includes(f.mes)) mesSel.value = f.mes;
   marcarMeses(); etiquetaBtn();
   mesSel.setAttribute('aria-label', 'Mes');
-  mesSel.addEventListener('change', async () => { f.mes = mesSel.value; etiquetaBtn(); await cargarLineas(); await pintarResumen(); pintarVista(); });
+  mesSel.addEventListener('change', async () => { f.mes = mesSel.value; mesCalc = mesSel.value; calc(); etiquetaBtn(); await cargarLineas(); await pintarResumen(); pintarVista(); });
   btnEnviadas.addEventListener('click', async () => {
     const mes = mesSel.value; calc();
     const rems = lista.map((r) => ({ r, l: cuentaRemesa(r) })).filter((x) => x.l.length);

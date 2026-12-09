@@ -87,6 +87,9 @@ export const num = (v) => (v === null || v === undefined || v === '' ? 0 : Numbe
 // Curso escolar: septiembre -> agosto
 export const MESES = ['septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto'];
 export const MESES_CORTO = ['Sep', 'Oct', 'Nov', 'Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago'];
+// Orden de los informes (Panel y Balances): el curso empieza en julio y agosto y termina en junio. Los datos no cambian, solo el orden de las columnas.
+export const MESES_BAL = ['julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio'];
+export const MESES_BAL_CORTO = ['Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun'];
 const MESES_CAL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export function mesDeFecha(iso) {
   if (!iso) return null;
