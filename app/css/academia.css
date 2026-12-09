@@ -560,3 +560,16 @@ table.ac-pg th.ac-tot { border-left: 2px solid var(--border, #d0d5dd); backgroun
 .ac-nuevo-motivo[hidden] { display: none; }
 .ac-nuevo-motivo { margin-top: 6px; }
 .ac-comentario-baja { width: 100%; min-width: 200px; box-sizing: border-box; font: inherit; font-size: 12.5px; padding: 4px 6px; resize: vertical; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; }
+
+/* bajas: Comentarios ocupa el espacio sobrante */
+table.ac-tabla-bajas { table-layout: fixed; width: 100%; }
+table.ac-tabla-bajas th:nth-child(1) { width: 44px; }
+table.ac-tabla-bajas th:nth-child(2) { width: 17%; }
+table.ac-tabla-bajas th:nth-child(3) { width: 6%; }
+table.ac-tabla-bajas th:nth-child(4), table.ac-tabla-bajas th:nth-child(5) { width: 84px; }
+table.ac-tabla-bajas th:nth-child(6) { width: 92px; }
+table.ac-tabla-bajas th:nth-child(7) { width: 190px; }
+table.ac-tabla-bajas th:nth-child(8) { width: auto; }
+table.ac-tabla-bajas td { overflow-wrap: anywhere; }
+table.ac-tabla-bajas .ac-comentario-baja { min-width: 0; min-height: 52px; }
+table.ac-tabla-bajas select.sel-color { max-width: 100%; }
