@@ -303,9 +303,9 @@ export async function urlDocRecogida(ruta) {
 const MES_NATURAL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export async function traspasarPagosAIngresos(curso, ids, perfilId) {
   const marcados = chk(await supabase.from('ac_recogidas_pagos').update({ traspasado_at: new Date().toISOString(), traspasado_por: perfilId || null })
-    .in('id', ids).is('traspasado_at', null).select('id,fecha,importe'));
+    .in('id', ids).is('traspasado_at', null).select('id,fecha,mes,importe'));
   const porMes = new Map();
-  for (const p of marcados) { const mes = MES_NATURAL[Number(p.fecha.slice(5, 7)) - 1]; porMes.set(mes, Math.round(((porMes.get(mes) || 0) + Number(p.importe)) * 100) / 100); }
+  for (const p of marcados) { const mes = p.mes || MES_NATURAL[Number(p.fecha.slice(5, 7)) - 1]; porMes.set(mes, Math.round(((porMes.get(mes) || 0) + Number(p.importe)) * 100) / 100); }
   const hecho = [];
   try {
     for (const [mes, suma] of porMes) {
@@ -319,7 +319,7 @@ export async function traspasarPagosAIngresos(curso, ids, perfilId) {
     }
   } catch (ex) {
     // si algo falla a medias, se desmarcan los pagos de los meses que no llegaron a sumarse
-    const pendientes = marcados.filter((p) => !hecho.some(([m]) => m === MES_NATURAL[Number(p.fecha.slice(5, 7)) - 1])).map((p) => p.id);
+    const pendientes = marcados.filter((p) => !hecho.some(([m]) => m === (p.mes || MES_NATURAL[Number(p.fecha.slice(5, 7)) - 1]))).map((p) => p.id);
     if (pendientes.length) await supabase.from('ac_recogidas_pagos').update({ traspasado_at: null, traspasado_por: null }).in('id', pendientes);
     invalidar(); throw ex;
   }

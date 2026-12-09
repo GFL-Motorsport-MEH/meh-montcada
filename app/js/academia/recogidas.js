@@ -13,6 +13,8 @@ let f = null; // filtros (se crean al pintar, ya con el usuario conocido; se rec
 const PRECIO = 10; // cada pago de recogida: 10 € en efectivo
 const DOCS = [['doc_autorizacion', 'autorizacion', 'Autorización'], ['doc_dni_padres', 'dni_padres', 'DNI padres']];
 const faltaDoc = (r) => DOCS.some(([c]) => !r[c]);
+const MES_NAT = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const MES_CURSO = ['septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio'];
 const mesDe = (fecha) => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(fecha.slice(5, 7)) - 1];
 
 // Icono por documento: si está, se abre; si falta, se puede subir (aviso en rojo). Los clics no abren la ficha de la fila.
@@ -68,30 +70,45 @@ export async function renderRecogidas(view, ctx) {
     clear(cont, tabla(cols, filas.slice(0, 3000), { onClick: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }), vacio: recs.length ? 'No hay recogidas con este filtro.' : 'Todavía no hay recogidas. Usa «Importar del Excel» o «+ Nueva recogida».' }));
   }
   const seg = h('div', { class: 'segmented', role: 'tablist' }, [['dia', 'Hoja del día'], ['todas', 'Todas'], ['pagos', 'Pagos']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('recogidas.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); selDia.hidden = k !== 'dia'; selServ.hidden = selCentro.hidden = k === 'pagos'; pintar(); } }, l)));
-  // ---- pagos de recogidas: cada uno 10 € en efectivo; totales; «Llevar a Ingresos» solo cuando se pulsa ----
+  // ---- pagos de recogidas, como la hoja RECOGIDAS del Excel: una fila por alumno, una casilla por mes (sept-jun), cada pago = 10 € en efectivo ----
   function pintarPagos() {
     avisoF.actualizar(); clear(aviso); resumen.textContent = '';
     const q = normalizar(f.pq);
-    const lista = pagos.filter((p) => (!f.pmes || mesDe(p.fecha) === f.pmes) && (!q || normalizar(nombreAlumno(p.alumno)).includes(q))).sort((a, b) => b.fecha.localeCompare(a.fecha) || nombreAlumno(a.alumno).localeCompare(nombreAlumno(b.alumno), 'es'));
-    const suma = (l) => l.reduce((s, p) => s + Number(p.importe), 0);
-    const pend = lista.filter((p) => !p.traspasado_at); const hechos = lista.filter((p) => p.traspasado_at);
+    const y1 = Number(String(curso.nombre).slice(0, 4));
+    const fechaMes = (m) => { const i = MES_NAT.indexOf(m); return `${i + 1 >= 9 ? y1 : y1 + 1}-${String(i + 1).padStart(2, '0')}-01`; };
+    const filas = recs.filter((r) => r.activa && (!q || normalizar(nombreAlumno(r.alumno)).includes(q))).sort((a, b) => nombreAlumno(a.alumno).localeCompare(nombreAlumno(b.alumno), 'es'));
+    const pagoDe = (r, m) => pagos.find((p) => p.recogida_id === r.id && p.mes === m);
+    const visibles = new Set(filas.map((r) => r.id));
+    const enVista = pagos.filter((p) => visibles.has(p.recogida_id));
+    const suma = (l) => l.reduce((t, p) => t + Number(p.importe), 0);
+    const pend = enVista.filter((p) => !p.traspasado_at); const hechos = enVista.filter((p) => p.traspasado_at);
     const kpi = (t, v, sub) => h('div', { class: 'card kpi' }, h('div', { class: 'label' }, t), h('div', { class: 'value' }, v), sub ? h('div', { class: 'small muted' }, sub) : null);
-    const meses = MESES.filter((m) => pagos.some((p) => mesDe(p.fecha) === m));
-    const porMes = meses.map((m) => { const l = pagos.filter((p) => mesDe(p.fecha) === m); return [m, l.length, suma(l)]; });
-    const filtros = h('div', { class: 'filters filters-3' }, h('input', { type: 'search', placeholder: 'Buscar alumno…', value: f.pq, oninput: (e) => { f.pq = e.target.value; pintarPagos(); } }),
-      sel([['', 'Todos los meses'], ...meses.map((m) => [m, m[0].toUpperCase() + m.slice(1)])], meses.includes(f.pmes) ? f.pmes : '', { onchange: (e) => { f.pmes = e.target.value; pintarPagos(); } }),
-      h('div', { class: 'ac-fila' }, editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirPago(null, { recs, alumnos, curso, recargar }) }, '+ Añadir pago') : null,
-        editor ? h('button', { class: 'btn small', type: 'button', disabled: !pend.length, title: 'Suma estos pagos a la hoja Ingresos (fila Activities · Recogidas). Solo se hace cuando tú lo pides.', onclick: () => llevarAIngresos(pend) }, `Llevar a Ingresos (${pend.length} · ${fmtEUR2(suma(pend))})`) : null));
+    async function alternar(r, m, marcado, caja) {
+      caja.disabled = true;
+      try {
+        if (marcado) { const nuevo = await api.ins('ac_recogidas_pagos', { recogida_id: r.id, alumno_id: r.alumno_id, curso_id: curso.id, mes: m, fecha: fechaMes(m), importe: PRECIO, metodo: 'efectivo' }); pagos.push({ ...nuevo, alumno: r.alumno }); }
+        else { const pg = pagoDe(r, m); if (pg) { await api.del('ac_recogidas_pagos', pg.id); pagos.splice(pagos.indexOf(pg), 1); } }
+        pintarPagos();
+      } catch (ex) { caja.checked = !marcado; caja.disabled = false; toast('No se ha guardado: ' + ex.message, 'error'); }
+    }
     async function llevarAIngresos(l) {
-      const meses2 = [...new Set(l.map((p) => mesDe(p.fecha)))];
-      if (!(await confirmar({ titulo: 'Llevar pagos a Ingresos', texto: `${l.length} pagos en efectivo · ${fmtEUR2(suma(l))}. Se suman a Ingresos → Activities · Recogidas (${meses2.join(', ')}). Después ya no se podrán borrar desde aquí.`, ok: 'Llevar a Ingresos' }))) return;
+      const meses2 = MES_CURSO.filter((m) => l.some((p) => p.mes === m));
+      if (!(await confirmar({ titulo: 'Llevar pagos a Ingresos', texto: `${l.length} pagos en efectivo · ${fmtEUR2(suma(l))}. Se suman a Ingresos → Activities · Recogidas (${meses2.join(', ')}). Después ya no se podrán desmarcar desde aquí.`, ok: 'Llevar a Ingresos' }))) return;
       try { const r = await api.traspasarPagosAIngresos(curso, l.map((p) => p.id), ctx.state.perfil?.id); ctx.limpiarCache?.(); toast(`${r.pagos} pagos (${fmtEUR2(r.total)}) llevados a Ingresos`); recargar(); } catch (ex) { toast('No se ha podido: ' + ex.message, 'error'); }
     }
+    const caja = (r, m) => { const pg = pagoDe(r, m); const c = h('input', { type: 'checkbox', checked: !!pg, disabled: !editor || !!pg?.traspasado_at, title: pg?.traspasado_at ? 'Ya está en Ingresos: no se puede desmarcar desde aquí' : `${nombreAlumno(r.alumno)} · ${m}`, 'aria-label': `${nombreAlumno(r.alumno)} ${m}` }); c.addEventListener('change', () => alternar(r, m, c.checked, c)); return c; };
+    const filtros = h('div', { class: 'filters filters-3' }, h('input', { type: 'search', placeholder: 'Buscar alumno…', value: f.pq, oninput: (e) => { f.pq = e.target.value; pintarPagos(); } }),
+      h('span', { class: 'small muted' }, 'Marca el mes cobrado: cada pago son 10 € en efectivo.'),
+      h('div', { class: 'ac-fila' }, editor ? h('button', { class: 'btn small', type: 'button', disabled: !pend.length, title: 'Suma los pagos marcados a la hoja Ingresos (Activities · Recogidas). Solo se hace cuando tú lo pides.', onclick: () => llevarAIngresos(pend) }, `Llevar a Ingresos (${pend.length} · ${fmtEUR2(suma(pend))})`) : null));
+    const th = (t, num) => h('th', { class: num ? 'num' : '' }, t);
+    const tabla2 = filas.length ? h('div', { class: 'table-wrap card-tabla' }, h('table', { class: 'data ac-compacta' },
+      h('thead', {}, h('tr', {}, th('#'), th('Alumno'), th('Centro'), ...MES_CURSO.map((m) => th(m.slice(0, 3).toUpperCase())), th('Total', true))),
+      h('tbody', {}, filas.map((r, i) => { const mios = pagos.filter((p) => p.recogida_id === r.id); return h('tr', {}, h('td', { class: 'muted' }, String(i + 1)), h('td', {}, h('strong', {}, nombreAlumno(r.alumno))), h('td', { class: 'muted' }, r.centro || ''), ...MES_CURSO.map((m) => h('td', { style: 'text-align:center' }, caja(r, m))), h('td', { class: 'num' }, fmtEUR2(suma(mios)))); })),
+      h('tfoot', {}, h('tr', {}, h('th', { colspan: 3 }, 'Pagos'), ...MES_CURSO.map((m) => h('th', { style: 'text-align:center' }, String(enVista.filter((p) => p.mes === m).length))), h('th', { class: 'num' }, String(enVista.length))),
+        h('tr', {}, h('th', { colspan: 3 }, 'Total €'), ...MES_CURSO.map((m) => h('th', { class: 'num' }, fmtEUR2(suma(enVista.filter((p) => p.mes === m))))), h('th', { class: 'num' }, fmtEUR2(suma(enVista)))))))
+      : h('div', { class: 'card empty' }, 'No hay alumnos con recogida activa.');
     clear(cont, filtros,
-      h('div', { class: 'kpi-row kpi-4' }, kpi('Pagos', String(lista.length), 'Cada pago: 10 € en efectivo'), kpi('Total cobrado', fmtEUR2(suma(lista))), kpi('Pendiente de llevar a Ingresos', fmtEUR2(suma(pend)), `${pend.length} pagos`), kpi('Ya en Ingresos', fmtEUR2(suma(hechos)), `${hechos.length} pagos`)),
-      lista.length ? tabla([{ t: 'Fecha', v: (p) => fmtFecha(p.fecha), s: (p) => p.fecha }, { t: 'Alumno', v: (p) => h('strong', {}, nombreAlumno(p.alumno)) }, { t: 'Mes', v: (p) => mesDe(p.fecha) },
-        { t: 'Importe', num: true, v: (p) => fmtEUR2(Number(p.importe)) }, { t: 'Método', v: (p) => p.metodo }, { t: 'Estado', v: (p) => (p.traspasado_at ? pill('en Ingresos', 'ok') : pill('pendiente', 'warn')) }, { t: 'Notas', v: (p) => p.notas || '' }], lista, { onClick: (p) => abrirPago(p, { recs, alumnos, curso, recargar }) }) : h('div', { class: 'card empty' }, pagos.length ? 'No hay pagos con este filtro.' : 'Todavía no hay pagos. Usa «+ Añadir pago».'),
-      porMes.length ? h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, 'Totales por mes'), tabla([{ t: 'Mes', v: (x) => x[0] }, { t: 'Pagos', num: true, v: (x) => x[1] }, { t: 'Total', num: true, v: (x) => fmtEUR2(x[2]) }], [...porMes, ['TOTAL', pagos.length, suma(pagos)]], { ordenable: false })) : null);
+      h('div', { class: 'kpi-row kpi-4' }, kpi('Pagos', String(enVista.length), 'Cada pago: 10 € en efectivo'), kpi('Total cobrado', fmtEUR2(suma(enVista))), kpi('Pendiente de llevar a Ingresos', fmtEUR2(suma(pend)), `${pend.length} pagos`), kpi('Ya en Ingresos', fmtEUR2(suma(hechos)), `${hechos.length} pagos`)), tabla2);
   }
   const selDia = sel(DIAS.slice(1, 6).map((n, i) => [String(i + 1), n]), f.dia, { onchange: (e) => { f.dia = e.target.value; pintar(); } }); selDia.hidden = vista !== 'dia';
   const selServ = sel([['', 'Todos los servicios'], ...SERVICIOS], f.servicio, { onchange: (e) => { f.servicio = e.target.value; pintar(); } });
@@ -275,25 +292,4 @@ export async function renderImportarRecogidas(view, ctx) {
     h('div', { class: 'banner' }, h('strong', {}, 'Importa antes los alumnos. '), 'Cada fila se enlaza con el alumno por su nombre (el orden de nombre y apellidos da igual). Los nombres que no coincidan se muestran para que los corrijas y vuelvas a importar.'),
     editor ? null : h('div', { class: 'banner warn' }, 'Tu rol no permite importar.'),
     h('div', { class: 'card' }, h('p', { class: 'small' }, 'Elige el Excel de Control Alumnos (Drive → Archivo → Descargar → Microsoft Excel) o un Excel solo con la hoja RECOGIDAS. Después puedes ajustar qué columna es cada campo. Reimportar no duplica.'), input), salida);
-}
-
-// ---------------------------- pagos de recogidas ----------------------------
-function abrirPago(p, { recs, alumnos, curso, recargar }) {
-  const bloqueado = !!p?.traspasado_at;
-  const d = drawer({ titulo: p ? `Pago · ${nombreAlumno(p.alumno)}` : 'Nuevo pago de recogida', ancho: 480 });
-  const conRec = new Map(recs.filter((r) => r.activa).map((r) => [r.alumno_id, r]));
-  const F = { al: buscadorAlumno(alumnos.filter((a) => conRec.has(a.id)), { valorId: p?.alumno_id }), fecha: fecha(p?.fecha || hoyISO()), importe: h('input', { type: 'text', inputmode: 'decimal', 'data-punto': '1', autocomplete: 'off', step: '0.01', min: '0', value: p ? p.importe : PRECIO }), metodo: txt('efectivo', { disabled: true }), notas: area(p?.notas) };
-  [F.fecha, F.importe, F.notas].forEach((i) => { i.disabled = bloqueado; });
-  d.cuerpo.append(bloqueado ? h('div', { class: 'banner' }, 'Este pago ya está en Ingresos: no se puede modificar desde aquí.') : null,
-    h('div', { class: 'form-section' }, campo('Alumno (con recogida activa)', F.al, { full: true, req: true }), campo('Fecha', F.fecha), campo('Importe (€)', F.importe), campo('Método', F.metodo), campo('Notas', F.notas, { full: true })));
-  const guardar = guardarBoton('Guardar', async () => {
-    const al = F.al.getAlumno() || (p ? { id: p.alumno_id } : null); const rec = al && conRec.get(al.id);
-    if (!rec) { toast('Elige un alumno que tenga una recogida activa.', 'error'); return; }
-    const imp = Number(F.importe.value); if (!(imp >= 0) || F.importe.value === '') { toast('Importe no válido.', 'error'); return; }
-    const fila = { recogida_id: rec.id, alumno_id: al.id, curso_id: curso.id, fecha: F.fecha.value || hoyISO(), importe: imp, metodo: 'efectivo', notas: F.notas.value.trim() || null };
-    try { p ? await api.upd('ac_recogidas_pagos', p.id, fila) : await api.ins('ac_recogidas_pagos', fila); toast('Pago guardado'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
-  });
-  guardar.hidden = bloqueado;
-  const borrar = p && !bloqueado ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmar({ titulo: 'Borrar pago', texto: `${nombreAlumno(p.alumno)} · ${fmtEUR2(Number(p.importe))}`, ok: 'Borrar', peligro: true })) { try { await api.del('ac_recogidas_pagos', p.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } } }, 'Borrar') : h('span');
-  d.pie.append(borrar, guardar);
 }
