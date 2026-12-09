@@ -6,7 +6,12 @@ import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, selColor, PALETA
 import { abrirFicha } from './alumnos.js';
 
 const meses = (a, b) => { if (!a || !b) return null; const x = new Date(a), y = new Date(b); return Math.max(0, (y.getFullYear() - x.getFullYear()) * 12 + y.getMonth() - x.getMonth()); };
-export const permanencia = (a, b) => { const m = meses(a, b); return m === null ? '' : m >= 12 ? `${Math.floor(m / 12)} a ${m % 12} m` : `${m} meses`; };
+export const permanencia = (a, b) => {
+  const m = meses(a, b); if (m === null) return '';
+  if (m >= 12) { const y = Math.floor(m / 12), r = m % 12; return r ? `${y} a ${r} m` : `${y} a`; }
+  if (m === 0) { const d = Math.max(0, Math.round((new Date(b) - new Date(a)) / 864e5)); return d === 1 ? '1 día' : `${d} días`; }
+  return m === 1 ? '1 mes' : `${m} meses`;
+};
 
 
 // Un color por motivo (se reutiliza en la ficha del alumno). Los motivos nuevos reciben uno estable según su texto.
