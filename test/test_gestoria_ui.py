@@ -136,13 +136,13 @@ try:
         ctrl = [c.value for c in wbb["Control"][2]]
         check(ctrl[2] == 4 and ctrl[-1] == "Sí", f"hoja Control cuadra con el N43 {ctrl}")
         check(any(n.endswith("Facturas gastos 2026-T4.zip") for n in nom), "el ZIP trae el ZIP de facturas de gastos")
-        fcx = [n for n in nom if n.endswith("FactCheck 2026-T4.xlsx")]
+        fcx = [n for n in nom if n.endswith("Comparación Banco vs Facturación vs Pagos reales 2026-T4.xlsx")]
         check(len(fcx) == 1, f"el ZIP trae el FactCheck: {fcx}")
         if fcx:
             wf = _ox.load_workbook(io.BytesIO(z.read(fcx[0])))
-            check(wf.sheetnames == ["FactCheck mensual", "FactCheck trimestral"], f"hojas del FactCheck del trimestre: {wf.sheetnames}")
-            print("    ", [[c.value for c in r][:6] for r in wf["FactCheck trimestral"].iter_rows()])
-            check(wf["FactCheck mensual"].max_row == 4, "mensual: cabecera + 3 meses")
+            check(wf.sheetnames == ["Comparación mensual", "Comparación trimestral"], f"hojas del FactCheck del trimestre: {wf.sheetnames}")
+            print("    ", [[c.value for c in r][:6] for r in wf["Comparación trimestral"].iter_rows()])
+            check(wf["Comparación mensual"].max_row == 4, "mensual: cabecera + 3 meses")
         print("    FactCheck:", fcx, [l for l in z.read([n for n in nom if n.endswith("LEEME.txt")][0]).decode().split("\r\n") if "FactCheck" in l])
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(z.read([n for n in nom if n.endswith("Conciliacion bancaria 2026-T4.xlsx")][0])))
@@ -152,7 +152,7 @@ try:
         check(any(k.startswith("FALTA FACTURA") and v == "FFFFEB9C" for k, v in filas.items()), "pago sin factura resaltado en amarillo")
         check(any(k.startswith("FALTA PAGO") and v == "FFFFC7CE" for k, v in filas.items()), "gasto sin pago resaltado en rojo")
         gx = openpyxl.load_workbook(io.BytesIO(z.read([n for n in nom if n.endswith("Gastos 2026-T4.xlsx")][0]))).active
-        emp = [r[2].value for r in gx.iter_rows(min_row=2) if r[2].value]
+        emp = [r[1].value for r in gx.iter_rows(min_row=2) if r[1].value]
         check("Previntegral" not in emp, "el gasto ya enviado no está en el listado")
         check("Acme SL" in emp and "Luz Octubre SL" in emp and "Tarjeta Dic SL" in emp, "los gastos sin enviar de los 3 meses sí")
         check("Vieja Septiembre SL" not in emp, "el anterior al trimestre no está (hay que confirmarlo de nuevo)")
