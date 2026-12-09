@@ -8,6 +8,7 @@ const POR_PAGINA = 100;
 
 export async function renderFacturacion(view, ctx) {
   clear(view, cargando());
+  if (!ctx.ingresosDelCentro([1]).length) { clear(view, h('div', { class: 'banner' }, 'Los ingresos y la facturación del CRM son solo de Montcada. Elige Montcada o «Todos los centros» arriba para verlos.')); return; }
   if (!ctx.state.facturacion) ctx.state.facturacion = await db.getFacturacion(); // no depende del curso: se carga una vez
   let lineas = ctx.state.facturacion;
   const curso = ctx.cursoActual();

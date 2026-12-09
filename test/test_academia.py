@@ -351,8 +351,7 @@ try:
 
         print("8b. domiciliaciones y remesas")
         ins = db(page, "ac_inscripciones")[0]
-        page.evaluate("([a, c]) => window.__mock.db.ac_cuota_cambios.push({ id: 'cc1', alumno_id: a, curso_id: c, anterior: 60, nueva: 65, fecha: new Date().toISOString().slice(0, 7) + '-10' })", [ins["alumno_id"], ins["curso_id"]])
-        ir(page, "ac_remesas"); ir(page, "ac_remesas")   # la segunda carga ya trae el cambio de cuota (caché que refresca por detrás)
+        ir(page, "ac_remesas"); ir(page, "ac_remesas")
         expect(page.locator("body")).to_contain_text("Resumen de remesas")
         page.get_by_role("button", name="Pendientes de procesar").click()
         expect(page.locator("table.ac-domi")).to_contain_text("Foz, Anna")
@@ -367,10 +366,20 @@ try:
         dm = db(page, "ac_domiciliaciones")
         check(len(dm) == 1 and dm[0]["remesa_id"] == rl[0]["id"], "al asignar remesa en Pendientes se guarda la domiciliación y pasa a Remesas")
         page.get_by_role("button", name="Remesas (1)").click()
+        expect(page.locator("body")).to_contain_text("1 (1)")
+        expect(page.locator("td.ac-cuota-cambio")).to_have_count(0)   # sin remesa enviada no hay con qué comparar
+        # última remesa enviada con 5 € menos que la cuota actual: la próxima remesa sale marcada como cambiada
+        page.evaluate("([a, c, imp]) => { const d = window.__mock.db; d.ac_remesa_envios.push({ id: 'ev0', curso_id: c, mes: ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][(new Date().getMonth() + 1) % 12] === 'octubre' ? 'noviembre' : 'octubre', enviado_el: '2026-12-20T10:00:00Z' }); d.ac_remesa_envio_lineas.push({ id: 'ln0', envio_id: 'ev0', alumno_id: a, remesa_nombre: '1', importe: imp }); }", [ins["alumno_id"], ins["curso_id"], float(ins["cuota_mensual"]) - 5])
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas")
+        page.get_by_role("button", name="Remesas (1)").click()
         page.locator("td.ac-cuota-cambio").first.hover(); page.wait_for_timeout(150)
         expect(page.locator(".ac-tip")).to_contain_text("→")
-        expect(page.locator("body")).to_contain_text("1 (1)")
         expect(page.locator("td.ac-cuota-cambio")).to_have_count(1)
+        page.evaluate("() => { const d = window.__mock.db; d.ac_remesa_envios.length = 0; d.ac_remesa_envio_lineas.length = 0; }")
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas")
+        page.get_by_role("button", name="Remesas (1)").click()
         # cambios/comentarios con fecha y edición
         page.locator("table.ac-domi tr", has_text="Foz, Anna").get_by_role("button", name="Añadir cambio o comentario").click()
         page.locator(".ac-rventana textarea").first.fill("Cambia de cuenta en enero")

@@ -89,6 +89,10 @@ export async function renderRemesas(view, ctx) {
   const editor = ctx.edita('ac_remesas') || ctx.edita('ac_pagos');
   const [lista0, doms0, alumnos, insc, cambios, envios0, notas0] = await Promise.all([api.remesasLista(), api.domiciliaciones(), api.alumnos(), api.inscripciones(curso.id), api.cuotaCambios(curso.id), api.remesaEnvios(curso.id), api.domiNotas().catch(() => [])]);
   let lista = [...lista0]; let doms = [...doms0]; let envios = [...envios0]; const notas = [...notas0];
+  // última remesa ya enviada del curso y sus líneas: las cuotas de la próxima remesa se comparan con ella
+  const ultimoEnvio = () => [...envios].sort((a, b) => (b.enviado_el || '').localeCompare(a.enviado_el || ''))[0] || null;
+  let lineasUltimo = []; let ultimoId = null;
+  { const u = ultimoEnvio(); if (u) { ultimoId = u.id; try { lineasUltimo = [...await api.remesaEnvioLineas(u.id)]; } catch { lineasUltimo = []; } } }
   const alPor = new Map(alumnos.map((a) => [a.id, a]));
   const inscPor = new Map(insc.map((i) => [i.alumno_id, i]));
   const respIds = [...new Set(alumnos.filter((a) => a.responsable_id && (esDomi(a.metodo_pago) || doms.some((d) => d.alumno_id === a.id))).map((a) => a.responsable_id))];
@@ -101,15 +105,19 @@ export async function renderRemesas(view, ctx) {
     ...tandas(doms.map((d) => d.id)).map((t) => api.privadosDomi(t).then((rs) => { for (const p of rs) privDomi.set(p.domiciliacion_id, p); }).catch(() => {})),
   ]);
 
-  // cambios de cuota del mes en curso entre el día 5 y el 25
-  const hoy = hoyISO(); const mesHoy = hoy.slice(0, 7);
-  const cambiosPor = new Map();
-  for (const c of cambios) {
-    if (!c.fecha || c.fecha.slice(0, 7) !== mesHoy) continue;
-    const dia = Number(c.fecha.slice(8, 10)); if (dia < 5 || dia > 25) continue;
-    if (!cambiosPor.has(c.alumno_id)) cambiosPor.set(c.alumno_id, []);
-    cambiosPor.get(c.alumno_id).push(c);
-  }
+  // cuotas cambiadas: importe de la próxima remesa (cuota actual del alumno) distinto del de la última remesa ya enviada
+  const cambiosPor = new Map(); // alumno_id -> { anterior, nueva, mes }
+  let mesUltimo = ''; let mesProximo = '';
+  const recalcCambios = () => {
+    cambiosPor.clear();
+    const u = ultimoEnvio(); if (!u) return;
+    if (u.id !== ultimoId) return; // líneas aún sin cargar (se recalcula al terminar la carga)
+    mesUltimo = u.mes; mesProximo = MESES[(MESES.indexOf(u.mes) + 1) % 12];
+    const ant = new Map(); for (const l of lineasUltimo) if (l.alumno_id) ant.set(l.alumno_id, cmp2((ant.get(l.alumno_id) || 0) + Number(l.importe || 0)));
+    const nue = new Map();
+    for (const x of main) { if (x.a.estado !== 'inscrito' || !x.rem || !cobraEn(x.rem, mesProximo)) continue; nue.set(x.a.id, cmp2((nue.get(x.a.id) || 0) + x.importe)); }
+    for (const [id, v] of nue) if (ant.has(id) && Math.abs(ant.get(id) - v) > 0.004) cambiosPor.set(id, { anterior: ant.get(id), nueva: v, mes: mesProximo });
+  };
   const notasPor = new Map();
   for (const n of notas) { if (!notasPor.has(n.alumno_id)) notasPor.set(n.alumno_id, []); notasPor.get(n.alumno_id).push(n); }
   const notasDe = (id) => notasPor.get(id) || [];
@@ -142,6 +150,7 @@ export async function renderRemesas(view, ctx) {
       .sort((x, y) => (x.rem ? x.rem.orden : 9999) - (y.rem ? y.rem.orden : 9999) || Number(x.a.num) - Number(y.a.num));
     arch = archivados.filter((d) => !pendSet.has(d.alumno_id)).map((d) => mk(d, alPor.get(d.alumno_id))).sort((x, y) => (y.dom.archivado_el || '').localeCompare(x.dom.archivado_el || ''));
     pend.sort((x, y) => Number(x.a.num) - Number(y.a.num));
+    recalcCambios();
   };
   // una remesa bimensual/trimestral solo se cobra en su mes de inicio y cada 2/3 meses después
   const cobraEn = (r, mes) => {
@@ -503,7 +512,7 @@ export async function renderRemesas(view, ctx) {
       if (!await confirmar({ titulo: 'Cambiar la cuota', texto: `${nombreAlumno(x.a)}: ${fmtEUR2(x.importe)} → ${fmtEUR2(v)}.${x.per > 1 ? ` La remesa cobra ${x.per} meses de golpe, así que la cuota mensual pasa a ${fmtEUR2(cuotaNueva)}.` : ''} Es la cuota mensual de su inscripción, así que también cambia en Alumnos.`, ok: 'Cambiar' })) { inp.value = String(x.importe); return; }
       try { Object.assign(ins, await api.upd('ac_inscripciones', ins.id, { cuota_mensual: cuotaNueva })); calc(); pintarTodo(); toast('Cuota actualizada también en Alumnos'); } catch (ex) { inp.value = String(x.importe); toast(ex.message, 'error'); }
     });
-    return h('td', { class: `num ${camb ? 'ac-cuota-cambio' : ''}`, 'data-tip': camb ? 'Cuota mensual cambiada este mes (entre el 5 y el 25): ' + camb.map((c) => `${fmtEUR2(c.anterior)} → ${fmtEUR2(c.nueva)} el ${fmtFecha(c.fecha)}`).join(' · ') : null }, inp);
+    return h('td', { class: `num ${camb ? 'ac-cuota-cambio' : ''}`, 'data-tip': camb ? `Cuota distinta a la última remesa enviada (${mesUltimo}): ${fmtEUR2(camb.anterior)} → ${fmtEUR2(camb.nueva)} en la remesa de ${camb.mes}` : null }, inp);
   };
   const celdaAlumno = (x, avisos) => h('td', {}, nombreAlumno(x.a), avisos?.length ? h('span', { class: 'pill warn', style: 'margin-left:6px;cursor:help', tabindex: '0', 'data-tip': avisos.join('\n'), 'aria-label': 'Aviso: ' + avisos.join('. ') }, '⚠') : null);
 
@@ -592,7 +601,7 @@ export async function renderRemesas(view, ctx) {
     clear(listaEl, f.vista === 'pend' ? vistaPend(vis) : f.vista === 'arch' ? vistaArch(vis) : vistaMain(vis));
     const total = cmp2(vis.filter((x) => x.a.estado === 'inscrito').reduce((s, x) => s + x.importe, 0));
     const aviso = f.vista === 'main' ? main.filter((x) => avisosDe(x).filter((t) => t !== 'Sin remesa').length).length : 0;
-    statsEl.textContent = `${vis.length} líneas · ${fmtEUR2(total)}${cambiosPor.size ? ` · ${cambiosPor.size} con cuota cambiada este mes (5–25)` : ''}${aviso ? ` · ${aviso} con avisos ⚠` : ''}`;
+    statsEl.textContent = `${vis.length} líneas · ${fmtEUR2(total)}${cambiosPor.size ? ` · ${cambiosPor.size} con cuota distinta a la última remesa enviada` : ''}${aviso ? ` · ${aviso} con avisos ⚠` : ''}`;
     clear(tabsEl, [['main', 'Remesas', main.length], ['pend', 'Pendientes de procesar', pend.length], ['arch', 'Archivados', arch.length]].map(([k, t, n]) =>
       h('button', { class: `btn small ${f.vista === k ? 'primary' : ''}`, type: 'button', 'aria-pressed': f.vista === k ? 'true' : 'false', onclick: () => { f.vista = k; pintarVista(); } }, `${t} (${n})`)));
     filtrosMain.style.display = f.vista === 'main' ? '' : 'none';
@@ -635,7 +644,7 @@ export async function renderRemesas(view, ctx) {
   selBanco.addEventListener('change', () => { f.banco = selBanco.value; pintarVista(); });
   const chk = (txt, k) => h('label', { class: 'check' }, vincular(f, k, h('input', { type: 'checkbox', onchange: (e) => { f[k] = e.target.checked; pintarVista(); } })), ' ' + txt);
   const avisoF = crearAviso({
-    obtener: () => [['Búsqueda', busqueda(f.q)], ...(f.vista === 'main' ? [['Remesa', f.remesa ? (f.remesa === '__sin' ? 'Sin remesa' : lista.find((r) => r.id === f.remesa)?.nombre || '') : ''], ['Banco', f.banco], ['Solo con avisos', f.soloAvisos]] : []), ['Solo cuota cambiada este mes', f.soloCambios]],
+    obtener: () => [['Búsqueda', busqueda(f.q)], ...(f.vista === 'main' ? [['Remesa', f.remesa ? (f.remesa === '__sin' ? 'Sin remesa' : lista.find((r) => r.id === f.remesa)?.nombre || '') : ''], ['Banco', f.banco], ['Solo con avisos', f.soloAvisos]] : []), ['Solo cuota distinta a la última remesa', f.soloCambios]],
     limpiar: () => { f.q = ''; f.remesa = ''; f.banco = ''; f.soloAvisos = false; f.soloCambios = false; pintarVista(); },
   });
   escuchar(f, () => avisoF.actualizar());
@@ -647,7 +656,7 @@ export async function renderRemesas(view, ctx) {
   clear(view,
     cabecera(`Remesas · ${curso.nombre}`, 'Domiciliaciones por remesa. El mes elegido arriba manda: los meses ya enviados se editan sin afectar al resto', btnGestion, mesSel, btnEnviadas, csv, h('a', { class: 'btn ghost small', href: '#/ac_remesas_mensuales' }, 'Remesas mensuales (antiguo)')),
     resumenEl, tabsEl,
-    h('div', { class: 'filters filters-2', style: 'gap:8px;flex-wrap:wrap' }, busca, filtrosMain, chk('Solo cuota cambiada este mes (5–25)', 'soloCambios')),
+    h('div', { class: 'filters filters-2', style: 'gap:8px;flex-wrap:wrap' }, busca, filtrosMain, chk('Solo cuota distinta a la última remesa enviada', 'soloCambios')),
     avisoF, statsEl, listaEl);
   pintarResumen(); pintarGestion(); pintarVista();
 }

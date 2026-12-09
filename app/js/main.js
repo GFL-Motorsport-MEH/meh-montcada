@@ -410,7 +410,11 @@ function ordenarTabs(modulo) {
 function pintarTabs(actual) {
   if (actual !== 'ajustes') ultimoModulo = RUTAS[actual].modulo;
   else if (!modulosVisibles().some((m) => m.id === ultimoModulo)) ultimoModulo = modulosVisibles()[0]?.id || 'facturacion';
-  pintarTabsBase(actual); ordenarTabs(RUTAS[actual].modulo); colorearTabs(); }
+  pintarTabsBase(actual); ordenarTabs(RUTAS[actual].modulo); colorearTabs();
+  // Listados y datos, Usuarios y Configuración: al extremo derecho de la misma línea
+  const der = ['config', 'usuarios', 'ajustes'].map((id) => tabsEl.querySelector(`a.tab[href="#/${id}"]`)).filter(Boolean);
+  if (der.length) { der.forEach((a) => tabsEl.append(a)); const reset = tabsEl.querySelector('.tab-reset'); der.forEach((a) => { a.style.marginLeft = ''; }); if (!reset) der[0].style.marginLeft = 'auto'; }
+}
 function pintarTabsBase(actual) {
   const modulo = RUTAS[actual].modulo;
   resumenEl.hidden = modulo !== 'facturacion'; // los chips de gastos solo en el módulo Facturación

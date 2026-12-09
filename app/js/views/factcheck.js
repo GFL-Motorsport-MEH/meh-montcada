@@ -41,7 +41,7 @@ export async function cargarFactcheck(ctx) {
       x.ing = ingCentro.filter((r) => (r.mes || '').toLowerCase() === p.mes && !/welcome/i.test(r.tipo || '')).reduce((s, r) => s + num(r.cantidad), 0);
       for (const [k, im] of METODOS) x.m[k].ing = ctx.ingresosDelCentro(metodosIng).filter((r) => (r.mes || '').toLowerCase() === p.mes && r.metodo === im).reduce((s, r) => s + num(r.importe), 0);
     }
-    for (const l of factTot) {
+    for (const l of ctx.ingresosDelCentro(factTot)) {   // la facturación del CRM es solo de Montcada, igual que los ingresos
       const x = d.get(l.periodo); if (!x) continue;
       x.fact += num(l.total);
       const met = METODOS.find((m) => m[2] === l.metodo_pago); if (met) x.m[met[0]].fact += num(l.total);
