@@ -131,6 +131,22 @@ export async function renderPagos(view, ctx) {
   async function ponImporte(lista, valor) {
     await api.updMany('ac_cuotas', lista.map((c) => c.id), { importe: valor, importe_manual: true });
     lista.forEach((c) => { c.importe = valor; c.importe_manual = true; }); repintar(lista); pintarBarra();
+    await ofrecerCuotaFicha(lista, valor);
+  }
+  // Cambiar una mensualidad aquí no toca la ficha. Si es de un solo alumno y su cuota de la ficha es otra, se pregunta si se aplica también a la ficha
+  // (y con ello a las mensualidades pendientes de este mes y siguientes, y a las remesas que faltan). Nunca cambia meses pasados ni pagados.
+  async function ofrecerCuotaFicha(lista, valor) {
+    const ms = lista.filter((c) => c.concepto === 'mensualidad');
+    const ids = new Set(ms.map((c) => c.alumno_id));
+    if (ids.size !== 1 || valor <= 0) return;
+    const a = alumnos.find((x) => x.id === [...ids][0]); const i = a && inscPor.get(a.id);
+    if (!i || Number(i.cuota_mensual) === valor) return;
+    if (!await confirmar({ titulo: 'Cuota de la ficha', texto: `${nombreAlumno(a)}: la cuota de su ficha es ${fmtEUR2(Number(i.cuota_mensual))} y has puesto ${fmtEUR2(valor)} en ${ms.length > 1 ? 'estos meses' : capitalizar(ms[0].mes)}. ¿Aplicar ${fmtEUR2(valor)} también a la ficha? Si aceptas, se actualizarán las mensualidades pendientes de este mes y siguientes (y las remesas que falten). Los meses pasados y los pagados no cambian. Si no, el cambio queda solo en ${ms.length > 1 ? 'estos meses' : 'este mes'}.`, ok: 'Aplicar a la ficha', cancelar: 'Solo este mes' })) return;
+    Object.assign(i, await api.upd('ac_inscripciones', i.id, { cuota_mensual: valor }));
+    const nuevas = await api.cuotas(curso.id);
+    for (const n of nuevas) { const c = cuotaPor.get(`${n.alumno_id}|${n.concepto}|${n.mes}`); if (c && (n.nota_cambio !== c.nota_cambio || Number(n.importe) !== Number(c.importe))) Object.assign(c, n); }
+    rows.forEach((x) => COLS.forEach((_, ci) => pintaCelda(x, ci)));
+    toast('Cuota de la ficha actualizada y propagada a los meses pendientes.');
   }
   async function crearCeldas() {
     const nuevas = [];

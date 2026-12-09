@@ -129,7 +129,7 @@ export function toast(msg, tipo = 'ok') {
 }
 
 // ---------- diálogos ----------
-export function confirmar({ titulo, texto, ok = 'Aceptar', peligro = false }) {
+export function confirmar({ titulo, texto, ok = 'Aceptar', peligro = false, cancelar = 'Cancelar' }) {
   return new Promise((resolve) => {
     const cerrar = (v) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
     const onKey = (e) => { if (e.key === 'Escape') cerrar(false); };
@@ -139,7 +139,7 @@ export function confirmar({ titulo, texto, ok = 'Aceptar', peligro = false }) {
         h('h3', { id: 'dlg-t' }, titulo),
         h('div', { class: 'small' }, texto),
         h('div', { class: 'dialog-actions' },
-          h('button', { class: 'btn', onclick: () => cerrar(false) }, 'Cancelar'), btnOk)));
+          h('button', { class: 'btn', onclick: () => cerrar(false) }, cancelar), btnOk)));
     document.addEventListener('keydown', onKey);
     document.body.append(overlay);
     // se enfoca un poco después para que la misma pulsación de Enter que abrió el diálogo no lo confirme
