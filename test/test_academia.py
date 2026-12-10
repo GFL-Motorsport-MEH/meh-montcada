@@ -203,15 +203,16 @@ try:
 
         print("6c. fichas de inscripción: sincronizar la carpeta, estadística, revisar y documentos en la ficha")
         _al = page.evaluate("() => { const d = window.__mock.db; const a = d.ac_alumnos[0]; a.num = 5; a.estado = 'inscrito'; return { id: a.id, nombre: a.nombre, apellidos: a.apellidos }; }")
-        ir(page, "ac_fichas")
-        _cn = re.search(r"Curso (\d{4}\D\d{2})", page.locator("main").inner_text()).group(1)  # el curso que muestra la app
-        _carp = re.sub(r"(\d{4})\D+(\d{2})", r"\1-\2", _cn)
+        _cn = "2026.27"; _carp = "2026-27"  # solo valen las fichas de 2026-27
+        ir(page, "ac_alumnos"); page.get_by_role("tab", name="Fichas de inscripción").click(); page.wait_for_timeout(500)
+        check(page.get_by_role("tab", name="Fichas de inscripción").count() == 1 and "Fichas de inscripción" not in " ".join(page.locator("nav a, .tabs a").all_inner_texts()), "Fichas de inscripción está dentro de Alumnos, no como pestaña propia")
         page.evaluate("([carp, nom]) => { window.__FICHAS = [{ curso: carp, archivos: [{ id: 'f-ok', nombre: '5 - ' + nom.toUpperCase() + ' - 2016.pdf', tamano: 2048 }, { id: 'f-raro', nombre: '999 - DESCONOCIDO PERSONA - 2010.pdf', tamano: 1024 }] }]; }", [_carp, f"{_al['nombre']} {_al['apellidos']}"])
-        page.evaluate("() => { const d = window.__mock.db; const a = d.ac_alumnos[0]; if (!d.ac_inscripciones.some((i) => i.alumno_id === a.id)) { const c = d.cursos.find((x) => x.nombre === window.__CN) || d.cursos[0]; d.ac_inscripciones.push({ id: 'ins-f', alumno_id: a.id, curso_id: c.id, activa: true }); } }")
         page.evaluate("(n) => { window.__CN = n; }", _cn)
+        page.evaluate("() => { window.__FICHAS.push({ curso: '2025-26', archivos: [{ id: 'f-viejo', nombre: '5 - ANTIGUA.pdf', tamano: 10 }] }); }")  # curso anterior: obsoleto, se ignora
+        page.evaluate("() => { const d = window.__mock.db; const a = d.ac_alumnos[0]; if (!d.ac_inscripciones.some((i) => i.alumno_id === a.id)) { const c = d.cursos.find((x) => x.nombre === window.__CN) || d.cursos[0]; d.ac_inscripciones.push({ id: 'ins-f', alumno_id: a.id, curso_id: c.id, activa: true }); } }")
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
-        ir(page, "ac_alumnos"); ir(page, "ac_fichas")
-        check("Fichas de inscripción" in page.locator("main").inner_text(), "pestaña Fichas de inscripción")
+        ir(page, "ac_tareas"); ir(page, "ac_alumnos")
+        check("Sin ficha de este curso" in page.locator("main").inner_text(), "Alumnos recuerda que estaba en Fichas de inscripción")
         check("Sin ficha de este curso (1)" in page.locator("main").inner_text(), "antes de sincronizar: el inscrito sale sin ficha")
         page.get_by_role("button", name="Sincronizar con la carpeta de OneDrive").click(); page.wait_for_timeout(1500)
         _dd = db(page, "ac_alumno_docs")
@@ -225,7 +226,8 @@ try:
         page.evaluate("() => { window.__FICHAS[0].archivos.pop(); }")
         page.get_by_role("button", name="Sincronizar con la carpeta de OneDrive").click(); page.wait_for_timeout(1300)
         check(len(db(page, "ac_alumno_docs")) == 1, "un archivo que ya no está en la carpeta se quita del listado")
-        ir(page, "ac_alumnos")
+        check(not any("ANTIGUA" in d["nombre"] for d in db(page, "ac_alumno_docs")), "las fichas de cursos anteriores (2025-26) se ignoran")
+        page.get_by_role("tab", name="Lista de alumnos").click(); page.wait_for_timeout(500)
         page.locator("table.ac-tabla tbody tr", has_text=_al["apellidos"].split()[0]).first.click(); page.wait_for_timeout(500)
         _dt = page.locator(".drawer").inner_text().lower(); check("documentos (fichas de inscripción" in _dt and "desconocido" not in _dt and ".pdf" in _dt, "la ficha del alumno muestra su documento")
         page.locator(".drawer select[aria-label='Tipo de documento']").select_option("Autorización para salir solo")
@@ -1070,6 +1072,50 @@ try:
         page.get_by_role("button", name="⚙ Listas").click(); page.wait_for_timeout(500)
         check(page.locator(".drawer").get_by_label("desde de KIDS").input_value() == "4", "el editor de listas permite cambiar el tramo de edad de cada nivel")
         page.locator(".drawer").get_by_role("button", name="Listo").click(); page.wait_for_timeout(300)
+
+        print("12c3. Seguimiento: hilo con comentarios por fecha, periodicidad y «toca revisar»")
+        _al = db(page, "ac_alumnos")[0]; _nom = f"{_al['apellidos']}, {_al['nombre']}"
+        ir(page, "ac_seguimiento")
+        page.get_by_role("tab", name="Seguimientos de alumnos").click(); page.wait_for_timeout(300)
+        page.get_by_role("button", name="+ Nuevo").click(); page.wait_for_timeout(300)
+        dr = page.locator(".drawer")
+        dr.get_by_role("button", name="Abrir seguimiento").click(); page.wait_for_timeout(300)
+        check(not db(page, "ac_seguimientos"), "no se abre sin alumno ni motivo")
+        dr.get_by_placeholder("Escribe apellido o nombre…").fill(_nom)
+        dr.get_by_placeholder("Motivo del seguimiento", exact=False).fill("Adaptación al grupo")
+        dr.locator("input[type=number]").fill("2"); dr.locator("input[type=number]").dispatch_event("input")
+        dr.locator("select").last.select_option("semanas")
+        dr.get_by_placeholder("Primer comentario (opcional)").fill("Llega tímido")
+        dr.get_by_role("button", name="Abrir seguimiento").click(); page.wait_for_timeout(600)
+        _sg = db(page, "ac_seguimientos")
+        check(len(_sg) == 1 and _sg[0]["alumno_id"] == _al["id"] and _sg[0]["periodo_valor"] == 2 and _sg[0]["periodo_unidad"] == "semanas" and _sg[0]["proxima"], "seguimiento abierto con periodicidad y próxima revisión")
+        check(len([a for a in db(page, "ac_anotaciones") if a.get("seguimiento_id") == _sg[0]["id"]]) == 1, "el primer comentario cuelga del seguimiento")
+        # añadir otro comentario en otra fecha
+        page.locator("table.ac-tabla tbody tr", has_text="Adaptación al grupo").click(); page.wait_for_timeout(500)
+        dr = page.locator(".drawer")
+        dr.get_by_placeholder("Escribe un comentario…").fill("Ya habla con compañeros")
+        dr.locator(".ac-nueva-nota input[type=date]").fill("2026-11-20")
+        dr.get_by_role("button", name="Añadir comentario").click(); page.wait_for_timeout(600)
+        _cs = [a for a in db(page, "ac_anotaciones") if a.get("seguimiento_id") == _sg[0]["id"]]
+        check(len(_cs) == 2 and {a["fecha"] for a in _cs} >= {"2026-11-20"}, "varios comentarios en fechas distintas en el mismo seguimiento")
+        check("Ya habla con compañeros" in dr.inner_text() and "Llega tímido" in dr.inner_text(), "el panel muestra el hilo de comentarios")
+        # forzar que toque revisar
+        page.evaluate("() => { window.__mock.db.ac_seguimientos[0].proxima = '2020-01-01'; }")
+        page.keyboard.press("Escape"); page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_resumen"); ir(page, "ac_seguimiento")
+        page.get_by_role("tab", name="Seguimientos de alumnos").click(); page.wait_for_timeout(400)
+        check("toca revisar" in page.locator("table.ac-tabla").inner_text().lower(), "la lista marca «Toca revisar» cuando vence la fecha")
+        # en la ficha del alumno
+        ir(page, "ac_alumnos")
+        page.locator("table.ac-tabla tbody tr", has_text=_al["apellidos"]).first.click(); page.wait_for_timeout(700)
+        check("Adaptación al grupo" in page.locator(".drawer").inner_text(), "la ficha del alumno muestra sus seguimientos")
+        page.keyboard.press("Escape")
+        # cerrar
+        ir(page, "ac_seguimiento"); page.get_by_role("tab", name="Seguimientos de alumnos").click(); page.wait_for_timeout(300)
+        page.locator("table.ac-tabla tbody tr", has_text="Adaptación al grupo").click(); page.wait_for_timeout(500)
+        page.locator(".drawer").get_by_role("button", name="Cerrar seguimiento").click(); page.wait_for_timeout(500)
+        check(db(page, "ac_seguimientos")[0]["estado"] == "cerrado" and db(page, "ac_seguimientos")[0]["proxima"] is None, "al cerrar el seguimiento se quita la próxima revisión")
+        page.keyboard.press("Escape")
 
         print("13. sin scroll lateral en las pantallas con tablas")
         for r in ["ac_resumen", "ac_remesas", "ac_alumnos", "ac_pagos", "ac_grupos", "ac_calendario", "ac_tareas", "ac_biblioteca", "ac_recogidas", "tr_portal", "tr_contrato", "tr_horas", "tr_documentos", "tr_equipo"]:

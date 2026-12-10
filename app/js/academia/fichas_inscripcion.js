@@ -1,6 +1,7 @@
 // Fichas de inscripción: todas las fichas de los alumnos en un sitio, con estadística de quién no la ha entregado o actualizado este curso.
 // Los archivos ya están en OneDrive (carpeta «Fichas de Inscripcion\<curso>»): se relacionan con cada alumno por el número del nombre del
 // archivo (o por el nombre), sin abrirlos. «Sin archivo = sin ficha».
+import { guardarV } from '../vista.js';
 import { h, clear, cargando, toast, confirmar, fmtFecha, normalizar } from '../ui.js';
 import * as api from './api.js';
 import * as od from '../onedrive.js';
@@ -21,6 +22,9 @@ export async function abrirDoc(doc) {
 
 // Sincroniza la carpeta de OneDrive con la base de datos: crea el registro de cada archivo nuevo (relacionado con su alumno), quita los de
 // archivos que ya no están en la carpeta y deja marcados los que hay que revisar. Nunca toca los archivos de OneDrive.
+// Solo valen las fichas del curso 2026-27; las carpetas de cursos anteriores están obsoletas y se ignoran
+export const CURSO_FICHAS = '2026-27';
+
 export async function sincronizarFichas(ctx) {
   const carpeta = carpetaDe(ctx);
   if (!carpeta) throw new Error('Todavía no se ha indicado la carpeta de fichas de este centro.');
@@ -28,7 +32,7 @@ export async function sincronizarFichas(ctx) {
   const cursos = ctx.state.cursos || [];
   const cursoDe = new Map(cursos.map((c) => [claveCurso(c.nombre), c.id]));
   const enCarpeta = new Map(); // ruta -> { archivo, curso_id }
-  for (const c of listado) for (const a of c.archivos) enCarpeta.set('od:' + a.id, { a, curso_id: cursoDe.get(claveCurso(c.curso)) || null });
+  for (const c of listado) if (claveCurso(c.curso) === CURSO_FICHAS) for (const a of c.archivos) enCarpeta.set('od:' + a.id, { a, curso_id: cursoDe.get(claveCurso(c.curso)) || null });
   const existentes = new Map(docs.filter((d) => d.origen === 'carpeta').map((d) => [d.ruta, d]));
   const nuevas = []; let sinRelacion = 0; let revisar = 0;
   for (const [ruta, { a, curso_id }] of enCarpeta) {
@@ -75,19 +79,26 @@ export function pintarDocsAlumno(el, alumno, ctx, curso) {
   pintar().catch((ex) => clear(el, h('div', { class: 'muted small' }, 'No se han podido cargar los documentos: ' + ex.message)));
 }
 
-// ---------- pestaña «Fichas de inscripción» ----------
+// Selector «Lista / Fichas de inscripción» que se pone en la cabecera de Alumnos (las fichas viven dentro de Alumnos, no son pestaña)
+export function segAlumnos(actual) {
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['lista', 'Lista de alumnos'], ['fichas', 'Fichas de inscripción']].map(([k, l]) =>
+    h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(actual === k), onclick: () => { guardarV('alumnos.vista', k); refrescar(); } }, l)));
+  return seg;
+}
+// ---------- vista «Fichas de inscripción» (dentro de Alumnos) ----------
 export async function renderFichasInscripcion(view, ctx) {
   clear(view, cargando());
-  const curso = ctx.cursoActual();
+  const curso = (ctx.state.cursos || []).find((c) => claveCurso(c.nombre) === CURSO_FICHAS) || ctx.cursoActual();
   const edita = ctx.edita('ac_alumnos');
   const [alumnos, insc, docs] = await Promise.all([api.alumnos(), api.inscripciones(curso.id), api.alumnoDocs()]);
   const cursos = ctx.state.cursos || [];
   const cursoNom = new Map(cursos.map((c) => [c.id, c.nombre]));
   const porId = new Map(alumnos.map((a) => [a.id, a]));
   const inscritos = alumnos.filter((a) => a.estado === 'inscrito' && Number(a.num) >= 1 && insc.some((i) => i.alumno_id === a.id));
-  const fichas = docs.filter((d) => d.tipo === TIPO_FICHA);
+  const cursoOk = new Set(cursos.filter((c) => claveCurso(c.nombre) === CURSO_FICHAS).map((c) => c.id));
+  const fichas = docs.filter((d) => d.tipo === TIPO_FICHA && (d.origen !== 'carpeta' || cursoOk.has(d.curso_id)));
   const deAlumno = (id) => fichas.filter((d) => d.alumno_id === id);
-  const filas = inscritos.map((a) => { const f = deAlumno(a.id); return { a, ahora: f.filter((d) => d.curso_id === curso.id), antes: f.filter((d) => d.curso_id !== curso.id) }; });
+  const filas = inscritos.map((a) => { const f = deAlumno(a.id); return { a, ahora: f.filter((d) => d.curso_id === curso.id), antes: [] }; });
   const con = filas.filter((x) => x.ahora.length);
   const sin = filas.filter((x) => !x.ahora.length);
   const sinPeroAntes = sin.filter((x) => x.antes.length);
@@ -118,7 +129,6 @@ export async function renderFichasInscripcion(view, ctx) {
           { t: 'Nº', v: (x) => String(x.a.num), s: (x) => Number(x.a.num), num: true },
           { t: 'Alumno', v: (x) => abrirAlumno(x.a), s: (x) => nombreAlumno(x.a) },
           { t: 'Situación', v: (x) => (x.antes.length ? pill('Sin actualizar', 'warn') : pill('Sin ficha', 'off')), s: (x) => (x.antes.length ? 'Sin actualizar' : 'Sin ficha') },
-          { t: 'Ficha de curso anterior', v: (x) => enlaces(x.antes), s: (x) => (x.antes.length ? x.antes.map((d) => cursoNom.get(d.curso_id) || '').join(', ') : '') },
         ], sin, { vacio: 'Todos los inscritos tienen su ficha de este curso. 🎉' }));
     } else if (f.vista === 'con') {
       clear(cont, tabla([
@@ -151,7 +161,7 @@ export async function renderFichasInscripcion(view, ctx) {
     }
   }
   clear(view,
-    cabecera('Fichas de inscripción', `Curso ${curso.nombre} · el archivo manda: si no está en la carpeta, no hay ficha`, btnSync),
+    cabecera('Alumnos', `Fichas de inscripción del curso ${CURSO_FICHAS} · el archivo manda: si no está en la carpeta, no hay ficha`, segAlumnos('fichas'), btnSync),
     nota,
     h('div', { class: 'kpi-row kpi-4', style: 'margin-bottom:6px' },
       kpi('Inscritos', String(inscritos.length), `alumnos de ${curso.nombre}`),
