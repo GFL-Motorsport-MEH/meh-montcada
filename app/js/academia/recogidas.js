@@ -63,7 +63,8 @@ export async function renderRecogidas(view, ctx) {
       ...(vista === 'dia' ? [{ t: 'Hora', v: (r) => hhmm(r.hora_recogida) }] : [{ t: 'Días', v: (r) => diasTxt(r.dias) }, { t: 'Hora', v: (r) => hhmm(r.hora_recogida) }]),
       { t: 'Alumno', v: (r) => h('strong', {}, nombreAlumno(r.alumno)) }, { t: 'Servicio', v: (r) => servicioTxt(r.servicio) }, { t: 'Centro', v: (r) => r.centro || '' },
       { t: 'Recoge', v: (r) => (r.sale_solo ? pill('sale solo', 'warn') : quienes(r).join(' · ') || h('span', { class: 'muted' }, 'sin autorizados')) },
-      { t: 'Alergias / notas', v: (r) => [r.alumno?.intolerancias, r.observaciones].filter(Boolean).join(' · ') },
+      { t: 'Alergias', s: (r) => r.alumno?.intolerancias || '', v: (r) => r.alumno?.intolerancias || '' },
+      { t: 'Notas', s: (r) => r.observaciones || '', v: (r) => r.observaciones || '' },
       { t: 'Firma', v: (r) => (r.autorizacion_firmada ? pill('firmada', 'ok') : pill('falta', 'bad')) },
       { t: 'Documentos', s: (r) => (faltaDoc(r) ? 'falta' : 'completos'), v: (r) => h('span', { class: 'ac-fila', style: 'gap:6px' }, DOCS.map((d) => iconoDoc(r, d, ctxDocs))) },
     ];
