@@ -196,7 +196,7 @@ function pintarShell() {
   clear(root, h('div', { class: 'page' }, cabecera, avisoFormEl, viewEl));
   clear(cabecera,
     h('header', { class: 'topbar' },
-      h('div', { class: 'brand' }, h('div', { class: 'brand-mark', 'aria-hidden': 'true' }, 'M'),
+      h('div', { class: 'brand' }, h('img', { class: 'brand-logo', src: '/logo.png', alt: 'My English House', width: 40, height: 40 }),
         h('div', {}, h('div', { class: 'brand-name' }, h('span', { class: 'nombre-largo' }, 'My English House — Montcada'), h('span', { class: 'nombre-corto' }, 'MEH Montcada')), h('div', { class: 'brand-sub' }, 'Gestión y contabilidad'))),
       ctx.soloEscaner() ? null : modulosEl,
       h('div', { class: 'header-controls' }, ctx.soloEscaner() ? null : centroSelect(), ctx.soloEscaner() ? null : cursoSel,

@@ -405,8 +405,24 @@ try:
         expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("summary")).to_contain_text("por hacer")
         page.locator(".ac-rcam-hecho").get_by_role("button", name="✓").click(); page.wait_for_timeout(400)
         check(not [c for c in db(page, "ac_remesa_cambios") if c.get("auto")][0].get("hecho_at"), "desmarcar «Hecho» lo deja pendiente otra vez")
+        # cada cambio crea su tarea (área Domiciliaciones y pagos) y «Hecho» la cierra
+        tar = [t for t in db(page, "ac_tareas") if str(t.get("origen", "")).startswith("remesa_cambio:")]
+        check(len(tar) == 1 and tar[0]["area"] == "pagos" and "Cambio de cuota" in tar[0]["titulo"], "el cambio de cuota crea su tarea en Tareas (Domiciliaciones y pagos)")
+        # tipos de cambio propios: se añaden a la lista
+        panel = page.locator(".ac-rresumen", has_text="Cambios del mes")
+        panel.locator("input[aria-label='Nuevo tipo de cambio']").fill("Nuevo mandato"); panel.get_by_role("button", name="＋ Añadir tipo").click(); page.wait_for_timeout(400)
+        check(any(x["lista"] == "remesa_cambio_tipos" and x["valor"] == "Nuevo mandato" for x in db(page, "ac_listas")), "se pueden añadir tipos de cambio a la lista")
+        check(page.locator("#remcam-tipos option[value='Nuevo mandato']").count() == 1, "el tipo nuevo sale en el desplegable de «Cambio»")
+        # cambio de IBAN: crea tarea y, al finalizar, recuerda cambiarlo también en la ficha
+        f2 = page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").nth(1)
+        f2.locator("input[placeholder='Cambio…']").fill("Cambio de IBAN"); f2.locator("input[placeholder='Cambio…']").dispatch_event("change"); page.wait_for_timeout(500)
+        check(len([t for t in db(page, "ac_tareas") if str(t.get("origen", "")).startswith("remesa_cambio:")]) == 2, "el cambio de IBAN también crea su tarea")
+        page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").nth(1).get_by_role("button", name="○ Hecho").click()
+        expect(page.get_by_role("alertdialog")).to_contain_text("también el IBAN en la ficha")
+        page.get_by_role("button", name="Entendido").click()
+        check([t for t in db(page, "ac_tareas") if "IBAN" in t["titulo"]][0]["estado"] == "hecha", "«Hecho» en Cambios del mes cierra también la tarea")
         page.get_by_role("button", name="＋ Añadir línea").click()
-        expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr")).to_have_count(4)
+        expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr")).to_have_count(4)  # 2 líneas + 2 blancas (mínimo 3 → 1 blanca + 1 añadida)
         page.evaluate("([id, n]) => { window.__mock.db.ac_alumnos.find((a) => a.id === id).num = n; }", [ins["alumno_id"], num0])
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_alumnos"); ir(page, "ac_remesas")
