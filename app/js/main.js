@@ -509,13 +509,18 @@ async function arrancar() {
   const session = await db.getSession();
   if (!session) return renderLogin(root, { onLogin: arrancar });
   state.session = session;
+  // Todo lo que no depende del perfil se pide a la vez que el perfil (antes eran ~6 viajes uno detrás de otro, ~2-3 s al abrir)
+  const lanzar = (p) => { p.catch(() => {}); return p; }; // si se sale antes de usarlo (perfil inactivo, contraseña provisional) no queda un error suelto
+  const pRoles = lanzar(Promise.all([db.getRoles(), db.getPermisosRoles()]));
+  const pDatos = lanzar(Promise.all([db.getCursos(), db.getTaxonomia(), db.getCentros().catch(() => [])]));
+  const pPrefs = lanzar(Promise.all([cargarPrefsTabs(), cargarAjustes(), cargarOrdenes()]));
   const perfil = await db.getPerfil(session.user.id);
   if (!perfil || !perfil.activo) {
     return renderPendiente(root, { email: session.user.email, onReintentar: arrancar });
   }
   state.perfil = perfil;
   fijarUsuario(perfil.id);
-  const [roles, filasPermisos] = await Promise.all([db.getRoles(), db.getPermisosRoles()]);
+  const [roles, filasPermisos] = await pRoles;
   state.roles = roles;
   state.permisos = crearPermisos(perfil.rol, filasPermisos);
   if (perfil.debe_cambiar_password) {
@@ -526,7 +531,7 @@ async function arrancar() {
   }
   document.body.classList.toggle('solo-lectura', ctx.soloLectura());
   document.body.classList.toggle('rol-escaner', ctx.soloEscaner());
-  const [cursos, taxonomia, centros] = await Promise.all([db.getCursos(), db.getTaxonomia(), db.getCentros().catch(() => [])]);
+  const [cursos, taxonomia, centros] = await pDatos;
   state.centros = centros;
   try { const c = localStorage.getItem(LS_CENTRO); state.centroId = centros.some((x) => x.id === c) ? c : ''; } catch { state.centroId = ''; }
   // una persona limitada a un centro solo trabaja en él: no puede cambiarlo ni ver «todos»
@@ -538,10 +543,8 @@ async function arrancar() {
   if (!state.cursosVisibles.length) state.cursosVisibles = cursos;
   state.taxonomia = taxonomia;
   state.cursoId = ctx.soloEscaner() ? (cursos.find((c) => c.fecha_inicio <= hoy && hoy <= c.fecha_fin) || state.cursosVisibles.at(-1))?.id : await elegirCurso();
-  await cargarPrefsTabs();
-  await cargarAjustes();
+  await pPrefs; // pestañas, ajustes y orden de tablas ya se pidieron arriba
   if (!window.location.hash.replace('#', '').replace('/', '') && ajustes().inicio !== 'ultimo') irAModulo(ajustes().inicio);
-  await cargarOrdenes();
   state.arrancado = true;
   historial.vaciar();
   if (/access_token=|type=/.test(window.location.hash)) history.replaceState(null, '', '#/panel');
