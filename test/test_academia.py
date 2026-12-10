@@ -395,6 +395,10 @@ try:
         fila2 = page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").nth(1)   # ya guardada: se repinta con el nombre y se sigue escribiendo
         expect(fila2.locator(".ac-rcam-nom")).to_contain_text("Foz")
         fila2.locator("textarea[placeholder='Info (nuevo IBAN, etc.)…']").fill("ES00 1111"); fila2.locator("textarea[placeholder='Info (nuevo IBAN, etc.)…']").dispatch_event("change"); page.wait_for_timeout(400)
+        ta = fila2.locator("textarea[placeholder='Info (nuevo IBAN, etc.)…']"); h1 = ta.evaluate("e => e.offsetHeight")
+        ta.fill("x" * 400); page.wait_for_timeout(200); h2 = ta.evaluate("e => e.offsetHeight")
+        check(h2 > h1 * 1.6, f"Info: una línea y crece sola si se escribe mucho ({h1}→{h2} px)")
+        ta.fill("ES00 1111"); ta.dispatch_event("change"); page.wait_for_timeout(300)
         check(any(c.get("info") == "ES00 1111" and not c.get("auto") and c["alumno_id"] == ins["alumno_id"] for c in db(page, "ac_remesa_cambios")), "una línea de «Cambios del mes» se guarda con el ID del alumno y su info")
         # un clic marca el cambio como hecho y guarda quién y cuándo; otro clic lo desmarca
         fh = page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").first

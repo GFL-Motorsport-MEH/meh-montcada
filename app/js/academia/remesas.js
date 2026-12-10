@@ -238,6 +238,8 @@ export async function renderRemesas(view, ctx) {
   const candidatos = () => alumnos.filter((a) => a.estado === 'inscrito' || doms.some((d) => d.alumno_id === a.id)).sort((x, y) => Number(x.num) - Number(y.num));
   const porNum = (v) => { const t = String(v || '').trim().replace(',', '.'); return t ? alumnos.find((a) => String(a.num) === t || (Number(a.num) === Number(t) && t !== '')) || null : null; };
   const dinero = (n) => fmtEUR2(Number(n || 0));
+  // el campo Info ocupa una línea y crece solo (2, 3… líneas) si se escribe mucho
+  const autoalto = (t) => { const aj = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; }; t.addEventListener('input', aj); requestAnimationFrame(aj); setTimeout(aj, 150); return t; };
   const TIPOS_BASE = ['Cambio de IBAN', 'Cambio de cuota', 'Cambio de remesa', 'Baja', 'Alta', 'Devolución', 'Otro'];
   const tiposTodos = () => [...new Set([...TIPOS_BASE, ...tiposPropios])];
   const esIban = (t) => /iban|n[uú]mero de cuenta|cuenta bancaria/i.test(t || '');
@@ -283,7 +285,7 @@ export async function renderRemesas(view, ctx) {
       const nom = h('td', { class: 'ac-rcam-nom' }, a ? nombreAlumno(a) : '');
       const id = h('input', { type: 'text', class: 'cell', list: 'remcam-ids', value: a ? String(a.num) : '', placeholder: 'ID…', disabled: !editor, style: 'width:80px', 'aria-label': 'ID del alumno' });
       const cambio = h('input', { type: 'text', class: 'cell', value: r.cambio || '', placeholder: 'Cambio…', disabled: !editor, list: 'remcam-tipos', style: 'width:100%;min-width:140px' });
-      const info = h('textarea', { class: 'cell', rows: 3, placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:380px;min-height:64px;resize:vertical' }); info.value = r.info || '';
+      const info = autoalto(h('textarea', { class: 'cell', rows: 1, placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:480px;resize:none;overflow:hidden;line-height:1.35' })); info.value = r.info || '';
       id.addEventListener('change', async () => {
         const nuevo = porNum(id.value);
         if (id.value.trim() && !nuevo) { toast('No existe ningún alumno con ese ID', 'error'); id.value = a ? String(a.num) : ''; return; }
@@ -310,7 +312,7 @@ export async function renderRemesas(view, ctx) {
       const nom = h('td', { class: 'ac-rcam-nom' });
       const id = h('input', { type: 'text', class: 'cell', list: 'remcam-ids', placeholder: 'ID…', disabled: !editor, style: 'width:80px', 'aria-label': 'ID del alumno' });
       const cambio = h('input', { type: 'text', class: 'cell', placeholder: 'Cambio…', disabled: !editor, list: 'remcam-tipos', style: 'width:100%;min-width:140px' });
-      const info = h('textarea', { class: 'cell', rows: 3, placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:380px;min-height:64px;resize:vertical' });
+      const info = autoalto(h('textarea', { class: 'cell', rows: 1, placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:480px;resize:none;overflow:hidden;line-height:1.35' }));
       let creada = false;
       const crear = async () => {
         if (creada) return;
