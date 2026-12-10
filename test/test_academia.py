@@ -396,6 +396,15 @@ try:
         expect(fila2.locator(".ac-rcam-nom")).to_contain_text("Foz")
         fila2.locator("input[placeholder='Info (nuevo IBAN, etc.)…']").fill("ES00 1111"); fila2.locator("input[placeholder='Info (nuevo IBAN, etc.)…']").dispatch_event("change"); page.wait_for_timeout(400)
         check(any(c.get("info") == "ES00 1111" and not c.get("auto") and c["alumno_id"] == ins["alumno_id"] for c in db(page, "ac_remesa_cambios")), "una línea de «Cambios del mes» se guarda con el ID del alumno y su info")
+        # un clic marca el cambio como hecho y guarda quién y cuándo; otro clic lo desmarca
+        fh = page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").first
+        fh.get_by_role("button", name="○ Hecho").click(); page.wait_for_timeout(400)
+        hh = [c for c in db(page, "ac_remesa_cambios") if c.get("auto")][0]
+        check(bool(hh.get("hecho_at")) and bool(hh.get("hecho_por")) and hh.get("hecho_por_nombre") is not None, "marcar «Hecho» guarda quién y cuándo")
+        expect(page.locator(".ac-rcam-hecho")).to_have_count(1)
+        expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("summary")).to_contain_text("por hacer")
+        page.locator(".ac-rcam-hecho").get_by_role("button", name="✓").click(); page.wait_for_timeout(400)
+        check(not [c for c in db(page, "ac_remesa_cambios") if c.get("auto")][0].get("hecho_at"), "desmarcar «Hecho» lo deja pendiente otra vez")
         page.get_by_role("button", name="＋ Añadir línea").click()
         expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr")).to_have_count(4)
         page.evaluate("([id, n]) => { window.__mock.db.ac_alumnos.find((a) => a.id === id).num = n; }", [ins["alumno_id"], num0])

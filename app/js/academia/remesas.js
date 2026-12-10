@@ -4,7 +4,7 @@
 // Tres vistas: Remesas (lo ya procesado), Pendientes (alumnos nuevos o que pasan a domiciliación) y Archivados (ya no pagan por domiciliación).
 // Arriba, el resumen de remesas y el botón «REMESAS ENVIADAS - mes X», que guarda lo enviado al banco para comparar cuando entren los pagos.
 import { vista as vistaEstado, vincular, escuchar, crearAviso, busqueda } from '../vista.js';
-import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, hoyISO, normalizar, MESES, capitalizar, descargarCSV } from '../ui.js';
+import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, fmtFechaHora, hoyISO, normalizar, MESES, capitalizar, descargarCSV } from '../ui.js';
 import * as api from './api.js';
 import { cabecera, pill, sel, nombreAlumno } from './kit.js';
 import { compararRemesaPagos } from './remesas_vs_pagos.js';
@@ -274,7 +274,14 @@ export async function renderRemesas(view, ctx) {
       info.addEventListener('change', () => guardar(r, { info: info.value.trim() || null }));
       const quitar = h('button', { class: 'ac-rbtn', type: 'button', disabled: !editor, title: 'Quitar esta línea', 'aria-label': 'Quitar línea', onclick: async () => {
         try { await api.del('ac_remesa_cambios', r.id); camMes = camMes.filter((x) => x.id !== r.id); pintarCambios(); } catch (ex) { toast(ex.message, 'error'); } } }, '✕');
-      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio, r.auto ? h('span', { class: 'pill', style: 'margin-left:6px', title: 'Añadido solo al cambiar la cuota en Pagos o en la ficha' }, 'auto') : null), h('td', {}, info), h('td', { class: 'center' }, quitar));
+      const hecho = h('button', { class: r.hecho_at ? 'btn small' : 'btn ghost small', type: 'button', disabled: !editor, style: 'white-space:nowrap',
+        title: r.hecho_at ? 'Hecho: pulsa para desmarcarlo' : 'Marcar como hecho (se guarda quién y cuándo)',
+        onclick: async () => {
+          const yo = ctx.state.perfil;
+          await guardar(r, r.hecho_at ? { hecho_at: null, hecho_por: null, hecho_por_nombre: null } : { hecho_at: new Date().toISOString(), hecho_por: yo.id, hecho_por_nombre: yo.nombre || yo.email || null });
+          pintarCambios(); } }, r.hecho_at ? `✓ ${[r.hecho_por_nombre, fmtFechaHora(r.hecho_at)].filter(Boolean).join(' · ')}` : '○ Hecho');
+      const tr = h('tr', { class: r.hecho_at ? 'ac-rcam-hecho' : '', style: r.hecho_at ? 'opacity:.6' : '' }, h('td', {}, id), nom, h('td', {}, cambio, r.auto ? h('span', { class: 'pill', style: 'margin-left:6px', title: 'Añadido solo al cambiar la cuota en Pagos o en la ficha' }, 'auto') : null), h('td', {}, info), h('td', {}, hecho), h('td', { class: 'center' }, quitar));
+      return tr;
     };
     // línea en blanco: se guarda en cuanto se escribe algo
     const blanca = () => {
@@ -293,15 +300,15 @@ export async function renderRemesas(view, ctx) {
       };
       id.addEventListener('change', () => { const a = porNum(id.value); nom.textContent = a ? nombreAlumno(a) : ''; crear(); });
       cambio.addEventListener('change', crear); info.addEventListener('change', crear);
-      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio), h('td', {}, info), h('td'));
+      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio), h('td', {}, info), h('td'), h('td'));
     };
     const tipos = h('datalist', { id: 'remcam-tipos' }, ['Nuevo IBAN', 'Cambio de cuota', 'Cambio de remesa', 'Baja', 'Alta', 'Devolución', 'Otro'].map((t) => h('option', { value: t })));
     const cuerpo = h('tbody', {}, filas.map(fila), Array.from({ length: blancas }, blanca));
     const mas = h('button', { class: 'btn small', type: 'button', disabled: !editor, onclick: () => { extra += 1; pintarCambios(); } }, '＋ Añadir línea');
     const det = h('details', { class: 'card ac-rresumen', open: (() => { try { return localStorage.getItem('remesas_cambios') !== '0'; } catch { return true; } })() },
-      h('summary', {}, h('strong', {}, 'Cambios del mes'), h('span', { class: 'muted small' }, ` · ${capitalizar(mes)} · ${filas.length} ${filas.length === 1 ? 'cambio' : 'cambios'}`)),
+      h('summary', {}, h('strong', {}, 'Cambios del mes'), h('span', { class: 'muted small' }, ` · ${capitalizar(mes)} · ${filas.length} ${filas.length === 1 ? 'cambio' : 'cambios'}${filas.length ? ` (${filas.filter((r) => !r.hecho_at).length} por hacer)` : ''}`)),
       dl, tipos,
-      h('div', { class: 'table-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info', 'Hecho'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
       h('div', { style: 'margin-top:6px' }, mas));
     det.addEventListener('toggle', () => { try { localStorage.setItem('remesas_cambios', det.open ? '1' : '0'); } catch { /* sin almacenamiento */ } });
     clear(cambiosEl, det);
