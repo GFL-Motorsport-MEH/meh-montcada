@@ -87,7 +87,8 @@ export async function renderRemesas(view, ctx) {
   activarLeyendas();
   const curso = ctx.cursoActual();
   const editor = ctx.edita('ac_remesas') || ctx.edita('ac_pagos');
-  const [lista0, doms0, alumnos, insc, cambios, envios0, notas0, cuotas0] = await Promise.all([api.remesasLista(), api.domiciliaciones(), api.alumnos(), api.inscripciones(curso.id), api.cuotaCambios(curso.id), api.remesaEnvios(curso.id), api.domiNotas().catch(() => []), api.cuotas(curso.id).catch(() => [])]);
+  const [lista0, doms0, alumnos, insc, cambios, envios0, notas0, cuotas0, camMes0] = await Promise.all([api.remesasLista(), api.domiciliaciones(), api.alumnos(), api.inscripciones(curso.id), api.cuotaCambios(curso.id), api.remesaEnvios(curso.id), api.domiNotas().catch(() => []), api.cuotas(curso.id).catch(() => []), api.remesaCambios(curso.id).catch(() => null)]);
+  let camMes = camMes0 ? [...camMes0] : null; // null = la tabla aún no existe (migración 0152): el apartado no se muestra
   let cuotasPagos = [...cuotas0];
   let lista = [...lista0]; let doms = [...doms0]; let envios = [...envios0]; const notas = [...notas0];
   // última remesa ya enviada del curso y sus líneas: las cuotas de la próxima remesa se comparan con ella
@@ -228,6 +229,84 @@ export async function renderRemesas(view, ctx) {
       lst.map((n, i) => h('button', { class: 'ac-nota-b', type: 'button', title: `${fmtFH(n.created_at)}${n.editado_el ? ' (editado ' + fmtFH(n.editado_el) + ')' : ''}: ${n.texto}`, onclick: () => abrirNotas(x.a) }, String(i + 1))),
       h('button', { class: 'ac-nota-b mas', type: 'button', disabled: !editor, title: 'Añadir cambio/comentario', 'aria-label': 'Añadir cambio o comentario', onclick: () => abrirNotas(x.a, { nuevo: true }) }, '＋'));
   };
+
+
+  // ---------- «Cambios del mes»: ID alumno / Nombre / Cambio / Info (entre el resumen y el listado) ----------
+  const cambiosEl = h('div');
+  const MIN_LINEAS = 3; let extra = 0; let sincronizando = false;
+  const candidatos = () => alumnos.filter((a) => a.estado === 'inscrito' || doms.some((d) => d.alumno_id === a.id)).sort((x, y) => Number(x.num) - Number(y.num));
+  const porNum = (v) => { const t = String(v || '').trim().replace(',', '.'); return t ? alumnos.find((a) => String(a.num) === t || (Number(a.num) === Number(t) && t !== '')) || null : null; };
+  const dinero = (n) => fmtEUR2(Number(n || 0));
+  // cuota que cambia de un mes a otro (en Pagos o en la ficha): entra sola aquí, además de salir en «Pendientes de procesar»
+  async function sincronizarAuto() {
+    if (!camMes || !editor || sincronizando || !cambiosPor.size) return false;
+    sincronizando = true; let nuevo = false;
+    try {
+      for (const [id, c] of cambiosPor) {
+        const ya = camMes.some((r) => r.auto && r.alumno_id === id && r.mes === c.mes && Math.abs(Number(r.anterior) - c.anterior) < 0.005 && Math.abs(Number(r.nueva) - c.nueva) < 0.005);
+        if (ya) continue;
+        try { camMes.push(await api.ins('ac_remesa_cambios', { curso_id: curso.id, mes: c.mes, alumno_id: id, cambio: 'Cambio de cuota', info: `${dinero(c.anterior)} → ${dinero(c.nueva)}`, auto: true, anterior: c.anterior, nueva: c.nueva })); nuevo = true; } catch { /* se reintenta al volver a abrir */ }
+      }
+    } finally { sincronizando = false; }
+    return nuevo;
+  }
+  function pintarCambios() {
+    if (!camMes) { clear(cambiosEl); return; }
+    const mes = mesSel.value;
+    const filas = camMes.filter((r) => r.mes === mes);
+    const blancas = Math.max(0, MIN_LINEAS - filas.length) + extra;
+    const dl = h('datalist', { id: 'remcam-ids' }, candidatos().map((a) => h('option', { value: String(a.num) }, nombreAlumno(a))));
+    const guardar = async (r, parche) => {
+      try { Object.assign(r, await api.upd('ac_remesa_cambios', r.id, parche)); } catch (ex) { toast(ex.message, 'error'); }
+    };
+    const fila = (r) => {
+      const a = r.alumno_id ? alPor.get(r.alumno_id) : null;
+      const nom = h('td', { class: 'ac-rcam-nom' }, a ? nombreAlumno(a) : '');
+      const id = h('input', { type: 'text', class: 'cell', list: 'remcam-ids', value: a ? String(a.num) : '', placeholder: 'ID…', disabled: !editor, style: 'width:80px', 'aria-label': 'ID del alumno' });
+      const cambio = h('input', { type: 'text', class: 'cell', value: r.cambio || '', placeholder: 'Cambio…', disabled: !editor, list: 'remcam-tipos', style: 'width:100%;min-width:140px' });
+      const info = h('input', { type: 'text', class: 'cell', value: r.info || '', placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:200px' });
+      id.addEventListener('change', async () => {
+        const nuevo = porNum(id.value);
+        if (id.value.trim() && !nuevo) { toast('No existe ningún alumno con ese ID', 'error'); id.value = a ? String(a.num) : ''; return; }
+        await guardar(r, { alumno_id: nuevo ? nuevo.id : null }); pintarCambios();
+      });
+      cambio.addEventListener('change', () => guardar(r, { cambio: cambio.value.trim() || null }));
+      info.addEventListener('change', () => guardar(r, { info: info.value.trim() || null }));
+      const quitar = h('button', { class: 'ac-rbtn', type: 'button', disabled: !editor, title: 'Quitar esta línea', 'aria-label': 'Quitar línea', onclick: async () => {
+        try { await api.del('ac_remesa_cambios', r.id); camMes = camMes.filter((x) => x.id !== r.id); pintarCambios(); } catch (ex) { toast(ex.message, 'error'); } } }, '✕');
+      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio, r.auto ? h('span', { class: 'pill', style: 'margin-left:6px', title: 'Añadido solo al cambiar la cuota en Pagos o en la ficha' }, 'auto') : null), h('td', {}, info), h('td', { class: 'center' }, quitar));
+    };
+    // línea en blanco: se guarda en cuanto se escribe algo
+    const blanca = () => {
+      const nom = h('td', { class: 'ac-rcam-nom' });
+      const id = h('input', { type: 'text', class: 'cell', list: 'remcam-ids', placeholder: 'ID…', disabled: !editor, style: 'width:80px', 'aria-label': 'ID del alumno' });
+      const cambio = h('input', { type: 'text', class: 'cell', placeholder: 'Cambio…', disabled: !editor, list: 'remcam-tipos', style: 'width:100%;min-width:140px' });
+      const info = h('input', { type: 'text', class: 'cell', placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:200px' });
+      let creada = false;
+      const crear = async () => {
+        if (creada) return;
+        const a = porNum(id.value);
+        if (id.value.trim() && !a) { toast('No existe ningún alumno con ese ID', 'error'); id.value = ''; return; }
+        if (!a && !cambio.value.trim() && !info.value.trim()) return;
+        creada = true;
+        try { camMes.push(await api.ins('ac_remesa_cambios', { curso_id: curso.id, mes, alumno_id: a ? a.id : null, cambio: cambio.value.trim() || null, info: info.value.trim() || null })); if (extra > 0) extra -= 1; pintarCambios(); } catch (ex) { creada = false; toast(ex.message, 'error'); }
+      };
+      id.addEventListener('change', () => { const a = porNum(id.value); nom.textContent = a ? nombreAlumno(a) : ''; crear(); });
+      cambio.addEventListener('change', crear); info.addEventListener('change', crear);
+      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio), h('td', {}, info), h('td'));
+    };
+    const tipos = h('datalist', { id: 'remcam-tipos' }, ['Nuevo IBAN', 'Cambio de cuota', 'Cambio de remesa', 'Baja', 'Alta', 'Devolución', 'Otro'].map((t) => h('option', { value: t })));
+    const cuerpo = h('tbody', {}, filas.map(fila), Array.from({ length: blancas }, blanca));
+    const mas = h('button', { class: 'btn small', type: 'button', disabled: !editor, onclick: () => { extra += 1; pintarCambios(); } }, '＋ Añadir línea');
+    const det = h('details', { class: 'card ac-rresumen', open: (() => { try { return localStorage.getItem('remesas_cambios') !== '0'; } catch { return true; } })() },
+      h('summary', {}, h('strong', {}, 'Cambios del mes'), h('span', { class: 'muted small' }, ` · ${capitalizar(mes)} · ${filas.length} ${filas.length === 1 ? 'cambio' : 'cambios'}`)),
+      dl, tipos,
+      h('div', { class: 'table-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
+      h('div', { style: 'margin-top:6px' }, mas));
+    det.addEventListener('toggle', () => { try { localStorage.setItem('remesas_cambios', det.open ? '1' : '0'); } catch { /* sin almacenamiento */ } });
+    clear(cambiosEl, det);
+  }
+  async function cargarCambios() { pintarCambios(); if (await sincronizarAuto()) pintarCambios(); }
 
   // ---------- IBAN (se modifica aquí y también en la ficha del responsable) ----------
   function editarIban(x) {
@@ -626,7 +705,7 @@ export async function renderRemesas(view, ctx) {
   if (f.mes && MESES.includes(f.mes)) mesSel.value = f.mes;
   marcarMeses(); etiquetaBtn();
   mesSel.setAttribute('aria-label', 'Mes');
-  mesSel.addEventListener('change', async () => { f.mes = mesSel.value; mesCalc = mesSel.value; calc(); etiquetaBtn(); await cargarLineas(); await pintarResumen(); pintarVista(); });
+  mesSel.addEventListener('change', async () => { f.mes = mesSel.value; mesCalc = mesSel.value; extra = 0; calc(); etiquetaBtn(); await cargarLineas(); await pintarResumen(); pintarVista(); pintarCambios(); });
   btnEnviadas.addEventListener('click', async () => {
     const mes = mesSel.value; calc();
     const rems = lista.map((r) => ({ r, l: cuentaRemesa(r) })).filter((x) => x.l.length);
@@ -665,8 +744,8 @@ export async function renderRemesas(view, ctx) {
   await cargarLineas();
   clear(view,
     cabecera(`Remesas · ${curso.nombre}`, 'Domiciliaciones por remesa. El mes elegido arriba manda: los meses ya enviados se editan sin afectar al resto', btnGestion, mesSel, btnEnviadas, csv, h('a', { class: 'btn ghost small', href: '#/ac_remesas_mensuales' }, 'Remesas mensuales (antiguo)')),
-    resumenEl, tabsEl,
+    resumenEl, cambiosEl, tabsEl,
     h('div', { class: 'filters filters-2', style: 'gap:8px;flex-wrap:wrap' }, busca, filtrosMain, chk('Solo cuota distinta a la última remesa enviada', 'soloCambios')),
     avisoF, statsEl, listaEl);
-  pintarResumen(); pintarGestion(); pintarVista();
+  pintarResumen(); pintarGestion(); pintarVista(); cargarCambios();
 }

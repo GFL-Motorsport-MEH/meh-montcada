@@ -36,7 +36,7 @@ export function faltantesAlumno(a, priv = null) {
 export async function renderAlumnos(view, ctx) {
   clear(view, cargando());
   const curso = ctx.cursoActual();
-  const [alumnos, gruposAl0, insc, ls, grupos0, vinc] = await Promise.all([api.alumnos(), api.gruposDeAlumnos(curso.id), api.inscripciones(curso.id), api.listas(), api.grupos(curso.id), api.vinculos().catch(() => [])]);
+  const [alumnos, gruposAl0, insc, ls, grupos0, vinc, bajasTodas] = await Promise.all([api.alumnos(), api.gruposDeAlumnos(curso.id), api.inscripciones(curso.id), api.listas(), api.grupos(curso.id), api.vinculos().catch(() => []), api.bajas().catch(() => [])]);
   // DNI de los responsables: solo lo ve quien puede ver Pagos (tabla privada)
   const dniPor = new Map();
   if (ctx.ve('ac_pagos')) { try { for (const p of await api.privados([...new Set(alumnos.map((x) => x.responsable?.id).filter(Boolean))])) dniPor.set(p.responsable_id, p.dni); } catch { /* sin permiso: no se avisa del DNI */ } }
@@ -151,8 +151,24 @@ export async function renderAlumnos(view, ctx) {
   const buscar = vincular(f, 'q', h('input', { type: 'search', placeholder: 'Buscar por alumno, colegio, responsable, teléfono o nº…', 'aria-label': 'Buscar', oninput: (ev) => { f.q = ev.target.value; pintar(); } }));
   const hayHermanos = alumnos.some((a) => esActivo(a) && fam.resumen(a.id, descPor).activos >= 2);
   const btnEditar = editaAl ? h('button', { class: 'btn small', type: 'button', 'aria-pressed': 'false', title: 'Cambiar los datos directamente en la tabla', onclick: (ev) => { f.editar = !f.editar; ev.currentTarget.setAttribute('aria-pressed', String(f.editar)); ev.currentTarget.classList.toggle('primary', f.editar); ev.currentTarget.textContent = f.editar ? '✓ Terminar edición' : '✎ Editar en tabla'; pintar(); } }, '✎ Editar en tabla') : null;
+  // Resumen del curso: matriculados hoy frente a las matrículas del curso y sus bajas
+  const alPor = new Map(alumnos.map((x) => [x.id, x]));
+  const delCurso = insc.map((i) => alPor.get(i.alumno_id)).filter(Boolean);
+  const nEstado = (e) => delCurso.filter((x) => x.estado === e).length;
+  const matriculados = nEstado('inscrito'), prematr = nEstado('prematricula'), bajasEstado = nEstado('baja'), antiguos = nEstado('antiguo');
+  const bajasCurso = bajasTodas.filter((b) => (!curso.fecha_inicio || b.fecha_baja >= curso.fecha_inicio) && (!curso.fecha_fin || b.fecha_baja <= curso.fecha_fin));
+  const matriculas = delCurso.length;
+  const sinRegistro = bajasEstado - bajasCurso.length; // alumnos en estado «baja» sin su baja registrada (o al revés)
+  const kpi = (l, v, sub, cls = '') => h('div', { class: `card kpi ${cls}` }, h('div', { class: 'label' }, l), h('div', { class: 'value' }, v), sub ? h('div', { class: 'sub' }, sub) : null);
+  const resumenCurso = h('div', { class: 'kpi-row kpi-4', style: 'margin-bottom:10px' },
+    kpi('Matriculados ahora', String(matriculados), prematr ? `+ ${prematr} en pre-matrícula` : 'alumnos inscritos'),
+    kpi('Matrículas del curso', String(matriculas), `${curso.nombre}: todos los que se han matriculado, con las bajas`),
+    kpi('Bajas del curso', String(bajasCurso.length), matriculas ? `${(bajasCurso.length * 100 / matriculas).toFixed(1).replace('.', ',')} % de las matrículas` : ''),
+    kpi('Cuadre', matriculas === matriculados + prematr + bajasEstado + antiguos ? '✓' : '⚠',
+      `${matriculas} matrículas = ${matriculados} matriculados + ${bajasEstado} bajas${prematr ? ` + ${prematr} pre-matrícula` : ''}${antiguos ? ` + ${antiguos} antiguos` : ''}${sinRegistro ? ` · ${Math.abs(sinRegistro)} ${sinRegistro > 0 ? 'bajas sin registrar en Bajas' : 'bajas registradas de alumnos que no figuran como baja'}` : ''}`, sinRegistro ? 'warn' : ''));
   clear(view,
     cabecera('Alumnos', null, btnEditar, editaAl ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEscaneo((pre) => abrirFicha(null, ctx, recargar, pre)) }, '📷 Desde foto') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_cambio_curso' }, 'Cambio de curso') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_importar' }, 'Importar del Excel') : null, editaAl ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirFicha(null, ctx, recargar) }, '+ Nuevo alumno') : null),
+    resumenCurso,
     contador,
     h('div', { class: 'filters filters-6' },
       buscar,
