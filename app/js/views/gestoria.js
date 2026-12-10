@@ -320,7 +320,7 @@ async function renderGestoria(cont, ctx) {
       if (!carpeta) archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.pdf`, datos: crearPdfTablas(hs, { titulo: `${n} ${etiqueta}`, cabecera, leyenda }) });
     };
     await xlsx('Resumen gestoria', [{ nombre: 'Resumen', filas: rs.resumen }, { nombre: 'Gastos por categoria', filas: rs.categorias }, { nombre: 'Proveedores', filas: rs.proveedores, fondos: rs.fondosProv }, { nombre: 'Alertas', filas: rs.alertas, fondos: rs.fondosAl }]);
-    await xlsx('Gastos', [{ nombre: 'Gastos', filas: hojas.gastos, fondos: hojas.fondosGastos, anchos: [11, 22, 14, 28, 14, 11, 30, 12, 22] }]);
+    await xlsx('Gastos', [{ nombre: 'Gastos', filas: hojas.gastos, fondos: hojas.fondosGastos, anchos: hojas.gastos[0].length === 9 ? [10.5, 19, 12, 25, 12, 11.5, 28, 11, 25] : [10.5, 20, 12, 26, 13, 11.5, 29, 28] }]);
     await xlsx('Ingresos', [{ nombre: 'Facturas emitidas', filas: hojas.ingresos }]);
     await xlsx('Conciliacion bancaria', [{ nombre: hojas.gastoPago.nombre, filas: hojas.gastoPago.filas, fondos: hojas.gastoPago.fondos, anchos: [27, 40, 12, 40, 12, 12, 24] }, { nombre: 'Conciliación', filas: hojas.conciliacion, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Abonos', filas: hojas.abonos },
       { nombre: 'Factura en varios pagos', filas: hojas.variosPagos, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Pago de varias facturas', filas: hojas.variosFacturas, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Sin factura', filas: hojas.ignorados }]);

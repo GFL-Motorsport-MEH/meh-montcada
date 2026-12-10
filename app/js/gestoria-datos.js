@@ -41,7 +41,22 @@ export function etiquetaArchivo(periodos) {
 }
 
 // ---------- gastos ----------
-export const fechaGasto = (g) => g.fecha_factura || g.fecha_pago || '';
+// Fecha de pago: la del pago conciliado en el banco (la última si hay varios); si no está conciliado, la que tenga el gasto
+const FECHA_PAGO = new WeakMap(), FECHA_CONTABLE = new WeakMap();
+export const fechaPagoGasto = (g) => FECHA_PAGO.get(g) ?? (g.fecha_pago || '');
+const MESES_NOMBRE = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+// Fecha contable (mes al que se imputa): primero el mes elegido a mano en el gasto; si no, la fecha de pago; si no, la de la factura
+function calcularFechaGasto(g, pago) {
+  const ref = pago || g.fecha_factura || g.fecha_pago || '';
+  const mi = MESES_NOMBRE.indexOf(String(g.mes || '').trim().toLowerCase());
+  if (mi < 0 || !ref) return ref || g.fecha_factura || '';
+  if (Number(ref.slice(5, 7)) - 1 === mi) return ref;
+  // otro año: se elige el que deja el mes elegido más cerca de la fecha de referencia
+  const y0 = Number(ref.slice(0, 4)), r = y0 * 12 + Number(ref.slice(5, 7)) - 1;
+  const y = [y0 - 1, y0, y0 + 1].reduce((mejor, y1) => (Math.abs(y1 * 12 + mi - r) < Math.abs(mejor * 12 + mi - r) ? y1 : mejor), y0);
+  return `${y}-${String(mi + 1).padStart(2, '0')}-${String(Math.min(Number(ref.slice(8, 10)) || 1, 28)).padStart(2, '0')}`;
+}
+export const fechaGasto = (g) => FECHA_CONTABLE.get(g) ?? calcularFechaGasto(g, g.fecha_pago || '');
 export const enviado = (g) => String(g.fiscontal) === 'True';
 // Gasto sin factura = sin enlace a la factura y sin marcar "sin factura" (como Mod_FaltaFacturas)
 // Las comisiones del banco no necesitan factura: basta con que salgan en el extracto (la gestoría las pasa a su cuenta de comisiones)
@@ -85,6 +100,14 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
   const ps = ordenar(periodos?.length ? periodos : [periodo]);
   const desde = rangoPeriodo(ps[0])[0], hasta = rangoPeriodo(ps[ps.length - 1])[1];
   const sel = new Set(ps);
+  // fechas de pago (de la conciliación) y fechas contables de todos los gastos
+  const movPorId = new Map(movimientos.map((m) => [m.id, m]));
+  for (const g of gastos) {
+    const fechas = enlaces.filter((e) => e.gasto_id === g.id).map((e) => movPorId.get(e.movimiento_id)?.fecha).filter(Boolean).sort();
+    const pago = fechas.length ? fechas[fechas.length - 1] : (g.fecha_pago || '');
+    FECHA_PAGO.set(g, pago);
+    FECHA_CONTABLE.set(g, calcularFechaGasto(g, pago));
+  }
   const enSel = (f) => !!f && sel.has(f.slice(0, 7));
   // gastos del periodo: solo los que no se han enviado antes (salvo que se pidan todos)
   const gSel = gastos.filter((g) => enSel(fechaGasto(g)) && num(g.cantidad) !== 0);
@@ -301,11 +324,14 @@ export function hojasPaquete(d, ctx) {
   const centro = (id) => ctx.tituloCentro?.(ctx.state.centros.find((c) => c.id === id)?.nombre || '') || '';
   const marca = (g) => (d.gViejosIncl.includes(g) ? 'Sí (anterior al trimestre)' : d.gAnt.includes(g) ? 'Sí' : '');
   const varios = (ctx.state.centros || []).length > 1;
-  const gastos = [['Fecha factura', 'Empresa', 'Nº factura', 'Concepto', 'Categoría', 'Importe', 'Pago en el banco', 'Factura', 'Notas'],
-    ...d.lista.map((g) => [g.fecha_factura || '', g.empresa || '', g.factura_nr || '', g.concepto || '', nombreCat(ctx, g)?.nombre || g.categoria_texto || '', num(g.cantidad),
-      `${g.fecha_pago ? `${fmtFecha(g.fecha_pago)}${g.metodo_pago ? ` · ${g.metodo_pago}` : ''}\n` : ''}${estadoBanco(g, d)}`,
-      g.sin_factura ? 'Sin factura' : esGastoComision(g) && !String(g.link_factura || '').trim() ? 'Comisión (extracto)' : /^(storage|od):/.test(String(g.link_factura || '')) ? 'En el ZIP' : (g.link_factura || 'FALTA'),
-      [esAbono(g) ? 'ABONO / NOTA DE CRÉDITO (importe negativo)' : '', marca(g) ? `Mes anterior sin enviar${d.gViejosIncl.includes(g) ? ' (anterior al trimestre)' : ''}` : '', varios ? centro(g.centro_id) : '', g.comentarios || ''].filter(Boolean).join('\n')])];
+  const factura = (g) => g.sin_factura ? 'Sin factura' : esGastoComision(g) && !String(g.link_factura || '').trim() ? 'Comisión (extracto)' : /^(storage|od):/.test(String(g.link_factura || '')) ? 'En el ZIP' : (g.link_factura || 'FALTA');
+  const mesContable = (g) => (fechaGasto(g).slice(0, 7) !== String(g.fecha_factura || '').slice(0, 7) && g.fecha_factura ? `Contabilizado en ${capitalizar(NOMBRES_MES[Number(fechaGasto(g).slice(5, 7)) - 1] || '')} ${fechaGasto(g).slice(0, 4)}` : '');
+  const gastos = [['Fecha factura', 'Empresa', 'Nº factura', 'Concepto', 'Categoría', 'Importe', 'Pago en el banco', 'Centro', 'Notas'],
+    ...d.lista.map((g) => [g.fecha_factura || fechaGasto(g), g.empresa || '', g.factura_nr || '', g.concepto || '', nombreCat(ctx, g)?.nombre || g.categoria_texto || '', num(g.cantidad),
+      `${fechaPagoGasto(g) ? `${fmtFecha(fechaPagoGasto(g))}${g.metodo_pago ? ` · ${g.metodo_pago}` : ''}\n` : ''}${estadoBanco(g, d)}`,
+      varios ? centro(g.centro_id) : '',
+      [`Factura: ${factura(g)}`, esAbono(g) ? 'ABONO / NOTA DE CRÉDITO (importe negativo)' : '', mesContable(g), marca(g) ? `Mes anterior sin enviar${d.gViejosIncl.includes(g) ? ' (anterior al trimestre)' : ''}` : '', g.comentarios || ''].filter(Boolean).join('\n')])];
+  if (!varios) for (const f of gastos) f.splice(7, 1); // un solo centro: sin columna Centro
   const fondosGastos = [null, ...d.lista.map((g) => (faltaFactura(g) ? 'rojo' : d.sinPago.includes(g) ? 'amarillo' : null))];
   gastos.push([], ['', '', '', '', 'TOTAL', d.lista.reduce((s, g) => s + num(g.cantidad), 0)]);
   const ingresos = [['Nº factura', 'Nº recibo', 'Fecha operación', 'Fecha pago', 'Alumno', 'Centro', 'Descripción', 'Método de pago', 'Base', 'IVA', 'Total'],
