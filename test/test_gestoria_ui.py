@@ -12,7 +12,7 @@ TMP = pathlib.Path(tempfile.mkdtemp())
 
 def g(i, empresa, cant, f, **kw):
     r = {"id": f"g{i}", "curso_id": "cu1", "centro_id": "cen-montcada", "empresa": empresa, "cantidad": cant, "fecha_factura": f, "fecha_pago": f, "check_banca": False,
-         "link_factura": "storage:x.pdf", "metodo_pago": "Tarjeta", "sin_factura": False, "revisado": True, "fiscontal": "False", "mes": "noviembre",
+         "link_factura": "storage:x.pdf", "metodo_pago": "Tarjeta", "sin_factura": False, "revisado": True, "fiscontal": "False", "mes": ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"][int(f[5:7]) - 1],
          "categoria_id": "c2", "subcategoria_id": "s2", "concepto": f"Concepto {empresa}", "pago": "True", "updated_at": "2026-11-06T00:00:00Z"}
     r.update(kw); return r
 gastos = [g(1, "Acme SL", 100, "2026-11-05", nif="B123"), g(2, "Previntegral", 50, "2026-11-10", fiscontal="True", fiscontal_fecha="2026-12-01", factura_nr="P2026/15444"),

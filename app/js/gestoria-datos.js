@@ -367,7 +367,7 @@ export function hojasPaquete(d, ctx) {
     ['Gastos del periodo (por fecha de factura)', facturasGasto, `${d.gSel.length} facturas · lo que corresponde al periodo, se haya pagado ya o no`],
     ['   de los cuales nóminas', nominas, ''],
     ['Gastos pagados dentro del periodo', pagadoGastos, 'Según el pago conciliado en el banco (o la fecha de pago si no está enlazado)'],
-    ['   Facturas del periodo que se pagan después', r2(facturasGasto - pagadoGastos), 'Sin pago conciliado todavía o pagadas en otro mes'],
+    ['   Facturas del periodo que se pagan después', r2(facturasGasto - pagadoGastos), 'Aún sin pago en el banco o pagadas otro mes. La Seguridad Social se paga a mes vencido (día 30 del mes siguiente) y el IRPF cada trimestre'],
     ['Salidas en los bancos (sin traspasos entre cuentas)', bancoOut, ''],
     ...(traspOut ? [['   Traspasos enviados a otras cuentas (no son gastos)', traspOut, 'Marcados como ignorados en Conciliación']] : []),
     ['Diferencia pagado según gastos - salidas del banco', r2(pagadoGastos - bancoOut), 'Pagos en efectivo, cargos sin factura, pagos de meses anteriores, etc.'],
