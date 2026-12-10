@@ -55,7 +55,7 @@ function abrir(t, { alumnos, profes, curso, ctx, recargar }) {
         const texto = [fila.motivo && `Motivo: ${fila.motivo}`, fila.acuerdos && `Acuerdos: ${fila.acuerdos}`].filter(Boolean).join('\n') || 'Tutoría realizada.';
         const previas = (await api.anotaciones(elegido.id)).filter((n) => n.tutoria_id === tut.id);
         if (previas.length) await api.upd('ac_anotaciones', previas[0].id, { texto, fecha: fila.fecha, profesora_id: fila.profesora_id });
-        else await api.ins('ac_anotaciones', { alumno_id: elegido.id, tipo: 'tutoría', texto, fecha: fila.fecha, profesora_id: fila.profesora_id, tutoria_id: tut.id });
+        else await api.ins('ac_anotaciones', { alumno_id: elegido.id, seguimiento_id: (await api.hiloGeneral(elegido.id).catch(() => null))?.id ?? null, tipo: 'tutoría', texto, fecha: fila.fecha, profesora_id: fila.profesora_id, tutoria_id: tut.id });
       }
       toast('Tutoría guardada'); d.cerrar(); recargar();
     } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }

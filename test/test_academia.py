@@ -649,6 +649,8 @@ try:
         page.locator(".drawer label.field", has_text="Motivo").locator("textarea").fill("Revisar nivel")
         page.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(600)
         check(len(db(page, "ac_tutorias")) == 1 and len(db(page, "ac_anotaciones")) == 1 and db(page, "ac_anotaciones")[0]["tipo"] == "tutoría", "tutoría hecha crea anotación enlazada")
+        _an = db(page, "ac_anotaciones")[0]; _hg = [x for x in db(page, "ac_seguimientos") if x["id"] == _an.get("seguimiento_id")]
+        check(len(_hg) == 1 and _hg[0]["titulo"] == "Seguimiento general", "la anotación de la tutoría cae en el «Seguimiento general» del alumno")
         print("10b. formularios: crear uno, procesar una respuesta como tutoría")
         page.evaluate("""() => { const m = window.__mock.db; m.ac_formularios.push({ id: 'f-tut', slug: 'tutoria', titulo: 'Solicitud de tutoría', tipo: 'tutoria', activo: true, campos: [
           { id: 'alumno', tipo: 'texto', etiqueta: 'Nombre del alumno' }, { id: 'tema', tipo: 'textarea', etiqueta: 'Tema' }, { id: 'disponibilidad', tipo: 'rejilla', etiqueta: 'Día y hora', filas: ['12:00'], columnas: ['Lunes'] }] });
@@ -1076,18 +1078,19 @@ try:
         print("12c3. Seguimiento: hilo con comentarios por fecha, periodicidad y «toca revisar»")
         _al = db(page, "ac_alumnos")[0]; _nom = f"{_al['apellidos']}, {_al['nombre']}"
         ir(page, "ac_seguimiento")
-        page.get_by_role("tab", name="Seguimientos de alumnos").click(); page.wait_for_timeout(300)
+        page.get_by_role("tab", name="Seguimiento de alumnos").click(); page.wait_for_timeout(300)
+        check(page.get_by_role("tab", name="Anotaciones de alumnos").count() == 0, "ya no hay «Anotaciones de alumnos» aparte: todo está en Seguimiento de alumnos")
         page.get_by_role("button", name="+ Nuevo").click(); page.wait_for_timeout(300)
-        dr = page.locator(".drawer")
+        dr = page.locator(".drawer"); _n0 = len(db(page, "ac_seguimientos"))
         dr.get_by_role("button", name="Abrir seguimiento").click(); page.wait_for_timeout(300)
-        check(not db(page, "ac_seguimientos"), "no se abre sin alumno ni motivo")
+        check(len(db(page, "ac_seguimientos")) == _n0, "no se abre sin alumno ni motivo")
         dr.get_by_placeholder("Escribe apellido o nombre…").fill(_nom)
         dr.get_by_placeholder("Motivo del seguimiento", exact=False).fill("Adaptación al grupo")
         dr.locator("input[type=number]").fill("2"); dr.locator("input[type=number]").dispatch_event("input")
         dr.locator("select").last.select_option("semanas")
         dr.get_by_placeholder("Primer comentario (opcional)").fill("Llega tímido")
         dr.get_by_role("button", name="Abrir seguimiento").click(); page.wait_for_timeout(600)
-        _sg = db(page, "ac_seguimientos")
+        _sg = [x for x in db(page, "ac_seguimientos") if x["titulo"] != "Seguimiento general"]
         check(len(_sg) == 1 and _sg[0]["alumno_id"] == _al["id"] and _sg[0]["periodo_valor"] == 2 and _sg[0]["periodo_unidad"] == "semanas" and _sg[0]["proxima"], "seguimiento abierto con periodicidad y próxima revisión")
         check(len([a for a in db(page, "ac_anotaciones") if a.get("seguimiento_id") == _sg[0]["id"]]) == 1, "el primer comentario cuelga del seguimiento")
         # añadir otro comentario en otra fecha
@@ -1100,10 +1103,10 @@ try:
         check(len(_cs) == 2 and {a["fecha"] for a in _cs} >= {"2026-11-20"}, "varios comentarios en fechas distintas en el mismo seguimiento")
         check("Ya habla con compañeros" in dr.inner_text() and "Llega tímido" in dr.inner_text(), "el panel muestra el hilo de comentarios")
         # forzar que toque revisar
-        page.evaluate("() => { window.__mock.db.ac_seguimientos[0].proxima = '2020-01-01'; }")
+        page.evaluate("() => { window.__mock.db.ac_seguimientos.find((x) => x.titulo !== 'Seguimiento general').proxima = '2020-01-01'; }")
         page.keyboard.press("Escape"); page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_resumen"); ir(page, "ac_seguimiento")
-        page.get_by_role("tab", name="Seguimientos de alumnos").click(); page.wait_for_timeout(400)
+        page.get_by_role("tab", name="Seguimiento de alumnos").click(); page.wait_for_timeout(400)
         check("toca revisar" in page.locator("table.ac-tabla").inner_text().lower(), "la lista marca «Toca revisar» cuando vence la fecha")
         # en la ficha del alumno
         ir(page, "ac_alumnos")
@@ -1111,10 +1114,10 @@ try:
         check("Adaptación al grupo" in page.locator(".drawer").inner_text(), "la ficha del alumno muestra sus seguimientos")
         page.keyboard.press("Escape")
         # cerrar
-        ir(page, "ac_seguimiento"); page.get_by_role("tab", name="Seguimientos de alumnos").click(); page.wait_for_timeout(300)
+        ir(page, "ac_seguimiento"); page.get_by_role("tab", name="Seguimiento de alumnos").click(); page.wait_for_timeout(300)
         page.locator("table.ac-tabla tbody tr", has_text="Adaptación al grupo").click(); page.wait_for_timeout(500)
         page.locator(".drawer").get_by_role("button", name="Cerrar seguimiento").click(); page.wait_for_timeout(500)
-        check(db(page, "ac_seguimientos")[0]["estado"] == "cerrado" and db(page, "ac_seguimientos")[0]["proxima"] is None, "al cerrar el seguimiento se quita la próxima revisión")
+        check(_sg[0]["id"] in [x["id"] for x in db(page, "ac_seguimientos") if x["estado"] == "cerrado" and x["proxima"] is None], "al cerrar el seguimiento se quita la próxima revisión")
         page.keyboard.press("Escape")
 
         print("13. sin scroll lateral en las pantallas con tablas")
