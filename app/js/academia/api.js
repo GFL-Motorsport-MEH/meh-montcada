@@ -183,7 +183,12 @@ export async function contarFormNuevas() {
 }
 export const formRespuestas = (formId) => memo('formresp' + formId, () => all('ac_formulario_respuestas', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('formulario_id', formId)));
 export const anotaciones = (alumnoId) => memo('anot' + (alumnoId || ''), async () => delCentro(await all('ac_anotaciones', '*, alumno:ac_alumnos(id,apellidos,nombre), profesora:ac_profesoras(id,nombre)', alumnoId ? (q) => q.eq('alumno_id', alumnoId) : undefined)));
-export const seguimientos = () => memo('segs', async () => delCentro(await all('ac_seguimientos', '*, alumno:ac_alumnos(id,apellidos,nombre), responsable:profiles(id,nombre)')));
+// el responsable se resuelve con la lista de usuarios (ac_seguimientos tiene dos claves a profiles: responsable y creador, y el «embed» sería ambiguo)
+export const seguimientos = () => memo('segs', async () => {
+  const [filas, us] = await Promise.all([all('ac_seguimientos', '*, alumno:ac_alumnos(id,apellidos,nombre)'), usuarios().catch(() => [])]);
+  const por = new Map(us.map((u) => [u.id, u]));
+  return (await delCentro(filas)).map((x) => ({ ...x, responsable: por.get(x.responsable_id) ? { id: x.responsable_id, nombre: por.get(x.responsable_id).nombre } : null }));
+});
 export const prestamos = () => memo('prestamos', async () => delCentro(await all('ac_prestamos', '*, alumno:ac_alumnos(id,apellidos,nombre)')));
 export const bibItems = () => memo('bibitems', () => all('ac_biblioteca_items'));
 export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio)', (q) => q.eq('curso_id', curso))));

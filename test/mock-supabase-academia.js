@@ -39,7 +39,7 @@ const REL = {
   ac_prestamos: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] },
   ac_formulario_respuestas: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] }, ac_tutorias: { alumno: ['ac_alumnos', 'alumno_id', 'uno'], profesora: ['ac_profesoras', 'profesora_id', 'uno'] },
   ac_anotaciones: { alumno: ['ac_alumnos', 'alumno_id', 'uno'], profesora: ['ac_profesoras', 'profesora_id', 'uno'] },
-  ac_seguimientos: { alumno: ['ac_alumnos', 'alumno_id', 'uno'], responsable: ['profiles', 'responsable_id', 'uno'] },
+  ac_seguimientos: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] },
 };
 Object.assign(db, { al_studyclub_config: [{ id: 1, dias: [1, 2, 3, 4], hora_inicio: '20:10:00', hora_fin: '20:40:00', plazas: 6, profesora_id: null, semanas_adelante: 8 }], al_studyclub_sesiones: [], al_studyclub_reservas: [], al_studyclub_ics: [], al_evaluaciones: [], al_tareas_extra: [], al_informes: [], al_mensajes: [], al_documentos_familia: [], al_actividades: [], al_actividad_inscritos: [], al_teens_grupos: [], al_teens_alumnos: [], al_teens_notas: [], al_teens_config: [] });
 REL.al_studyclub_sesiones = { profesora: ['ac_profesoras', 'profesora_id', 'uno'] };
