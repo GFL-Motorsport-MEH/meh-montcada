@@ -489,6 +489,7 @@ export function textoLeeme({ d, nombre, etiqueta, envios = [], notas = [], falta
   if (notasEnvio.length) lineas.push('NOTAS DEL ENVÍO', ...notasEnvio.map((x) => (d.periodos.length > 1 ? `${nombrePeriodo(x.p)}: ${x.n}` : x.n)), '');
   const nm = notas.filter((n) => d.periodos.includes(n.periodo));
   if (nm.length) lineas.push('NOTAS', ...nm.map((n) => `- ${d.periodos.length > 1 ? `${nombrePeriodo(n.periodo)}: ` : ''}${n.texto}${n.hecho ? ' (hecho)' : ''}`), '');
+  lineas.push('ORDEN DE LOS ARCHIVOS', '1. Banco (carpeta) · 2. Resumen gestoria · 3. Balance · 4. Gastos · 5. Ingresos (con la comparación Banco vs Facturación vs Pagos reales) · 6. Conciliacion bancaria · 7. Facturas gastos (ZIP) · 8. LEEME', '');
   lineas.push('QUÉ GASTOS INCLUYE',
     `- Solo gastos que no se habían enviado antes a la gestoría: ${d.gMes.length} del periodo${d.gAnt.length ? ` + ${d.gAnt.length} de meses anteriores sin enviar` : ''}.`,
     ...(d.gEnviados.length && !d.gMes.some(enviado) ? [`- ${d.gEnviados.length} gastos del periodo ya se enviaron en un envío anterior y no se repiten.`] : []),

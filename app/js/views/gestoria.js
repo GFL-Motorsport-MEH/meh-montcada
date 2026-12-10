@@ -308,6 +308,8 @@ async function renderGestoria(cont, ctx) {
     }
     toast('Preparando el paquete…');
     const base = `Gestoria ${etiqueta}`;
+    // orden fijo de los archivos del paquete: 1 bancos, 2 resumen, 3 balance, 4 gastos, 5 ingresos, 6 conciliación, 7 facturas, 8 LEEME
+    const NUM = { 'Resumen gestoria': 2, Balance: 3, Gastos: 4, Ingresos: 5, 'Conciliacion bancaria': 6 };
     const archivos = [];
     const hojas = hojasPaquete(d, ctx), rs = hojasResumen(d, ctx, todosGastos());
     const LEYENDA = { rojo: 'Falta algo', amarillo: 'Revisar / parcial', verde: 'Correcto', gris: 'Explicado' };
@@ -315,9 +317,9 @@ async function renderGestoria(cont, ctx) {
       const usados = new Set(hs.flatMap((x) => x.fondos || []).filter(Boolean));
       const leyenda = Object.entries(LEYENDA).filter(([k]) => usados.has(k));
       const cabecera = `My English House · ${n} · Periodo: ${nombre}`;
-      archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.xlsx`, datos: await crearXlsx(hs, { cabecera, leyenda }).arrayBuffer() });
+      archivos.push({ nombre: `${base}/${carpeta}${carpeta ? '' : `${NUM[n]}. `}${n} ${etiqueta}.xlsx`, datos: await crearXlsx(hs, { cabecera, leyenda }).arrayBuffer() });
       // cada Excel (menos los del banco, que ya llevan su PDF de movimientos) también en PDF para imprimir: vertical o apaisado según su ancho
-      if (!carpeta) archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.pdf`, datos: crearPdfTablas(hs, { titulo: `${n} ${etiqueta}`, cabecera, leyenda }) });
+      if (!carpeta) archivos.push({ nombre: `${base}/${carpeta}${carpeta ? '' : `${NUM[n]}. `}${n} ${etiqueta}.pdf`, datos: crearPdfTablas(hs, { titulo: `${n} ${etiqueta}`, cabecera, leyenda }) });
     };
     await xlsx('Resumen gestoria', [{ nombre: 'Resumen', filas: rs.resumen }, { nombre: 'Gastos por categoria', filas: rs.categorias }, { nombre: 'Proveedores', filas: rs.proveedores, fondos: rs.fondosProv }, { nombre: 'Alertas', filas: rs.alertas, fondos: rs.fondosAl }]);
     await xlsx('Gastos', [{ nombre: 'Gastos', filas: hojas.gastos, fondos: hojas.fondosGastos, anchos: hojas.gastos[0].length === 9 ? [10.5, 19, 12, 25, 12, 11.5, 28, 11, 25] : [10.5, 20, 12, 26, 13, 11.5, 29, 28] }]);
@@ -359,25 +361,25 @@ async function renderGestoria(cont, ctx) {
         facturas.push({ nombre: poner(orig, ext, g), datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() });
       } catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${ex.message}`); }
     }
-    if (facturas.length) archivos.push({ nombre: `${base}/Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
+    if (facturas.length) archivos.push({ nombre: `${base}/7. Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
     // banco: Excel (todos los movimientos, en orden cronológico), PDF y N43 de cada cuenta
-    for (const l of (quiere('Banco') ? hojasBanco(d) : [])) await xlsx(`Banco ${limpio(l.nombre)}`, l.hojas, 'Banco/');
+    for (const l of (quiere('Banco') ? hojasBanco(d) : [])) await xlsx(`Banco ${limpio(l.nombre)}`, l.hojas, '1. Banco/');
     for (const x of (quiere('Banco') ? d.porCuenta : [])) {
       for (const e of x.extractos) for (const [k, n, tipo] of [['archivo_pdf', 'nombre_pdf', 'pdf'], ['archivo_n43', 'nombre_n43', 'n43']]) {
         if (!e[k]) continue;
         const ext = tipo === 'pdf' ? 'pdf' : ((e[n] || '').match(/\.(\w{2,4})$/) || [, 'n43'])[1];
-        try { archivos.push({ nombre: `${base}/Banco/${limpio(x.cuenta.nombre)} ${e.fecha_desde} a ${e.fecha_hasta}.${ext}`, datos: await (await db.descargarArchivo('gestoria', e[k])).arrayBuffer() }); }
+        try { archivos.push({ nombre: `${base}/1. Banco/${limpio(x.cuenta.nombre)} ${e.fecha_desde} a ${e.fecha_hasta}.${ext}`, datos: await (await db.descargarArchivo('gestoria', e[k])).arrayBuffer() }); }
         catch (ex) { errores.push(`Extracto ${x.cuenta.nombre}: ${ex.message}`); }
       }
       // sin PDF subido que cubra el periodo: se genera un listado con los movimientos importados
-      if (!x.pdf && x.usable) archivos.push({ nombre: `${base}/Banco/${limpio(x.cuenta.nombre)} ${d.desde} a ${d.hasta} (generado).pdf`, datos: pdfExtracto(d, x) });
+      if (!x.pdf && x.usable) archivos.push({ nombre: `${base}/1. Banco/${limpio(x.cuenta.nombre)} ${d.desde} a ${d.hasta} (generado).pdf`, datos: pdfExtracto(d, x) });
       // sin N43 subido que cubra el periodo: se genera con los movimientos importados
-      if (!x.n43 && x.usable) archivos.push({ nombre: `${base}/Banco/${nombreN43(x, d).replace(/\.n43$/, ' (generado).n43')}`, datos: x.n43gen.texto });
+      if (!x.n43 && x.usable) archivos.push({ nombre: `${base}/1. Banco/${nombreN43(x, d).replace(/\.n43$/, ' (generado).n43')}`, datos: x.n43gen.texto });
     }
-    archivos.push({ nombre: `${base}/LEEME.txt`, datos: textoLeeme({ d, nombre, etiqueta, envios, notas, faltan, errores }) });
+    archivos.push({ nombre: `${base}/8. LEEME.txt`, datos: textoLeeme({ d, nombre, etiqueta, envios, notas, faltan, errores }) });
     if (solo) { // archivos sueltos: solo los que pidió, con su nombre (varios → un ZIP pequeño)
       const rel = (a) => a.nombre.slice(base.length + 1);
-      const pide = { Resumen: 'Resumen gestoria', Gastos: 'Gastos ', Ingresos: 'Ingresos', Conciliacion: 'Conciliacion bancaria', Balance: 'Balance', Facturas: 'Facturas gastos', Banco: 'Banco/', Leeme: 'LEEME' }[solo];
+      const pide = { Resumen: '2. Resumen gestoria', Gastos: '4. Gastos ', Ingresos: '5. Ingresos', Conciliacion: '6. Conciliacion bancaria', Balance: '3. Balance', Facturas: '7. Facturas gastos', Banco: '1. Banco/', Leeme: '8. LEEME' }[solo];
       const sel = archivos.filter((a) => rel(a).startsWith(pide));
       if (!sel.length) { toast('No hay nada que descargar de esto en el periodo.', 'error'); return; }
       if (sel.length === 1) descargarBlob(new Blob([sel[0].datos]), rel(sel[0]).split('/').pop());
