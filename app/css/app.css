@@ -232,7 +232,7 @@ input.cell {
 input.cell:hover { border-color: var(--border); }
 input.cell:focus { background: var(--surface); border-color: var(--accent); outline: none; }
 input.cell.saving { opacity: .5; }
-textarea.cell { border: 1px solid transparent; border-radius: 0; background: transparent; padding: 7px 8px; font: 13px var(--font-body, inherit); display: block; box-sizing: border-box; }
+textarea.cell { border: 1px solid transparent; border-radius: 0; background: transparent; padding: 7px 8px; font: 13px var(--font-body, inherit); display: block; min-height: 0; box-sizing: border-box; }
 textarea.cell:hover { border-color: var(--border); }
 textarea.cell:focus { background: var(--surface); border-color: var(--accent); outline: none; }
 input.cell.saved { background: color-mix(in oklab, var(--good) 18%, transparent); transition: background .8s ease; }
