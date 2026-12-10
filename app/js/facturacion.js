@@ -1,7 +1,7 @@
 // Lógica de facturación (hoja Fact Meharic + macro Mod_Facturacion_Import), sin DOM.
 import { num } from './ui.js';
 
-// Columnas del Excel que exporta el CRM (pagos_alumnos_*.xlsx), en este orden.
+// Columnas del Excel que exporta el CRM Franquicia (pagos_alumnos_*.xlsx), en este orden.
 export const COLUMNAS_CRM = ['centro', 'alumno', 'id_crm', 'fecha_pago', 'tipo_operacion', 'fecha_operacion', 'num_factura', 'num_recibo',
   'metodo_pago', 'modalidad_pago', 'descripcion', 'qty', 'cantidad', 'iva', 'importe', 'total'];
 const NUMERICAS = ['qty', 'cantidad', 'iva', 'importe', 'total'];
@@ -14,7 +14,7 @@ export function claveLinea(r) {
 }
 
 const pad = (n) => String(n).padStart(2, '0');
-// Fecha del CRM -> 'YYYY-MM-DD' (acepta Date, número de serie de Excel, '2026-06-28 10:00', '28/06/2026')
+// Fecha del CRM Franquicia -> 'YYYY-MM-DD' (acepta Date, número de serie de Excel, '2026-06-28 10:00', '28/06/2026')
 export function aFechaISO(v) {
   if (v === null || v === undefined || v === '') return null;
   if (v instanceof Date && !Number.isNaN(v.getTime())) return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
@@ -38,7 +38,7 @@ export function aNumero(v) {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
-// filas: array de arrays (sin cabecera) tal como salen de la hoja del CRM
+// filas: array de arrays (sin cabecera) tal como salen de la hoja del CRM Franquicia
 export function filasCRMaRegistros(filas) {
   const out = [], errores = [];
   filas.forEach((f, i) => {

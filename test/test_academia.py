@@ -89,6 +89,8 @@ try:
 
         print("5. alumno nuevo con responsable y cuota")
         ir(page, "ac_alumnos")
+        _t = page.locator("main").inner_text()
+        check("MATRICULADOS AHORA" in _t.upper() and "MATRÍCULAS DEL CURSO" in _t.upper() and "BAJAS DEL CURSO" in _t.upper() and "CUADRE" in _t.upper(), "Alumnos: resumen de matriculados, matrículas y bajas arriba")
         page.get_by_role("button", name="+ Nuevo alumno").click()
         d = page.locator(".drawer")
         d.locator("label.field", has_text="Apellidos").first.locator("input").fill("Bueno Fóz")
@@ -351,8 +353,7 @@ try:
 
         print("8b. domiciliaciones y remesas")
         ins = db(page, "ac_inscripciones")[0]
-        page.evaluate("([a, c]) => window.__mock.db.ac_cuota_cambios.push({ id: 'cc1', alumno_id: a, curso_id: c, anterior: 60, nueva: 65, fecha: new Date().toISOString().slice(0, 7) + '-10' })", [ins["alumno_id"], ins["curso_id"]])
-        ir(page, "ac_remesas"); ir(page, "ac_remesas")   # la segunda carga ya trae el cambio de cuota (caché que refresca por detrás)
+        ir(page, "ac_remesas"); ir(page, "ac_remesas")
         expect(page.locator("body")).to_contain_text("Resumen de remesas")
         page.get_by_role("button", name="Pendientes de procesar").click()
         expect(page.locator("table.ac-domi")).to_contain_text("Foz, Anna")
@@ -367,10 +368,43 @@ try:
         dm = db(page, "ac_domiciliaciones")
         check(len(dm) == 1 and dm[0]["remesa_id"] == rl[0]["id"], "al asignar remesa en Pendientes se guarda la domiciliación y pasa a Remesas")
         page.get_by_role("button", name="Remesas (1)").click()
+        expect(page.locator("body")).to_contain_text("1 (1)")
+        expect(page.locator("td.ac-cuota-cambio")).to_have_count(0)   # sin remesa enviada no hay con qué comparar
+        # última remesa enviada con 5 € menos que la cuota actual: la próxima remesa sale marcada como cambiada
+        page.evaluate("([a, c, imp]) => { const d = window.__mock.db; d.ac_remesa_envios.push({ id: 'ev0', curso_id: c, mes: ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][(new Date().getMonth() + 1) % 12] === 'octubre' ? 'noviembre' : 'octubre', enviado_el: '2026-12-20T10:00:00Z' }); d.ac_remesa_envio_lineas.push({ id: 'ln0', envio_id: 'ev0', alumno_id: a, remesa_nombre: '1', importe: imp }); }", [ins["alumno_id"], ins["curso_id"], float(ins["cuota_mensual"]) - 5])
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas")
+        page.get_by_role("button", name="Remesas (1)").click()
         page.locator("td.ac-cuota-cambio").first.hover(); page.wait_for_timeout(150)
         expect(page.locator(".ac-tip")).to_contain_text("→")
-        expect(page.locator("body")).to_contain_text("1 (1)")
         expect(page.locator("td.ac-cuota-cambio")).to_have_count(1)
+        # «Cambios del mes»: entre el resumen y el listado; el cambio de cuota entra solo y se pueden añadir más a mano
+        page.wait_for_timeout(500)
+        expect(page.locator(".ac-rresumen", has_text="Cambios del mes")).to_be_visible()
+        auto = [c for c in db(page, "ac_remesa_cambios") if c.get("auto")]
+        num0 = page.evaluate("(id) => { const a = window.__mock.db.ac_alumnos.find((x) => x.id === id); const n = a.num; a.num = 77; return n; }", ins["alumno_id"])
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas")
+        page.locator("select[aria-label=Mes]").select_option(auto[0]["mes"]); page.wait_for_timeout(500)
+        check(len(auto) == 1 and auto[0]["alumno_id"] == ins["alumno_id"] and float(auto[0]["nueva"]) - float(auto[0]["anterior"]) == 5, "el cambio de cuota entra solo en «Cambios del mes»")
+        expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr")).to_have_count(3)
+        expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").first.locator(".ac-rcam-nom")).to_contain_text("Foz")
+        blank = page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").nth(1)
+        blank.locator("input[aria-label='ID del alumno']").fill("77")
+        blank.locator("input[aria-label='ID del alumno']").dispatch_event("change"); page.wait_for_timeout(400)
+        fila2 = page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").nth(1)   # ya guardada: se repinta con el nombre y se sigue escribiendo
+        expect(fila2.locator(".ac-rcam-nom")).to_contain_text("Foz")
+        fila2.locator("input[placeholder='Info (nuevo IBAN, etc.)…']").fill("ES00 1111"); fila2.locator("input[placeholder='Info (nuevo IBAN, etc.)…']").dispatch_event("change"); page.wait_for_timeout(400)
+        check(any(c.get("info") == "ES00 1111" and not c.get("auto") and c["alumno_id"] == ins["alumno_id"] for c in db(page, "ac_remesa_cambios")), "una línea de «Cambios del mes» se guarda con el ID del alumno y su info")
+        page.get_by_role("button", name="＋ Añadir línea").click()
+        expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr")).to_have_count(4)
+        page.evaluate("([id, n]) => { window.__mock.db.ac_alumnos.find((a) => a.id === id).num = n; }", [ins["alumno_id"], num0])
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas")
+        page.evaluate("() => { const d = window.__mock.db; d.ac_remesa_envios.length = 0; d.ac_remesa_envio_lineas.length = 0; }")
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas")
+        page.get_by_role("button", name="Remesas (1)").click()
         # cambios/comentarios con fecha y edición
         page.locator("table.ac-domi tr", has_text="Foz, Anna").get_by_role("button", name="Añadir cambio o comentario").click()
         page.locator(".ac-rventana textarea").first.fill("Cambia de cuenta en enero")

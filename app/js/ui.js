@@ -87,6 +87,9 @@ export const num = (v) => (v === null || v === undefined || v === '' ? 0 : Numbe
 // Curso escolar: septiembre -> agosto
 export const MESES = ['septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto'];
 export const MESES_CORTO = ['Sep', 'Oct', 'Nov', 'Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago'];
+// Orden de los informes (Panel y Balances): el curso empieza en julio y agosto y termina en junio. Los datos no cambian, solo el orden de las columnas.
+export const MESES_BAL = ['julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio'];
+export const MESES_BAL_CORTO = ['Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun'];
 const MESES_CAL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export function mesDeFecha(iso) {
   if (!iso) return null;
@@ -126,7 +129,7 @@ export function toast(msg, tipo = 'ok') {
 }
 
 // ---------- diálogos ----------
-export function confirmar({ titulo, texto, ok = 'Aceptar', peligro = false }) {
+export function confirmar({ titulo, texto, ok = 'Aceptar', peligro = false, cancelar = 'Cancelar' }) {
   return new Promise((resolve) => {
     const cerrar = (v) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
     const onKey = (e) => { if (e.key === 'Escape') cerrar(false); };
@@ -136,7 +139,7 @@ export function confirmar({ titulo, texto, ok = 'Aceptar', peligro = false }) {
         h('h3', { id: 'dlg-t' }, titulo),
         h('div', { class: 'small' }, texto),
         h('div', { class: 'dialog-actions' },
-          h('button', { class: 'btn', onclick: () => cerrar(false) }, 'Cancelar'), btnOk)));
+          h('button', { class: 'btn', onclick: () => cerrar(false) }, cancelar), btnOk)));
     document.addEventListener('keydown', onKey);
     document.body.append(overlay);
     // se enfoca un poco después para que la misma pulsación de Enter que abrió el diálogo no lo confirme

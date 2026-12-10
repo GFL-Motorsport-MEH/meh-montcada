@@ -6,12 +6,13 @@ import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, num, hoyISO } 
 import * as db from '../db.js';
 import { registrarSeccion } from './control.js';
 import { crearZip, crearXlsx, descargarBlob } from '../zip.js';
+import { crearPdfTablas } from '../pdf-tablas.js';
 import { parsearN43, cuentaN43, esN43 } from '../n43.js';
 import { ponerClaves } from '../banco.js';
 import { ponerPopup } from '../popup-detalle.js';
 import * as od from '../onedrive.js';
 import { emparejarFacturas, trimestresDe } from '../facturas-enviadas.js';
-import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, esNomina, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
+import { faltaFactura, rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, esNomina, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
 
 export { rangoPeriodo, nombrePeriodo };
 export { cubre, datosPeriodo, hojasPaquete, estadoBanco } from '../gestoria-datos.js';
@@ -107,6 +108,9 @@ async function renderGestoria(cont, ctx) {
           h('label', { class: 'small campo-bloque' }, `Notas del envío (van en el ZIP${ps.length > 1 ? `; se guardan en ${nombrePeriodo(claveNota())}` : ''})`, notasEnvio()),
           h('div', { class: 'acciones' },
             h('button', { class: 'btn primary', onclick: () => descargarPaquete(d, criticos, faltan) }, 'Descargar paquete (ZIP)'),
+            h('details', { class: 'sueltos' }, h('summary', { class: 'btn' }, 'Descargar archivos sueltos'),
+              h('div', { class: 'ac-fila', style: 'gap:6px;flex-wrap:wrap;margin-top:6px' }, [['Resumen', 'Resumen gestoría'], ['Gastos', 'Gastos'], ['Ingresos', 'Ingresos'], ['Conciliacion', 'Conciliación bancaria'], ['Balance', 'Balance'], ['Banco', 'Banco (Excel, PDF, N43)'], ['Facturas', 'Facturas (ZIP)'], ['Leeme', 'LEEME']]
+                .map(([k, t]) => h('button', { class: 'btn small', type: 'button', onclick: () => descargarPaquete(d, criticos, faltan, k) }, t)))),
             editar ? h('button', { class: 'btn', onclick: () => marcarEnviado(d, faltan) }, nEnv === ps.length ? 'Volver a marcar como enviado' : 'Marcar como enviado') : null,
             editar && d.gEnviados.length ? h('button', { class: 'btn', title: 'Mueve las facturas de los gastos ya enviados a la carpeta «!Enviados FISCONTAL» de su carpeta de gastos en OneDrive (te enseña la lista antes de mover nada)', onclick: () => moverFacturasEnviadas() }, 'Mover facturas a !Enviados FISCONTAL') : null)),
         // ----- notas -----
@@ -293,38 +297,60 @@ async function renderGestoria(cont, ctx) {
     } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
   }
 
+  // Las descargas desde OneDrive a veces se cortan («connection reset»): se reintenta hasta 3 veces antes de darlo por fallido
+  const conReintentos = async (fn, veces = 3) => {
+    for (let i = 1; ; i++) { try { return await fn(); } catch (ex) { if (i >= veces) throw ex; await new Promise((r) => setTimeout(r, 700 * i)); } }
+  };
+  // mensaje de error legible y sin enlaces (los de OneDrive llevan un código de acceso temporal y el texto acaba en el LEEME)
+  const msgError = (ex) => {
+    const t = String(ex?.message || ex || '');
+    if (/connection (reset|error)|error sending request|timed? ?out|fetch failed/i.test(t)) return 'OneDrive cortó la conexión al descargar (tras 3 intentos). Vuelve a descargar el paquete; si sigue, descarga esa factura a mano desde OneDrive';
+    return t.replace(/https?:\/\/\S+/g, '(enlace)').slice(0, 220);
+  };
+
   // ----- paquete ZIP -----
-  async function descargarPaquete(d, criticos, faltan) {
+  async function descargarPaquete(d, criticos, faltan, solo = null) {
+    const quiere = (k) => !solo || solo === k; // solo = un archivo suelto en vez de todo el paquete
     const nombre = nombreSeleccion(d.periodos), etiqueta = etiquetaArchivo(d.periodos);
-    if (criticos.length) {
+    if (criticos.length && !solo) {
       const seguir = await confirmar({ titulo: 'Falta documentación', ok: 'Descargar igualmente', peligro: true,
         texto: h('div', {}, h('p', {}, `Para ${nombre} falta:`), h('ul', {}, criticos.map((c) => h('li', {}, c.texto))), h('p', { class: 'muted small' }, 'Lo mejor es subirlo todo antes de mandarlo a la gestoría.')) });
       if (!seguir) return;
     }
     toast('Preparando el paquete…');
     const base = `Gestoria ${etiqueta}`;
+    // orden fijo de los archivos del paquete: 1 bancos, 2 resumen, 3 balance, 4 gastos, 5 ingresos, 6 conciliación, 7 facturas, 8 LEEME
+    const NUM = { 'Resumen gestoria': 2, Balance: 3, Gastos: 4, Ingresos: 5, 'Conciliacion bancaria': 6 };
     const archivos = [];
     const hojas = hojasPaquete(d, ctx), rs = hojasResumen(d, ctx, todosGastos());
-    const xlsx = async (n, hs, carpeta = '') => archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.xlsx`, datos: await crearXlsx(hs).arrayBuffer() });
+    const LEYENDA = { rojo: 'Falta algo', amarillo: 'Revisar / parcial', verde: 'Correcto', gris: 'Explicado' };
+    const xlsx = async (n, hs, carpeta = '') => {
+      const usados = new Set(hs.flatMap((x) => x.fondos || []).filter(Boolean));
+      const leyenda = Object.entries(LEYENDA).filter(([k]) => usados.has(k));
+      const cabecera = `My English House · ${n} · Periodo: ${nombre}`;
+      archivos.push({ nombre: `${base}/${carpeta}${carpeta ? '' : `${NUM[n]}. `}${n} ${etiqueta}.xlsx`, datos: await crearXlsx(hs, { cabecera, leyenda }).arrayBuffer() });
+      // cada Excel (menos los del banco, que ya llevan su PDF de movimientos) también en PDF para imprimir: vertical o apaisado según su ancho
+      if (!carpeta) archivos.push({ nombre: `${base}/${carpeta}${carpeta ? '' : `${NUM[n]}. `}${n} ${etiqueta}.pdf`, datos: crearPdfTablas(hs, { titulo: `${n} ${etiqueta}`, cabecera, leyenda }) });
+    };
     await xlsx('Resumen gestoria', [{ nombre: 'Resumen', filas: rs.resumen }, { nombre: 'Gastos por categoria', filas: rs.categorias }, { nombre: 'Proveedores', filas: rs.proveedores, fondos: rs.fondosProv }, { nombre: 'Alertas', filas: rs.alertas, fondos: rs.fondosAl }]);
-    await xlsx('Gastos', [{ nombre: 'Gastos', filas: hojas.gastos, fondos: hojas.fondosGastos }]);
-    await xlsx('Ingresos', [{ nombre: 'Facturas emitidas', filas: hojas.ingresos }]);
-    await xlsx('Conciliacion bancaria', [{ nombre: hojas.gastoPago.nombre, filas: hojas.gastoPago.filas, fondos: hojas.gastoPago.fondos }, { nombre: 'Conciliación', filas: hojas.conciliacion }, { nombre: 'Abonos', filas: hojas.abonos },
-      { nombre: 'Factura en varios pagos', filas: hojas.variosPagos }, { nombre: 'Pago de varias facturas', filas: hojas.variosFacturas }, { nombre: 'Sin factura', filas: hojas.ignorados }]);
+    await xlsx('Gastos', [{ nombre: 'Gastos', filas: hojas.gastos, fondos: hojas.fondosGastos, anchos: hojas.gastos[0].length === 9 ? [10.5, 19, 12, 25, 12, 11.5, 28, 11, 25] : [10.5, 20, 12, 26, 13, 11.5, 29, 28] }]);
+    const hojasIngresos = [{ nombre: 'Resumen', titulo: `Resumen de facturas emitidas · ${nombre}`, filas: hojas.resumenIngresos.filas, fondos: hojas.resumenIngresos.fondos, anchos: [52, 9, 12, 11, 12, 70] }, { nombre: 'Facturas emitidas', filas: hojas.ingresos }];
+    await xlsx('Conciliacion bancaria', [{ nombre: hojas.gastoPago.nombre, filas: hojas.gastoPago.filas, fondos: hojas.gastoPago.fondos, anchos: [27, 40, 12, 40, 12, 12, 24] }, { nombre: 'Conciliación', filas: hojas.conciliacion, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Abonos', filas: hojas.abonos },
+      { nombre: 'Factura en varios pagos', filas: hojas.variosPagos, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Pago de varias facturas', filas: hojas.variosFacturas, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Sin factura', filas: hojas.ignorados }]);
     await xlsx('Balance', [{ nombre: 'Balance', filas: hojas.balance }]);
     const errores = [];
-    // FactCheck: mensual siempre; trimestral solo cuando se envía un trimestre completo
-    try {
+    // Comparación Banco vs Facturación vs Pagos reales (FactCheck) dentro del archivo de Ingresos: mensual siempre; trimestral solo con un trimestre completo
+    if (quiere('Ingresos')) try {
       const { cargarFactcheck, filasFactcheck } = await import('./factcheck.js');
       const F = await cargarFactcheck(ctx), trim = esTrimestre(d.periodos);
       const mens = filasFactcheck(F, d.periodos, 'mes'), tri = trim ? filasFactcheck(F, d.periodos, 'trimestre') : null;
       if (mens) {
-        const hs = [{ nombre: 'FactCheck mensual', filas: [mens.cab, ...mens.filas] }];
-        if (tri) hs.push({ nombre: 'FactCheck trimestral', filas: [tri.cab, ...tri.filas] });
-        await xlsx('FactCheck', hs);
-        if (mens.fuera.length) errores.push(`FactCheck: ${mens.fuera.map(nombrePeriodo).join(', ')} no está en el curso abierto, no sale en el FactCheck`);
-      } else errores.push('FactCheck: ningún mes del envío está en el curso abierto (cambia de curso y vuelve a descargar)');
-    } catch (ex) { errores.push(`FactCheck: ${ex.message}`); }
+        hojasIngresos.push({ nombre: 'Comparación mensual', titulo: 'Comparación Banco vs Facturación vs Pagos reales · mensual', filas: [mens.cab, ...mens.filas] });
+        if (tri) hojasIngresos.push({ nombre: 'Comparación trimestral', titulo: 'Comparación Banco vs Facturación vs Pagos reales · trimestral', filas: [tri.cab, ...tri.filas] });
+        if (mens.fuera.length) errores.push(`Comparación: ${mens.fuera.map(nombrePeriodo).join(', ')} no está en el curso abierto, no sale en la comparación`);
+      } else errores.push('Comparación: ningún mes del envío está en el curso abierto (cambia de curso y vuelve a descargar)');
+    } catch (ex) { errores.push(`Comparación: ${ex.message}`); }
+    await xlsx('Ingresos', hojasIngresos);
     // todas las facturas de gastos, en un ZIP aparte dentro del paquete
     const facturas = [], usados = new Set();
     const poner = (orig, ext, g) => {
@@ -332,10 +358,10 @@ async function renderGestoria(cont, ctx) {
       let nombreF = o, k = 2; while (usados.has(nombreF.toLowerCase())) nombreF = o.replace(/(\.\w{2,5})?$/, ` (${k++})$1`);
       usados.add(nombreF.toLowerCase()); return nombreF;
     };
-    for (const g of d.enStorage) {
+    for (const g of (quiere('Facturas') ? d.enStorage : [])) {
       try {
         if (g.link_factura.startsWith('od:')) { // OneDrive: el archivo con su nombre original
-          const f = await od.descargarFactura(g.link_factura);
+          const f = await conReintentos(() => od.descargarFactura(g.link_factura));
           facturas.push({ nombre: poner(f.nombre, 'pdf', g), datos: f.datos });
           continue;
         }
@@ -343,25 +369,35 @@ async function renderGestoria(cont, ctx) {
         const ext = (ruta.match(/\.(\w{2,5})$/) || [, 'pdf'])[1].toLowerCase();
         // nombre original del archivo (el almacén lo guarda como «<marca de tiempo>-<nombre original>»)
         let orig = ruta.split('/').pop().replace(/^\d{10,}-/, ''); try { orig = decodeURIComponent(orig); } catch { /* */ }
-        facturas.push({ nombre: poner(orig, ext, g), datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() });
-      } catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${ex.message}`); }
+        facturas.push({ nombre: poner(orig, ext, g), datos: await conReintentos(async () => (await db.descargarArchivo('facturas', ruta)).arrayBuffer()) });
+      } catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${msgError(ex)}`); }
     }
-    if (facturas.length) archivos.push({ nombre: `${base}/Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
+    if (facturas.length) archivos.push({ nombre: `${base}/7. Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
     // banco: Excel (todos los movimientos, en orden cronológico), PDF y N43 de cada cuenta
-    for (const l of hojasBanco(d)) await xlsx(`Banco ${limpio(l.nombre)}`, l.hojas, 'Banco/');
-    for (const x of d.porCuenta) {
+    for (const l of (quiere('Banco') ? hojasBanco(d) : [])) await xlsx(`Banco ${limpio(l.nombre)}`, l.hojas, '1. Banco/');
+    for (const x of (quiere('Banco') ? d.porCuenta : [])) {
       for (const e of x.extractos) for (const [k, n, tipo] of [['archivo_pdf', 'nombre_pdf', 'pdf'], ['archivo_n43', 'nombre_n43', 'n43']]) {
         if (!e[k]) continue;
         const ext = tipo === 'pdf' ? 'pdf' : ((e[n] || '').match(/\.(\w{2,4})$/) || [, 'n43'])[1];
-        try { archivos.push({ nombre: `${base}/Banco/${limpio(x.cuenta.nombre)} ${e.fecha_desde} a ${e.fecha_hasta}.${ext}`, datos: await (await db.descargarArchivo('gestoria', e[k])).arrayBuffer() }); }
+        try { archivos.push({ nombre: `${base}/1. Banco/${limpio(x.cuenta.nombre)} ${e.fecha_desde} a ${e.fecha_hasta}.${ext}`, datos: await (await db.descargarArchivo('gestoria', e[k])).arrayBuffer() }); }
         catch (ex) { errores.push(`Extracto ${x.cuenta.nombre}: ${ex.message}`); }
       }
       // sin PDF subido que cubra el periodo: se genera un listado con los movimientos importados
-      if (!x.pdf && x.usable) archivos.push({ nombre: `${base}/Banco/${limpio(x.cuenta.nombre)} ${d.desde} a ${d.hasta} (generado).pdf`, datos: pdfExtracto(d, x) });
+      if (!x.pdf && x.usable) archivos.push({ nombre: `${base}/1. Banco/${limpio(x.cuenta.nombre)} ${d.desde} a ${d.hasta} (generado).pdf`, datos: pdfExtracto(d, x) });
       // sin N43 subido que cubra el periodo: se genera con los movimientos importados
-      if (!x.n43 && x.usable) archivos.push({ nombre: `${base}/Banco/${nombreN43(x, d).replace(/\.n43$/, ' (generado).n43')}`, datos: x.n43gen.texto });
+      if (!x.n43 && x.usable) archivos.push({ nombre: `${base}/1. Banco/${nombreN43(x, d).replace(/\.n43$/, ' (generado).n43')}`, datos: x.n43gen.texto });
     }
-    archivos.push({ nombre: `${base}/LEEME.txt`, datos: textoLeeme({ d, nombre, etiqueta, envios, notas, faltan, errores }) });
+    archivos.push({ nombre: `${base}/8. LEEME.txt`, datos: textoLeeme({ d, nombre, etiqueta, envios, notas, faltan, errores }) });
+    if (solo) { // archivos sueltos: solo los que pidió, con su nombre (varios → un ZIP pequeño)
+      const rel = (a) => a.nombre.slice(base.length + 1);
+      const pide = { Resumen: '2. Resumen gestoria', Gastos: '4. Gastos ', Ingresos: '5. Ingresos', Conciliacion: '6. Conciliacion bancaria', Balance: '3. Balance', Facturas: '7. Facturas gastos', Banco: '1. Banco/', Leeme: '8. LEEME' }[solo];
+      const sel = archivos.filter((a) => rel(a).startsWith(pide));
+      if (!sel.length) { toast('No hay nada que descargar de esto en el periodo.', 'error'); return; }
+      if (sel.length === 1) descargarBlob(new Blob([sel[0].datos]), rel(sel[0]).split('/').pop());
+      else descargarBlob(crearZip(sel.map((a) => ({ ...a, nombre: rel(a) }))), `${solo} ${etiqueta}.zip`);
+      toast(errores.length ? `Descargado, pero ${errores.length} cosas no se han podido añadir` : 'Descargado', errores.length ? 'error' : 'ok');
+      return;
+    }
     descargarBlob(crearZip(archivos), `${base}.zip`);
     toast(errores.length ? `Paquete descargado, pero ${errores.length} archivos no se han podido añadir (mira LEEME.txt)` : 'Paquete descargado', errores.length ? 'error' : 'ok');
   }
@@ -396,11 +432,12 @@ async function renderGestoria(cont, ctx) {
   }
 
   async function marcarEnviado(d, faltan) {
-    const pend = d.lista.filter((g) => !enviado(g));
+    const sinFactura = d.lista.filter((g) => !enviado(g) && faltaFactura(g)); // lo que no tiene factura no se da por enviado: sigue pendiente
+    const pend = d.lista.filter((g) => !enviado(g) && !faltaFactura(g));
     const nombre = nombreSeleccion(d.periodos);
     const ok = await confirmar({ titulo: `Marcar ${nombre} como enviado`, ok: faltan.some((c) => c.critico) ? 'Marcar enviado aunque falten cosas' : 'Marcar enviado', peligro: faltan.some((c) => c.critico),
       texto: h('div', {}, faltan.length ? h('div', {}, h('p', {}, 'Ojo, todavía hay avisos:'), h('ul', {}, faltan.map((c) => h('li', { class: c.critico ? 'falta' : '' }, c.texto)))) : h('p', {}, 'Está todo completo.'),
-        h('p', {}, `Se marcarán ${pend.length} gastos como "enviados a gestoría" con fecha de hoy${d.periodos.length > 1 ? ` y ${d.periodos.length} meses como enviados` : ''}.`)) });
+        h('p', {}, `Se marcarán ${pend.length} gastos como "enviados a gestoría" con fecha de hoy${d.periodos.length > 1 ? ` y ${d.periodos.length} meses como enviados` : ''}.`), sinFactura.length ? h('p', { class: 'falta' }, `${sinFactura.length} gastos sin factura NO se marcarán como enviados y volverán a salir en el próximo envío.`) : null) });
     if (!ok) return;
     try {
       const hoy = hoyISO();

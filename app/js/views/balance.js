@@ -1,5 +1,5 @@
 // Pestaña Balance: balance del curso, por subcategorías, comparar cursos e informes.
-import { h, clear, ajustarAncho, fmtEUR, fmtEUR2, fmtPct, num, MESES, MESES_CORTO, capitalizar, tituloCategoria, cargando, descargarCSV } from '../ui.js';
+import { h, clear, ajustarAncho, fmtEUR, fmtEUR2, fmtPct, num, MESES_BAL, MESES_BAL_CORTO, capitalizar, tituloCategoria, cargando, descargarCSV } from '../ui.js';
 import { calcularBalance, calcularSubcategorias, calcularInforme, calcularAnual, DIMENSIONES, GRUPOS_ING } from '../balance.js';
 import { vistaDatosInteres } from './notas-datos.js';
 import { barrasAgrupadas, barrasClasificadas, barrasConSigno, esEstrecho } from '../charts.js';
@@ -80,9 +80,9 @@ function vistaCurso(curso, gastos, ingresos, taxonomia, isPct) {
     ...[...b.gasCat.entries()].map(([c, a]) => gas(fila(tituloCategoria(c), a))),
     gas(fila('Total gastos', b.totGas, null, 'total')),
     { titulo: 'Welcome Pack' },
-    ing({ label: 'Ingresos WP (por grupo)', valores: [...MESES.map(() => ''), b.wpIngTotal] }),
+    ing({ label: 'Ingresos WP (por grupo)', valores: [...MESES_BAL.map(() => ''), b.wpIngTotal] }),
     gas(fila('Gastos WP', b.wpGas)),
-    { label: 'Margen WP', valores: [...MESES.map(() => ''), b.margenWP], clase: 'sub' },
+    { label: 'Margen WP', valores: [...MESES_BAL.map(() => ''), b.margenWP], clase: 'sub' },
     { titulo: 'Resultado' },
     fila('Balance operativo', b.operativo, b.anual.operativo, 'total'),
     fila(`After tax estimado (IS ${fmtPct(isPct)})`, b.estimado, b.anual.estimado, 'sub'),
@@ -91,14 +91,14 @@ function vistaCurso(curso, gastos, ingresos, taxonomia, isPct) {
     gas(fila('Inversión', b.inv)),
     fila('Balance final', b.final, b.anual.final, 'final'),
   ];
-  const cab = ['', ...MESES_CORTO, 'Anual'];
+  const cab = ['', ...MESES_BAL_CORTO, 'Anual'];
   const wpDetalle = [...b.wpGrupo.entries()].filter(([, v]) => v).map(([g, v]) => `${g} ${fmtEUR(v)}`).join(' · ');
   return {
     kpis: [['Ingresos', b.anual.ingresos + b.wpIngTotal], ['Gastos', b.anual.gastos + b.anual.wpGastos + b.anual.is + b.anual.inversion], ['Balance operativo', b.anual.operativo], ['Balance final', b.anual.final]],
     nota: `El operativo anual incluye el margen del Welcome Pack (${fmtEUR2(b.margenWP)}). Welcome Pack por grupo: ${wpDetalle || '—'}.`
       + (b.ingSinMes || b.gasSinMes ? ` Sin mes asignado: ingresos ${fmtEUR2(b.ingSinMes)}, gastos ${fmtEUR2(b.gasSinMes)}.` : ''),
     el: tabla({ cab, filas, claseTabla: 'balance-curso' }),
-    csv: () => csvDe(`balance_${curso.nombre}.csv`, ['Concepto', ...MESES.map(capitalizar), 'Anual'], filas),
+    csv: () => csvDe(`balance_${curso.nombre}.csv`, ['Concepto', ...MESES_BAL.map(capitalizar), 'Anual'], filas),
   };
 }
 
@@ -108,7 +108,7 @@ async function vistaGraficos(ctx, curso, gastos, ingresos, isPct) {
   const w = esEstrecho() ? 360 : 560, w2 = esEstrecho() ? 340 : 520;
   const tarjeta = (titulo, sub, grafico, leyenda) => h('div', { class: 'card chart-card' }, h('h3', {}, titulo), sub ? h('div', { class: 'chart-sub' }, sub) : null, leyenda || null, grafico);
   const leyenda = (items) => h('div', { class: 'legend' }, items.map(([t, color]) => h('span', { class: 'legend-item' }, h('span', { class: 'legend-swatch', style: `background:${color}` }), t)));
-  const largas = MESES.map(capitalizar);
+  const largas = MESES_BAL.map(capitalizar);
   const ingGrupo = [...b.ingGrupo.entries()].map(([g, a]) => ({ nombre: g, valor: suma(a) })).filter((x) => x.valor > 0);
   if (b.wpIngTotal) ingGrupo.push({ nombre: 'Welcome Pack', valor: b.wpIngTotal });
   ingGrupo.sort((x, y) => y.valor - x.valor);
@@ -127,10 +127,10 @@ async function vistaGraficos(ctx, curso, gastos, ingresos, isPct) {
   const el = h('div', { class: 'graficos-balance' },
     h('div', { class: 'chart-row' },
       tarjeta('Ingresos y gastos por mes', 'Sin Welcome Pack, Inversión ni Impuesto de Sociedades (como el balance operativo)',
-        barrasAgrupadas(MESES_CORTO, [{ nombre: 'Ingresos', clase: 'bar-ing', valores: b.totIng }, { nombre: 'Gastos', clase: 'bar-gas', valores: b.totGas }], { etiquetasLargas: largas, ariaLabel: `Ingresos y gastos por mes ${curso.nombre}`, ancho: w }),
+        barrasAgrupadas(MESES_BAL_CORTO, [{ nombre: 'Ingresos', clase: 'bar-ing', valores: b.totIng }, { nombre: 'Gastos', clase: 'bar-gas', valores: b.totGas }], { etiquetasLargas: largas, ariaLabel: `Ingresos y gastos por mes ${curso.nombre}`, ancho: w }),
         leyenda([['Ingresos', 'var(--accent-ing)'], ['Gastos', 'var(--accent-gas)']])),
       tarjeta('Balance final por mes', `Después de Impuesto de Sociedades e Inversión · la línea es el acumulado (${fmtEUR2(b.anual.final)} en el curso)`,
-        barrasConSigno(MESES_CORTO, b.final, { etiquetasLargas: largas, nombre: 'Balance final', acumulado: true, ariaLabel: `Balance final por mes ${curso.nombre}`, ancho: w }))),
+        barrasConSigno(MESES_BAL_CORTO, b.final, { etiquetasLargas: largas, nombre: 'Balance final', acumulado: true, ariaLabel: `Balance final por mes ${curso.nombre}`, ancho: w }))),
     h('div', { class: 'chart-row' },
       tarjeta('Ingresos por grupo', `Total del curso · ${fmtEUR2(b.anual.ingresos + b.wpIngTotal)}`, barrasClasificadas(ingGrupo, { ariaLabel: `Ingresos por grupo ${curso.nombre}`, ancho: w2 })),
       tarjeta('Gastos por categoría', `Total del curso · ${fmtEUR2(gasCat.reduce((s0, x) => s0 + x.valor, 0))}`, barrasClasificadas(gasCat, { ariaLabel: `Gastos por categoría ${curso.nombre}`, ancho: w2 }))),
@@ -154,13 +154,13 @@ function vistaSubcat(curso, gastos, taxonomia) {
       filas.push({ label: s.nombre, valores: [...s.meses, ts, tc ? fmtPct(ts / tc) : '—'], clase: 'sub-indent' + (ts ? '' : ' vacia'), detalle: [...s.items, s.items.flat()] });
     }
   }
-  filas.push({ label: 'Total gastos', valores: [...MESES.map((_, i) => suma(cats.map((c) => c.meses[i]))), total, ''], clase: 'final' });
-  const cab = ['', ...MESES_CORTO, 'Total', '%'];
+  filas.push({ label: 'Total gastos', valores: [...MESES_BAL.map((_, i) => suma(cats.map((c) => c.meses[i]))), total, ''], clase: 'final' });
+  const cab = ['', ...MESES_BAL_CORTO, 'Total', '%'];
   return {
     kpis: null,
     nota: 'Todos los gastos del curso (incluida Inversión y Welcome Pack). El % de cada categoría es sobre el total; el de cada subcategoría, sobre su categoría. Deja el ratón sobre una cifra (o tócala) para ver los gastos que la forman.',
     el: tabla({ cab, filas, claseTabla: 'balance-subcat' }),
-    csv: () => csvDe(`balance_subcategorias_${curso.nombre}.csv`, ['Concepto', ...MESES.map(capitalizar), 'Total', '%'], filas),
+    csv: () => csvDe(`balance_subcategorias_${curso.nombre}.csv`, ['Concepto', ...MESES_BAL.map(capitalizar), 'Total', '%'], filas),
   };
 }
 
@@ -201,12 +201,12 @@ function vistaInforme(curso, gastos, taxonomia, dim, excluir) {
   const filasInf = calcularInforme(gastos, taxonomia, dim, { excluirInvWP: excluir });
   const total = suma(filasInf.map((f) => f.total));
   const filas = filasInf.map((f) => ({ label: dim === 'categoria' ? tituloCategoria(f.nombre) : f.nombre, valores: [...f.meses, f.total, total ? fmtPct(f.total / total) : ''] }));
-  filas.push({ label: 'Total', valores: [...MESES.map((_, i) => suma(filasInf.map((f) => f.meses[i]))), total, ''], clase: 'final' });
-  const cab = [DIMENSIONES[dim].label, ...MESES_CORTO, 'Total', '%'];
+  filas.push({ label: 'Total', valores: [...MESES_BAL.map((_, i) => suma(filasInf.map((f) => f.meses[i]))), total, ''], clase: 'final' });
+  const cab = [DIMENSIONES[dim].label, ...MESES_BAL_CORTO, 'Total', '%'];
   return {
     kpis: null, nota: `${filasInf.length} filas · gastos ${excluir ? 'sin Inversión ni Welcome Pack' : 'de todas las categorías'}, ordenados de mayor a menor.`,
     el: tabla({ cab, filas, claseTabla: 'balance-informe' }),
-    csv: () => csvDe(`informe_${dim}_${curso.nombre}.csv`, [DIMENSIONES[dim].label, ...MESES.map(capitalizar), 'Total', '%'], filas),
+    csv: () => csvDe(`informe_${dim}_${curso.nombre}.csv`, [DIMENSIONES[dim].label, ...MESES_BAL.map(capitalizar), 'Total', '%'], filas),
   };
 }
 

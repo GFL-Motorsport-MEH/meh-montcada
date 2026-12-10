@@ -131,6 +131,22 @@ export async function renderPagos(view, ctx) {
   async function ponImporte(lista, valor) {
     await api.updMany('ac_cuotas', lista.map((c) => c.id), { importe: valor, importe_manual: true });
     lista.forEach((c) => { c.importe = valor; c.importe_manual = true; }); repintar(lista); pintarBarra();
+    await ofrecerCuotaFicha(lista, valor);
+  }
+  // Cambiar una mensualidad aquí no toca la ficha. Si es de un solo alumno y su cuota de la ficha es otra, se pregunta si se aplica también a la ficha
+  // (y con ello a las mensualidades pendientes de este mes y siguientes, y a las remesas que faltan). Nunca cambia meses pasados ni pagados.
+  async function ofrecerCuotaFicha(lista, valor) {
+    const ms = lista.filter((c) => c.concepto === 'mensualidad');
+    const ids = new Set(ms.map((c) => c.alumno_id));
+    if (ids.size !== 1 || valor <= 0) return;
+    const a = alumnos.find((x) => x.id === [...ids][0]); const i = a && inscPor.get(a.id);
+    if (!i || Number(i.cuota_mensual) === valor) return;
+    if (!await confirmar({ titulo: 'Cuota de la ficha', texto: `${nombreAlumno(a)}: la cuota de su ficha es ${fmtEUR2(Number(i.cuota_mensual))} y has puesto ${fmtEUR2(valor)} en ${ms.length > 1 ? 'estos meses' : capitalizar(ms[0].mes)}. ¿Aplicar ${fmtEUR2(valor)} también a la ficha? Si aceptas, se actualizarán las mensualidades pendientes de este mes y siguientes (y las remesas que falten). Los meses pasados y los pagados no cambian. Si no, el cambio queda solo en ${ms.length > 1 ? 'estos meses' : 'este mes'}.`, ok: 'Aplicar a la ficha', cancelar: 'Solo este mes' })) return;
+    Object.assign(i, await api.upd('ac_inscripciones', i.id, { cuota_mensual: valor }));
+    const nuevas = await api.cuotas(curso.id);
+    for (const n of nuevas) { const c = cuotaPor.get(`${n.alumno_id}|${n.concepto}|${n.mes}`); if (c && (n.nota_cambio !== c.nota_cambio || Number(n.importe) !== Number(c.importe))) Object.assign(c, n); }
+    rows.forEach((x) => COLS.forEach((_, ci) => pintaCelda(x, ci)));
+    toast('Cuota de la ficha actualizada y propagada a los meses pendientes.');
   }
   async function crearCeldas() {
     const nuevas = [];
@@ -388,7 +404,7 @@ export async function renderPagos(view, ctx) {
     formato: { q: busqueda, recibo: (v) => (v ? 'cobrados sin recibo hecho' : '') }, alLimpiar: () => pintar() });
   pintar(); pintarPie(); pintarKpis(); aplicaMet(); pintarFlechas();
   clear(view,
-    cabecera(`Pagos · ${curso.nombre}`, 'Por mes: cuantía · P (pagado) · R (recibo hecho). Arrastra o usa Ctrl/Mayús+clic para elegir varias celdas.', mesSel, btnGen, btnWp, btnPrecios, zoomBox, h('a', { class: 'btn small', href: '#/ac_pagos_importar' }, 'Importar del CRM'), ctx.veAlgo('fact') ? h('a', { class: 'btn small', href: '#/ingresos', title: 'El cuadro de Ingresos se rellena con los pagos marcados aquí' }, 'Ver Resumen de Pagos →') : null),
+    cabecera(`Pagos · ${curso.nombre}`, 'Por mes: cuantía · P (pagado) · R (recibo hecho). Arrastra o usa Ctrl/Mayús+clic para elegir varias celdas.', mesSel, btnGen, btnWp, btnPrecios, zoomBox, h('a', { class: 'btn small', href: '#/ac_pagos_importar' }, 'Importar del CRM Franquicia'), ctx.veAlgo('fact') ? h('a', { class: 'btn small', href: '#/ingresos', title: 'El cuadro de Ingresos se rellena con los pagos marcados aquí' }, 'Ver Resumen de Pagos →') : null),
     (() => { const d = cuotas.filter((c) => c.concepto === 'otro' && esDup(c)); return d.length ? h('div', { class: 'banner warn' }, `Hay ${d.length} cobro${d.length === 1 ? '' : 's'} «otro» repetido${d.length === 1 ? '' : 's'} (mismo alumno, mes e importe que su mensualidad) que no se cuenta${d.length === 1 ? '' : 'n'} en los totales: ${d.map((c) => `${nombreFila(alPor.get(c.alumno_id) || {})} · ${capitalizar(c.mes)} · ${fmtEUR2(c.importe)}`).join('; ')}. Bórralos en la ficha del alumno si sobran.`) : null; })(),
     sinInsc ? h('div', { class: 'banner warn' }, `${sinInsc} alumnos inscritos todavía no tienen cuota fijada en este curso: escribe su cuota en la fila (si no aparecen aquí, ábrelos desde Alumnos).`) : null,
     kpisEl,

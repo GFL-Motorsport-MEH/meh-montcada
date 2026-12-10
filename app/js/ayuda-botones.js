@@ -24,7 +24,7 @@ const DICCIONARIO = [
   [/^precios wp/i, 'Abre los precios del welcome pack según el nivel del alumno.'],
   [/^crear remesa/i, 'Crea la remesa bancaria del mes con las cuotas domiciliadas pendientes.'],
   [/^editar remesas/i, 'Abre la edición de las remesas del mes.'],
-  [/^importar|^importa/i, 'Lee un archivo (Excel, CSV o del CRM) y trae sus datos a la web; antes de guardar te enseña una vista previa.'],
+  [/^importar|^importa/i, 'Lee un archivo (Excel, CSV o del CRM Franquicia) y trae sus datos a la web; antes de guardar te enseña una vista previa.'],
   [/^exportar|^descargar csv/i, 'Descarga estos datos en un archivo que se abre con Excel.'],
   [/^descargar copia/i, 'Descarga una copia de seguridad de los datos.'],
   [/^descargar paquete/i, 'Descarga en un ZIP las facturas y archivos del periodo.'],

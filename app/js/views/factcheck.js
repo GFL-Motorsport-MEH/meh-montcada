@@ -1,4 +1,4 @@
-// Control > FactCheck: cruza ingresos según control de alumnos (Ingresos), según facturas (Facturación del CRM)
+// Control > FactCheck: cruza ingresos según control de alumnos (Ingresos), según facturas (Facturación del CRM Franquicia)
 // y según el banco (cobros de la conciliación o valores puestos a mano), por mes o por trimestre.
 import { h, clear, ajustarAncho, cargando, toast, fmtEUR2, num, MESES, capitalizar, descargarCSV } from '../ui.js';
 import * as db from '../db.js';
@@ -41,7 +41,7 @@ export async function cargarFactcheck(ctx) {
       x.ing = ingCentro.filter((r) => (r.mes || '').toLowerCase() === p.mes && !/welcome/i.test(r.tipo || '')).reduce((s, r) => s + num(r.cantidad), 0);
       for (const [k, im] of METODOS) x.m[k].ing = ctx.ingresosDelCentro(metodosIng).filter((r) => (r.mes || '').toLowerCase() === p.mes && r.metodo === im).reduce((s, r) => s + num(r.importe), 0);
     }
-    for (const l of factTot) {
+    for (const l of ctx.ingresosDelCentro(factTot)) {   // la facturación del CRM Franquicia es solo de Montcada, igual que los ingresos
       const x = d.get(l.periodo); if (!x) continue;
       x.fact += num(l.total);
       const met = METODOS.find((m) => m[2] === l.metodo_pago); if (met) x.m[met[0]].fact += num(l.total);
@@ -155,7 +155,7 @@ async function renderFactcheck(cont, ctx) {
       h('tbody', {}, cuerpo),
       h('tfoot', {}, h('tr', { class: 'total' }, h('th', { scope: 'row', class: 'sticky-col' }, 'Total curso'), eurTd(tIng), eurTd(tFact), eurTd(tBanco), dif(tFact, tIng), dif(tBanco, tFact),
         METODOS.flatMap(([k, , , campo]) => [eurTd(tot((p, x) => x.m[k].ing), 'grupo-ini'), eurTd(tot((p, x) => x.m[k].fact)), eurTd(tot((p, x) => valManual(p, campo) ?? x.m[k].banco))])))))));
-    nota.textContent = 'Control alumnos = cuadrícula de Ingresos (sin Welcome pack) y cobros por modalidad. Facturación = líneas del CRM por fecha de pago (columna Cantidad). '
+    nota.textContent = 'Control alumnos = cuadrícula de Ingresos (sin Welcome pack) y cobros por modalidad. Facturación = líneas del CRM Franquicia por fecha de pago (columna Cantidad). '
       + 'Banco = cobros importados en Conciliación bancaria; en vista mensual puedes escribir el importe a mano (sustituye al automático, que se ve en gris) y el desglose por método.';
     return { tIng, tFact, tBanco };
   }

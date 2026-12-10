@@ -135,6 +135,7 @@ const deriva = (f, mes) => (mes ? f.pagos?.meses[mes] != null : f.pagos?.wp != n
 
 export async function renderIngresos(view, ctx) {
   clear(view, cargando());
+  if (!ctx.ingresosDelCentro([1]).length) { clear(view, h('div', { class: 'banner' }, 'Los ingresos y la facturación del CRM Franquicia son solo de Montcada. Elige Montcada o «Todos los centros» arriba para verlos.')); return; }
   const curso = ctx.cursoActual();
   const registros = await ctx.ingresos(curso.id); // array compartido con el Panel
   let filas = construirFilas(registros);

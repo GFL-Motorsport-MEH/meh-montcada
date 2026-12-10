@@ -1,4 +1,4 @@
-// Importar pagos desde el export del CRM («pagos_alumnos_….xlsx»: un recibo por línea).
+// Importar pagos desde el export del CRM Franquicia («pagos_alumnos_….xlsx»: un recibo por línea).
 // Cada línea se convierte en el cobro de un alumno (welcome pack o mensualidad) y, si se pide, las domiciliaciones
 // se agrupan en remesas históricas (una por mes y fecha de cargo). Se enlaza con el alumno por su nº (numero_referencia) o por nombre.
 import { h, clear, cargando, toast, normalizar, fmtEUR2 } from '../ui.js';
@@ -22,7 +22,7 @@ export function mesDe(desc, fechaPago) {
 }
 const metodo = (m) => { const s = normalizar(m); return /domicil/.test(s) ? 'Domiciliacion' : /tarjeta|tpv/.test(s) ? 'TPV / Tarjeta' : /efectivo/.test(s) ? 'Efectivo' : /transfer/.test(s) ? 'Transferencia' : t(m) || null; };
 
-// convierte las líneas del CRM en cobros por alumno, concepto y mes
+// convierte las líneas del CRM Franquicia en cobros por alumno, concepto y mes
 export function agruparRecibos(filas) {
   const lineas = filas.map((r) => ({ num: t(r.numero_referencia), nombre: t(r.nombre_alumno), fecha: parseFecha(r.fecha_pago), tipo: t(r.tipoOperacion), recibo: t(r.numero_recibo), metodo: t(r.metodo_pago), modalidad: t(r.modalidad_pago), desc: t(r.descripcion_detalle_factura), importe: num(r.importe) }))
     .filter((l) => l.desc && l.fecha);
@@ -60,7 +60,7 @@ export async function renderImportarPagos(view, ctx) {
       const XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm');
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
       const hoja = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { raw: true, defval: null });
-      if (!hoja.length || !('descripcion_detalle_factura' in hoja[0])) { clear(salida, h('div', { class: 'banner warn' }, 'No parece el export de pagos del CRM (faltan columnas como descripcion_detalle_factura). Si es la hoja PAGOS de Control Alumnos, se importa aparte.')); return; }
+      if (!hoja.length || !('descripcion_detalle_factura' in hoja[0])) { clear(salida, h('div', { class: 'banner warn' }, 'No parece el export de pagos del CRM Franquicia (faltan columnas como descripcion_detalle_factura). Si es la hoja PAGOS de Control Alumnos, se importa aparte.')); return; }
       await previa(hoja);
     } catch (ex) { clear(salida, h('div', { class: 'banner error' }, 'No se ha podido leer el archivo: ' + ex.message)); }
   });
@@ -83,7 +83,7 @@ export async function renderImportarPagos(view, ctx) {
     const total = ok.reduce((s, c) => s + c.importe, 0);
     clear(salida, h('div', { class: 'card' },
       h('p', {}, h('strong', {}, `${ok.length} cobros`), ` listos (${fmtEUR2(total)} en total) a partir de ${hoja.length} líneas de recibo. `, [...porCurso].map(([n, k]) => pill(`${k} en ${n}`, 'off'))),
-      h('p', { class: 'small muted' }, `${sinAlumno.size} alumnos no encontrados (importa antes los alumnos o revisa nombres) · ${sinCurso.size ? `faltan los cursos ${[...sinCurso].join(', ')}` : 'cursos encontrados'} · ${rectificaciones} rectificaciones del CRM (los cobros afectados se marcan «revisar») · ${sueltos} descuentos sin cobro asociado.`),
+      h('p', { class: 'small muted' }, `${sinAlumno.size} alumnos no encontrados (importa antes los alumnos o revisa nombres) · ${sinCurso.size ? `faltan los cursos ${[...sinCurso].join(', ')}` : 'cursos encontrados'} · ${rectificaciones} rectificaciones del CRM Franquicia (los cobros afectados se marcan «revisar») · ${sueltos} descuentos sin cobro asociado.`),
       tabla([{ t: 'Alumno', v: (c) => nombreAlumno(c.a) }, { t: 'Curso', v: (c) => c.curso.nombre }, { t: 'Concepto', v: (c) => (c.concepto === 'welcome_pack' ? 'Welcome pack' : c.concepto === 'mensualidad' ? `Mensualidad ${c.mes}` : 'Otro') }, { t: 'Importe', num: true, v: (c) => fmtEUR2(c.importe) }, { t: 'Método', v: (c) => c.metodo || '' }, { t: 'Fecha', v: (c) => c.fecha }], ok.slice(0, 8)),
       sinAlumno.size ? h('details', {}, h('summary', {}, 'Ver los alumnos no encontrados'), h('ul', {}, [...sinAlumno].slice(0, 60).map((s) => h('li', {}, s)))) : null,
       h('label', { class: 'check' }, chkRemesas, ' Crear también las remesas históricas con las domiciliaciones (una por mes y fecha de cargo)'),
@@ -91,22 +91,22 @@ export async function renderImportarPagos(view, ctx) {
         try {
           let remesas = new Map();
           if (chkRemesas.checked) {
-            const crear = new Map(); for (const c of ok.filter((x) => x.metodo === 'Domiciliacion' && x.concepto === 'mensualidad')) crear.set(`${c.curso.id}|${c.mes}|${c.fecha}`, { curso_id: c.curso.id, mes: c.mes, nombre: `Remesa ${c.mes} (CRM ${c.fecha})`, fecha_cargo: c.fecha, estado: 'cerrada', comentario: 'Importada del CRM' });
+            const crear = new Map(); for (const c of ok.filter((x) => x.metodo === 'Domiciliacion' && x.concepto === 'mensualidad')) crear.set(`${c.curso.id}|${c.mes}|${c.fecha}`, { curso_id: c.curso.id, mes: c.mes, nombre: `Remesa ${c.mes} (CRM Franquicia ${c.fecha})`, fecha_cargo: c.fecha, estado: 'cerrada', comentario: 'Importada del CRM Franquicia' });
             const previas = await api.remesas(ctx.cursoActual().id);
             const hechas = await Promise.all([...new Set([...crear.values()].map((r) => r.curso_id))].map((id) => supabase.from('ac_remesas').select('*').eq('curso_id', id)));
             const existentes = hechas.flatMap((r) => r.data || []); void previas;
             for (const [k, r] of crear) { const e = existentes.find((x) => x.curso_id === r.curso_id && x.mes === r.mes && x.fecha_cargo === r.fecha_cargo); remesas.set(k, e || (await api.ins('ac_remesas', r))); }
           }
           const filas = ok.map((c) => ({ alumno_id: c.a.id, curso_id: c.curso.id, concepto: c.concepto, mes: c.mes, importe: Math.max(0, Math.round(c.importe * 100) / 100), estado: 'pagado', fecha_pago: c.fecha, metodo_pago: c.metodo,
-            remesa_id: remesas.get(`${c.curso.id}|${c.mes}|${c.fecha}`)?.id || null, comentario: c.rectificado ? 'CRM: hay una rectificación de este recibo, revisar' : null }));
+            remesa_id: remesas.get(`${c.curso.id}|${c.mes}|${c.fecha}`)?.id || null, comentario: c.rectificado ? 'CRM Franquicia: hay una rectificación de este recibo, revisar' : null }));
           const r = await api.insMany('ac_cuotas', filas, { onConflict: 'alumno_id,curso_id,concepto,mes', ignorar: false });
           toast(`${r.length} cobros importados${remesas.size ? ` y ${remesas.size} remesas` : ''}.`); location.hash = '#/ac_pagos';
         } catch (ex) { toast('Error al importar: ' + ex.message, 'error'); }
       }) : null));
   }
 
-  clear(view, cabecera('Importar pagos', 'Carga el export de pagos del CRM («pagos_alumnos_….xlsx»)', h('a', { class: 'btn small', href: '#/ac_pagos' }, '← Volver a Pagos')),
-    h('div', { class: 'banner' }, h('strong', {}, 'Importa antes los alumnos. '), 'Cada recibo del CRM pasa a ser un cobro «pagado» del alumno (se enlaza por su nº de alumno o por nombre). Si el cobro ya existe se actualiza con los datos del CRM. Los descuentos se restan del importe del recibo.'),
+  clear(view, cabecera('Importar pagos', 'Carga el export de pagos del CRM Franquicia («pagos_alumnos_….xlsx»)', h('a', { class: 'btn small', href: '#/ac_pagos' }, '← Volver a Pagos')),
+    h('div', { class: 'banner' }, h('strong', {}, 'Importa antes los alumnos. '), 'Cada recibo del CRM Franquicia pasa a ser un cobro «pagado» del alumno (se enlaza por su nº de alumno o por nombre). Si el cobro ya existe se actualiza con los datos del CRM Franquicia. Los descuentos se restan del importe del recibo.'),
     editor ? null : h('div', { class: 'banner warn' }, 'Tu rol no permite importar.'),
-    h('div', { class: 'card' }, h('p', { class: 'small' }, 'Elige el Excel que descargas del CRM de la franquicia (pagos de alumnos). Se lee en tu navegador.'), input), salida);
+    h('div', { class: 'card' }, h('p', { class: 'small' }, 'Elige el Excel que descargas del CRM Franquicia de la franquicia (pagos de alumnos). Se lee en tu navegador.'), input), salida);
 }

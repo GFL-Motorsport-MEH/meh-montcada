@@ -2,6 +2,7 @@
 import { h, toast, confirmar, MESES, capitalizar, mesDeFecha, hoyISO, tituloCategoria, fmtEUR2, fmtFecha, fmtFechaHora, importeEscrito } from '../ui.js';
 import { crearGasto, crearGastos, actualizarGasto, borrarGasto } from '../db.js';
 import { dividirEnMeses, dividirEnCentros } from '../gastos-ops.js';
+import { bloqueConciliacionGasto } from '../vinculos.js';
 import { botonSubirFactura, abrirFactura, esArchivoSubido, bloqueFactura, carpetaFacturaOD } from '../factura-archivo.js';
 
 const esVerdad = (v) => /^(true|1|x|verdadero)$/i.test(String(v ?? '').trim());
@@ -146,6 +147,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
           h('button', { type: 'button', class: 'btn small', onclick: () => { const v = fLink.value.trim(); if (v) abrirFactura(v); } }, 'Abrir')), { full: true }),
         campo('NIF', fNif), campo('IBAN', fIban), campo('SWIFT', fSwift),
         campo('Comentarios', fComentarios, { full: true })),
+      nuevo ? null : bloqueConciliacionGasto(g),
       datalist('dl-tipo', deLista('tipo', sug.tipo)), datalist('dl-empresa', [...new Set([...sug.empresa, ...(state.empresas || []).map((e) => e.nombre_comercial)])]),
       datalist('dl-periodicidad', deLista('periodicidad', sug.periodicidad)), datalist('dl-metodo', deLista('metodo_pago', sug.metodo_pago))),
     h('div', { class: 'drawer-foot' },

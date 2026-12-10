@@ -1,6 +1,6 @@
 // Cálculos de los balances, igual que las hojas Balance, Balance Subcat y Balance Anual del Excel.
 // Funciones puras (sin DOM) para poder probarlas.
-import { num, MESES, mesDeFecha } from './ui.js';
+import { num, MESES_BAL, mesDeFecha } from './ui.js';
 
 export const GRUPOS_ING = ['Babies', 'Kids', 'Teens', 'Adultos', '1 to 1', 'Activities', 'Empresas'];
 export const CATS_BALANCE = ['BANCO', 'MATERIAL', 'LOCAL', 'GESTORIA', 'TRABAJADORES', 'FRANQUICIA', 'SEGUROS'];
@@ -8,7 +8,7 @@ export const SUBCAT_IS = 'Impuesto Sociedades';
 const esWP = (tipo) => /welcome/i.test(tipo || '');
 const vacio = () => Array(12).fill(0);
 const suma = (a) => a.reduce((s, v) => s + v, 0);
-export const mesIdx = (g) => MESES.indexOf((g.mes || mesDeFecha(g.fecha_pago || g.fecha_factura) || '').toLowerCase());
+export const mesIdx = (g) => MESES_BAL.indexOf((g.mes || mesDeFecha(g.fecha_pago || g.fecha_factura) || '').toLowerCase());
 
 function nombres(taxonomia) {
   const cat = new Map(), sub = new Map();
@@ -25,7 +25,7 @@ export function calcularBalance(gastos, ingresos, taxonomia, isPct = 0.25) {
   for (const r of ingresos) {
     const v = num(r.cantidad);
     if (esWP(r.tipo)) { wpGrupo.set(r.grupo, (wpGrupo.get(r.grupo) || 0) + v); continue; }
-    const i = MESES.indexOf((r.mes || '').trim().toLowerCase());
+    const i = MESES_BAL.indexOf((r.mes || '').trim().toLowerCase());
     if (i < 0) { ingSinMes += v; continue; }
     if (!ingGrupo.has(r.grupo)) ingGrupo.set(r.grupo, vacio());
     ingGrupo.get(r.grupo)[i] += v;

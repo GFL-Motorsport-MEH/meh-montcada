@@ -1,7 +1,7 @@
 // Pruebas de la lógica del envío a la gestoría (sin navegador): node test/test_gestoria.mjs
 import assert from 'node:assert/strict';
 import { pdfExtracto } from '../app/js/gestoria-datos.js';
-import { datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre, faltaFactura } from '../app/js/gestoria-datos.js';
+import { datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre, faltaFactura, vencimientoNomina, gastoSinPago } from '../app/js/gestoria-datos.js';
 import { crearXlsx } from '../app/js/zip.js';
 
 let n = 0; const ok = (c, msg) => { assert.ok(c, msg); n++; };
@@ -85,8 +85,20 @@ ok(ch(/sin factura/) && !ch(/sin factura/).ok && ch(/sin factura/).detalle.some(
 const sinPago = ch(/gastos sin pago en el banco/);
 ok(sinPago && sinPago.detalle.some((l) => l.includes('Sin pago SL')) && !sinPago.detalle.some((l) => l.includes('Caja SL')), 'gastos sin pago (el efectivo no cuenta)');
 const pagosSin = ch(/pagos del banco sin factura/);
-ok(pagosSin && pagosSin.detalle.length === 1 && pagosSin.detalle[0].includes('PAGO RARO'), 'pagos sin factura: solo el pendiente (no el ignorado ni el conciliado)');
+ok(pagosSin && pagosSin.detalle.length === 2 && pagosSin.detalle.some((l) => l.includes('PAGO RARO')) && pagosSin.detalle.some((l) => l.includes('ANTERIOR')) && !pagosSin.detalle.some((l) => /TRASPASO|OCT|PAGO ACME/.test(l)), 'pagos sin factura: los pendientes, también los de meses anteriores (no el ignorado ni el conciliado)');
 ok(ch(/ya se enviaron antes/) && ch(/ya se enviaron antes/).detalle[0].includes('enviado el'), 'ya enviados: detalle con la fecha');
+// los pendientes de un envío anterior siguen saliendo: factura ya enviada sin pago, y gasto enviado sin factura
+const gEnvSinPago = g('zz1', 'Enviada Sin Pago SL', 77, '2026-10-12', { fiscontal: 'True', fiscontal_fecha: '2026-11-02', fecha_pago: null });
+const gEnvSinFra = g('zz2', 'Enviada Sin Factura SL', 66, '2026-10-14', { fiscontal: 'True', fiscontal_fecha: '2026-11-02', link_factura: '', fecha_pago: '2026-10-15' });
+const dArr = datosPeriodo({ ...base, gastos: [...gastos, gEnvSinPago, gEnvSinFra], periodos: ['2026-11'] });
+ok(dArr.sinPago.includes(gEnvSinPago) && !dArr.lista.includes(gEnvSinPago), 'factura ya enviada sin pago: sigue en «sin pago» y no se reenvía');
+ok(dArr.sinFra.includes(gEnvSinFra) && !dArr.lista.includes(gEnvSinFra), 'gasto enviado sin factura: sigue avisando');
+// SS (día 30 del mes siguiente) e IRPF (día 20 tras el trimestre): no son «sin pago» hasta que vencen
+const ss = g('ss1', 'TGSS', 400, '2026-11-30', { subcategoria_texto: 'Seguridad Social', fecha_pago: null });
+const irpf = g('ir1', 'AEAT', 300, '2026-11-30', { subcategoria_texto: 'IRPF Trabajadores', fecha_pago: null });
+ok(vencimientoNomina(ss) === '2026-12-30' && vencimientoNomina(irpf) === '2027-01-20', 'vencimientos: SS a mes vencido e IRPF trimestral');
+ok(vencimientoNomina({ ...irpf, fecha_factura: '2026-05-31' }) === '2026-07-20' && vencimientoNomina({ ...ss, fecha_factura: '2027-01-31' }) === '2027-02-28', 'vencimientos: IRPF del 2º trimestre y febrero');
+ok(!gastoSinPago(ss, [], '2026-12-15') && !gastoSinPago(irpf, [], '2026-12-15') && gastoSinPago(ss, [], '2026-12-31') && gastoSinPago(irpf, [], '2027-01-21'), 'SS e IRPF avisan solo cuando han vencido');
 // N43 generable desde los movimientos importados
 let c43 = d.checks.find((c) => /Extracto N43 de BBVA/.test(c.texto));
 ok(c43 && c43.ok && /se genera con los 4 movimientos/.test(c43.texto), 'N43 se genera con los movimientos importados');
@@ -112,9 +124,10 @@ d = datosPeriodo({ ...base, periodos: ['2026-11'] });
 const gp = hojaGastoPago(d);
 const sit = (i) => gp.filas[i][0];
 const fila = (re) => gp.filas.findIndex((f, i) => i > 0 && re.test(String(f[0])));
-ok(gp.fondos[fila(/FALTA FACTURA/)] === 'amarillo' && gp.filas[fila(/FALTA FACTURA/)][7] === 'PAGO RARO SIN FACTURA', 'pago sin factura: amarillo');
+const iRaro = gp.filas.findIndex((f, i) => i > 0 && /FALTA FACTURA/.test(String(f[0])) && String(f[1]).includes('PAGO RARO SIN FACTURA'));
+ok(iRaro > 0 && gp.fondos[iRaro] === 'amarillo', 'pago sin factura: amarillo');
 const filasSinPago = gp.filas.map((f, i) => i).filter((i) => i > 0 && /FALTA PAGO/.test(String(gp.filas[i][0])));
-ok(filasSinPago.every((i) => gp.fondos[i] === 'rojo') && filasSinPago.some((i) => String(gp.filas[i][2]).includes('Sin pago SL')) && !filasSinPago.some((i) => String(gp.filas[i][2]).includes('Caja SL')), 'gasto sin pago: rojo (y el efectivo no)');
+ok(filasSinPago.every((i) => gp.fondos[i] === 'rojo') && filasSinPago.some((i) => String(gp.filas[i][3]).includes('Sin pago SL')) && !filasSinPago.some((i) => String(gp.filas[i][3]).includes('Caja SL')), 'gasto sin pago: rojo (y el efectivo no)');
 ok(gp.fondos[fila(/FALTA DEVOLUCI/)] === 'rojo', 'abono sin devolución: rojo');
 ok(gp.fondos[fila(/1 pago ↔ 1 factura/)] === 'verde', 'pareja conciliada: verde');
 ok(gp.fondos[fila(/Efectivo/)] === 'gris' && gp.fondos[fila(/explicado/)] === 'gris', 'efectivo y explicado: gris');
@@ -166,7 +179,7 @@ const gCom = g('com1', 'Banc Sabadell', 0.26, '2026-11-30', { link_factura: '', 
 const dCom = datosPeriodo({ ...base, gastos: [...gastos, gCom], movimientos: [...movimientos, mv('mc1', '2026-11-12', 'IMP COMISION .', -0.07, 800), mv('mc2', '2026-11-12', 'COMISIONES .', -0.35, 800)], periodos: ['2026-11'] });
 ok(!dCom.sinFra.includes(gCom) && !faltaFactura(gCom), 'el gasto de comisiones sin factura no cuenta como «falta factura»');
 ok(dCom.comisiones.length === 2 && !dCom.pagosSin.some((m) => /COMISION/.test(m.concepto)), 'los movimientos de comisión no piden factura');
-ok(hojaGastoPago(dCom).filas.some((f) => /Comisión del banco/.test(f[0])) && dCom.checks.some((c) => c.info && /comisiones del banco/.test(c.texto)), 'salen en la hoja gasto-pago (gris) y como aviso informativo');
+ok(hojaGastoPago(dCom).filas.filter((f) => /Comisiones del banco/.test(f[0])).length === 1 && /2 comisiones: 12\/11 0,07 · 12\/11 0,35/.test(String(hojaGastoPago(dCom).filas.find((f) => /Comisiones del banco/.test(f[0]))[1])) && dCom.checks.some((c) => c.info && /comisiones del banco/.test(c.texto)), 'salen en la hoja gasto-pago (gris) y como aviso informativo');
 // 9) nóminas: no piden factura ni van en el ZIP de facturas
 const gNom = g('nom1', 'Empleada', 900, '2026-11-30', { link_factura: '', tipo: 'Nomina', concepto: 'Nómina noviembre' });
 const gNomSt = g('nom2', 'Empleada', 900, '2026-11-30', { link_factura: 'storage:general/1796251147727-Nomina_nov.pdf', tipo: 'Nomina' });

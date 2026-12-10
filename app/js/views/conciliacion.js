@@ -848,7 +848,7 @@ async function renderConciliacion(cont, ctx) {
     }) : h('tr', {}, h('td', { colspan: 6, class: 'empty' }, movs.length ? 'Ningún movimiento con estos filtros.' : 'Aún no hay extractos importados. Añade la cuenta e importa un CSV o Excel del banco.')));
     clear(pie, h('span', {}, lista.length > limite ? `Mostrando ${limite} de ${lista.length}` : ''), lista.length > limite ? h('button', { class: 'btn', onclick: () => { limite += 300; pintar(); } }, 'Mostrar más') : null);
   }
-  // Cobros por TPV y transferencia: se concilian por el total del mes y se comparan con lo cobrado según el CRM (Facturación)
+  // Cobros por TPV y transferencia: se concilian por el total del mes y se comparan con lo cobrado según el CRM Franquicia (Facturación)
   const cobrosEl = h('div', {});
   let crmTot = null;
   const METODO_CRM = { tpv: 'Tarjeta', transferencia: 'Transferencia' };
@@ -867,14 +867,14 @@ async function renderConciliacion(cont, ctx) {
       filas.push(h('tr', {}, h('td', {}, mes), h('td', {}, tipo === 'tpv' ? 'TPV' : 'Transferencias'), h('td', { class: 'num' }, String(ms.length)), h('td', { class: 'num' }, fmtEUR2(banco)), h('td', { class: 'num' }, fmtEUR2(crm)),
         h('td', { class: `num ${Math.abs(dif) < 0.005 ? 'pos' : ''}` }, Math.abs(dif) < 0.005 ? 'Coincide' : fmtEUR2(dif)),
         h('td', {}, pend.length ? h('button', { class: 'btn small', onclick: async () => {
-          const txt = `${pend.length} movimientos de ${tipo === 'tpv' ? 'TPV' : 'transferencias'} de ${mes} (${fmtEUR2(pend.reduce((s, m) => s + num(m.importe), 0))}) se darán por conciliados por el total del mes.${Math.abs(dif) >= 0.005 ? ` Hay una diferencia de ${fmtEUR2(dif)} con el CRM.` : ''}`;
+          const txt = `${pend.length} movimientos de ${tipo === 'tpv' ? 'TPV' : 'transferencias'} de ${mes} (${fmtEUR2(pend.reduce((s, m) => s + num(m.importe), 0))}) se darán por conciliados por el total del mes.${Math.abs(dif) >= 0.005 ? ` Hay una diferencia de ${fmtEUR2(dif)} con el CRM Franquicia.` : ''}`;
           if (!await confirmar({ titulo: 'Conciliar por total', ok: 'Conciliar', texto: txt })) return;
           try { refrescarMovs(await db.actualizarMovimientos(pend.map((m) => m.id), { estado: 'conciliado', gasto_id: null })); pintarCuentas(); pintar(); toast('Movimientos conciliados por total'); } catch (ex) { toast(ex.message, 'error'); }
         } }, `Conciliar ${pend.length} pendientes`) : h('span', { class: 'pill ok' }, 'Conciliado'))));
     }
-    clear(cobrosEl, filas.length ? h('details', { class: 'card abonos-pend' }, h('summary', {}, 'Cobros por TPV y transferencia: total del mes frente al CRM'),
-      h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Mes', 'Tipo', 'Mov.', 'Banco', 'CRM', 'Diferencia', ''].map((t, i) => h('th', { scope: 'col', class: i >= 2 && i <= 5 ? 'num' : '' }, t)))), h('tbody', {}, filas))),
-      h('p', { class: 'muted small' }, 'El CRM suma todos los centros; usa el filtro de cuenta para comparar una sola cuenta.')) : null);
+    clear(cobrosEl, filas.length ? h('details', { class: 'card abonos-pend' }, h('summary', {}, 'Cobros por TPV y transferencia: total del mes frente al CRM Franquicia'),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Mes', 'Tipo', 'Mov.', 'Banco', 'CRM Franquicia', 'Diferencia', ''].map((t, i) => h('th', { scope: 'col', class: i >= 2 && i <= 5 ? 'num' : '' }, t)))), h('tbody', {}, filas))),
+      h('p', { class: 'muted small' }, 'El CRM Franquicia suma todos los centros; usa el filtro de cuenta para comparar una sola cuenta.')) : null);
   }
   // Marca un ingreso como cobro por un método (domiciliación, TPV o transferencia) y lo da por conciliado, aunque el concepto del banco no lo diga
   async function comoCobro(m) {

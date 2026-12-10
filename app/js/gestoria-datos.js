@@ -41,7 +41,22 @@ export function etiquetaArchivo(periodos) {
 }
 
 // ---------- gastos ----------
-export const fechaGasto = (g) => g.fecha_factura || g.fecha_pago || '';
+// Fecha de pago: la del pago conciliado en el banco (la última si hay varios); si no está conciliado, la que tenga el gasto
+const FECHA_PAGO = new WeakMap(), FECHA_CONTABLE = new WeakMap();
+export const fechaPagoGasto = (g) => FECHA_PAGO.get(g) ?? (g.fecha_pago || '');
+const MESES_NOMBRE = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+// Fecha contable (mes al que se imputa): primero el mes elegido a mano en el gasto; si no, la fecha de pago; si no, la de la factura
+function calcularFechaGasto(g, pago) {
+  const ref = pago || g.fecha_factura || g.fecha_pago || '';
+  const mi = MESES_NOMBRE.indexOf(String(g.mes || '').trim().toLowerCase());
+  if (mi < 0 || !ref) return ref || g.fecha_factura || '';
+  if (Number(ref.slice(5, 7)) - 1 === mi) return ref;
+  // otro año: se elige el que deja el mes elegido más cerca de la fecha de referencia
+  const y0 = Number(ref.slice(0, 4)), r = y0 * 12 + Number(ref.slice(5, 7)) - 1;
+  const y = [y0 - 1, y0, y0 + 1].reduce((mejor, y1) => (Math.abs(y1 * 12 + mi - r) < Math.abs(mejor * 12 + mi - r) ? y1 : mejor), y0);
+  return `${y}-${String(mi + 1).padStart(2, '0')}-${String(Math.min(Number(ref.slice(8, 10)) || 1, 28)).padStart(2, '0')}`;
+}
+export const fechaGasto = (g) => FECHA_CONTABLE.get(g) ?? calcularFechaGasto(g, g.fecha_pago || '');
 export const enviado = (g) => String(g.fiscontal) === 'True';
 // Gasto sin factura = sin enlace a la factura y sin marcar "sin factura" (como Mod_FaltaFacturas)
 // Las comisiones del banco no necesitan factura: basta con que salgan en el extracto (la gestoría las pasa a su cuenta de comisiones)
@@ -51,7 +66,28 @@ export const esComisionMov = (m) => num(m.importe) < 0 && (!!familiaComision(m) 
 const TOL = 0.10; // margen de céntimos, como en Conciliación
 const esEfectivo = (g) => /efectivo|caja/i.test(g.metodo_pago || '');
 // Gasto que debería tener un pago en el banco y no lo tiene (mismas reglas que el «Control mensual» de Conciliación)
+// Vencimiento de los pagos de nóminas que no son el sueldo: la Seguridad Social se paga a mes vencido (día 30 del mes siguiente) y el IRPF
+// cada trimestre (día 20 de enero, abril, julio y octubre, por los 3 meses anteriores). Hasta esa fecha no se avisa de «sin pago».
+export function vencimientoNomina(g) {
+  const sub = normalizar(g.subcategoria_texto || '');
+  const f = fechaGasto(g);
+  if (!f) return null;
+  let y = Number(f.slice(0, 4)), m = Number(f.slice(5, 7)); // m = 1..12
+  if (/seguridad social/.test(sub)) {
+    m += 1; if (m > 12) { m = 1; y += 1; }
+    const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(30, ultimo)).padStart(2, '0')}`;
+  }
+  if (/irpf/.test(sub)) {
+    const q = Math.floor((m - 1) / 3); // 0..3
+    const mv = (q + 1) * 3 + 1; // abril, julio, octubre, enero
+    return mv > 12 ? `${y + 1}-01-20` : `${y}-${String(mv).padStart(2, '0')}-20`;
+  }
+  return null;
+}
 export function gastoSinPago(g, enlaces, hoy = hoyISO()) {
+  const venc = vencimientoNomina(g);
+  if (venc && hoy <= venc) return false; // SS / IRPF todavía no vencen
   const f = g.fecha_pago || g.fecha_factura || '';
   if (!(num(g.cantidad) > 0) || g.abono_cerrado || !f || f > hoy || esEfectivo(g) || (g.tipo === 'Comisiones' && comisionAbierta(g, hoy))) return false;
   const pagado = !!g.check_banca || (asignadoGasto(g, enlaces) > 0.009 && Math.abs(restanteGasto(g, enlaces)) <= TOL);
@@ -85,6 +121,14 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
   const ps = ordenar(periodos?.length ? periodos : [periodo]);
   const desde = rangoPeriodo(ps[0])[0], hasta = rangoPeriodo(ps[ps.length - 1])[1];
   const sel = new Set(ps);
+  // fechas de pago (de la conciliación) y fechas contables de todos los gastos
+  const movPorId = new Map(movimientos.map((m) => [m.id, m]));
+  for (const g of gastos) {
+    const fechas = enlaces.filter((e) => e.gasto_id === g.id).map((e) => movPorId.get(e.movimiento_id)?.fecha).filter(Boolean).sort();
+    const pago = fechas.length ? fechas[fechas.length - 1] : (g.fecha_pago || '');
+    FECHA_PAGO.set(g, pago);
+    FECHA_CONTABLE.set(g, calcularFechaGasto(g, pago));
+  }
   const enSel = (f) => !!f && sel.has(f.slice(0, 7));
   // gastos del periodo: solo los que no se han enviado antes (salvo que se pidan todos)
   const gSel = gastos.filter((g) => enSel(fechaGasto(g)) && num(g.cantidad) !== 0);
@@ -116,11 +160,14 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
       mesesSinPdf: ps.filter((p) => !pdf.includes(p)), mesesSinN43: ps.filter((p) => !n43.includes(p)), mesesSinMovs: ps.filter((p) => !conMovs.includes(p)),
       generable: !gen.error && conMovs.length === ps.length, usable: !gen.error && gen.movimientos > 0, n43gen: gen, saldoExtracto: exFin ? num(exFin.saldo_final) : null };
   });
-  const sinFra = lista.filter(faltaFactura);
+  // Pendientes que NO se dan por cerrados al enviar: siguen saliendo en cada envío hasta que se resuelvan
+  const ventana = sumarDia(desde, -400), idsLista0 = new Set(lista.map((g) => g.id));
+  const arrastrados = gastos.filter((g) => enviado(g) && !idsLista0.has(g.id) && fechaGasto(g) && fechaGasto(g) >= ventana && fechaGasto(g) <= hasta && num(g.cantidad) !== 0);
+  const sinFra = [...lista.filter(faltaFactura), ...arrastrados.filter(faltaFactura)];
   const soloEnlace = lista.filter((g) => /^https?:/i.test(String(g.link_factura || '').trim()));
   const enStorage = lista.filter((g) => !esNomina(g) && /^(storage|od):/.test(String(g.link_factura || '')));
   const porRevisar = lista.filter((g) => g.revisado === false);
-  const pagosSin = movs.filter(pagoSinGasto);
+  const pagosSin = movimientos.filter((m) => m.fecha >= ventana && m.fecha <= hasta && pagoSinGasto(m)).sort((a, b) => a.fecha.localeCompare(b.fecha)); // también los de meses anteriores que siguen sin factura
   const comisiones = movs.filter((m) => m.estado === 'pendiente' && esComisionMov(m)); // salen en el extracto y con eso vale: no piden factura
   const cobrosPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) > 0);
   // movimientos sin factura que se explican con un comentario: ignorados, o dados por conciliados a mano (traspasos, pagos sin factura…)
@@ -135,7 +182,7 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
   const movsPorId = new Map(movimientos.map((m) => [m.id, m]));
   const abonos = lista.filter(esAbono), abonosSinCobro = abonos.filter((g) => !g.abono_cerrado && restanteGasto(g, enlaces) > 0.009);
   const parciales = lista.filter((g) => !esAbono(g) && asignadoGasto(g, enlaces) > 0.009 && restanteGasto(g, enlaces) > 0.009);
-  const sinPago = lista.filter((g) => gastoSinPago(g, enlaces, hoy));
+  const sinPago = [...lista.filter((g) => gastoSinPago(g, enlaces, hoy)), ...arrastrados.filter((g) => gastoSinPago(g, enlaces, hoy))]; // incluye facturas ya enviadas que siguen sin pago
   const nomCuenta = (m) => activas.find((c) => c.id === m.cuenta_id)?.nombre || '';
   const lineaMov = (m) => `${fmtFecha(m.fecha)} · ${nomCuenta(m)} · ${eur(m.importe)} · ${m.concepto || ''}`;
   const mesesTxt = (ms) => ms.map(nombrePeriodo).join(', ');
@@ -205,7 +252,10 @@ const nombreSub = (ctx, g) => nombreCat(ctx, g)?.subcategorias.find((s) => s.id 
 
 // Conciliación gasto-pago en una sola hoja, con las faltas resaltadas: amarillo = pago sin factura, rojo = gasto sin pago, gris = explicado / efectivo
 export function hojaGastoPago(d) {
-  const cab = ['Situación', 'Fecha factura', 'Empresa / nº factura', 'Concepto de la factura', 'Importe factura', 'Fecha pago en banco', 'Cuenta', 'Concepto del banco', 'Importe pagado', 'Pendiente de la factura', 'Comentario'];
+  const cab = ['Situación', 'Pago en el banco', 'Importe pagado', 'Factura', 'Importe factura', 'Pendiente de la factura', 'Comentario'];
+  // las filas se montan con el esquema largo y al final se juntan en 7 columnas (caben en una página apaisada)
+  // pago del banco primero y, a su lado, la factura a la que pertenece
+  const corta = (f) => [f[0], [[f[5] ? fmtFecha(f[5]) : '', f[6]].filter(Boolean).join(' · '), f[7]].filter(Boolean).join('\n'), f[8], [[f[1] ? fmtFecha(f[1]) : '', f[2]].filter(Boolean).join(' · '), f[3]].filter(Boolean).join('\n'), f[4], f[9], f[10]];
   const grupos = { pagoSinFra: [], gastoSinPago: [], abonoSinCobro: [], parcial: [], ok: [], caja: [], comision: [], explicado: [], archivado: [] };
   for (const m of d.pagosSin.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) grupos.pagoSinFra.push([['FALTA FACTURA: pago del banco sin gasto', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || ''], 'amarillo']);
   for (const g of d.sinPago.slice().sort((a, b) => fechaGasto(a).localeCompare(fechaGasto(b)))) grupos.gastoSinPago.push([['FALTA PAGO: gasto sin pago en el banco', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), '', '', '', '', num(g.cantidad), g.comentarios || ''], 'rojo']);
@@ -217,13 +267,32 @@ export function hojaGastoPago(d) {
     grupos.ok.push([[x.situacion, x.g.fecha_factura || '', empresaG(x.g), x.g.concepto || '', num(x.g.cantidad), x.m.fecha, nombreCuentaDe(d, x.m), x.m.concepto || '', x.importe, x.pendienteGasto, ''], completo ? 'verde' : 'amarillo']);
   }
   for (const g of d.lista.filter((x) => esEfectivo(x) && num(x.cantidad) > 0)) grupos.caja.push([['Efectivo / caja (no pasa por el banco)', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), g.fecha_pago || '', '', '', '', '', g.comentarios || ''], 'gris']);
-  for (const m of d.comisiones.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) grupos.comision.push([['Comisión del banco (basta el extracto)', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || ''], 'gris']);
+  if (d.comisiones.length) {
+    const cs = d.comisiones.slice().sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const total = r2(cs.reduce((t, m) => t + Math.abs(num(m.importe)), 0));
+    const desglose = cs.map((m) => `${ddmm(m.fecha)} ${f2(Math.abs(num(m.importe)))}`).join(' · ');
+    grupos.comision.push([{ directo: ['Comisiones del banco (basta el extracto)', `${cs.length} comisiones: ${desglose}`, total, '', '', '', ''] }, 'gris']);
+  }
   for (const m of d.ignorados.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) grupos.explicado.push([['Sin factura, explicado', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || '(sin comentario)'], 'gris']);
   for (const g of d.lista.filter((x) => x.abono_cerrado)) grupos.archivado.push([['Archivado sin pago en el banco', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), '', '', '', '', '', g.abono_cerrado_nota || '(sin comentario)'], 'gris']);
+  // Control de que no se quede nada por el camino: cada gasto del envío y cada salida del banco del periodo tiene que haber salido en alguna fila de arriba
+  const usadosG = new Set(), usadosM = new Set();
+  for (const g of [...d.sinPago, ...d.abonosSinCobro, ...d.parciales, ...d.lista.filter((x) => esEfectivo(x) && num(x.cantidad) > 0), ...d.lista.filter((x) => x.abono_cerrado)]) usadosG.add(g.id);
+  for (const m of [...d.pagosSin, ...d.comisiones, ...d.ignorados]) usadosM.add(m.id);
+  for (const x of d.conc.filas) { usadosG.add(x.g.id); usadosM.add(x.m.id); }
+  for (const g of d.parciales) for (const e of d.enlaces) if (e.gasto_id === g.id) usadosM.add(e.movimiento_id);
+  const sinClasif = [];
+  for (const g of d.lista.filter((x) => num(x.cantidad) !== 0 && !usadosG.has(x.id)).sort((a, b) => fechaGasto(a).localeCompare(fechaGasto(b)))) sinClasif.push([['REVISAR: gasto que no encaja en ninguna situación', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), g.fecha_pago || '', '', g.check_banca ? 'Marcado como comprobado en el banco, sin movimiento enlazado' : '', '', '', g.comentarios || ''], 'rojo']);
+  for (const m of d.movs.filter((x) => num(x.importe) < 0 && x.estado !== 'ignorado' && !usadosM.has(x.id)).sort((a, b) => a.fecha.localeCompare(b.fecha))) sinClasif.push([['REVISAR: salida del banco que no encaja en ninguna situación', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || (m.estado === 'conciliado' ? 'Conciliado por otra vía (remesa, devolución…)' : '')], 'rojo']);
+  grupos.sinClasificar = sinClasif;
   const filas = [cab], fondos = [null];
-  for (const k of ['pagoSinFra', 'gastoSinPago', 'abonoSinCobro', 'parcial', 'ok', 'caja', 'comision', 'explicado', 'archivado']) for (const [f, fondo] of grupos[k]) { filas.push(f); fondos.push(fondo); }
+  for (const k of ['pagoSinFra', 'gastoSinPago', 'abonoSinCobro', 'parcial', 'sinClasificar', 'ok', 'caja', 'comision', 'explicado', 'archivado']) for (const [f, fondo] of grupos[k]) { filas.push(f.directo || corta(f)); fondos.push(fondo); }
   if (filas.length === 1) filas.push(['Sin gastos ni pagos en este periodo']);
-  return { nombre: 'Gasto - Pago', filas, fondos, cuentas: { pagoSinFra: grupos.pagoSinFra.length, gastoSinPago: grupos.gastoSinPago.length, abonoSinCobro: grupos.abonoSinCobro.length, parcial: grupos.parcial.length } };
+  const nGastos = d.lista.filter((x) => num(x.cantidad) !== 0).length, nSal = d.movs.filter((x) => num(x.importe) < 0 && x.estado !== 'ignorado').length;
+  const nGsin = sinClasif.filter((r) => /^REVISAR: gasto/.test(r[0][0])).length, nMsin = sinClasif.length - nGsin;
+  filas.push([], ['CONTROL', `Gastos del envío: ${nGastos}\n${nGsin ? `SIN CLASIFICAR: ${nGsin}` : 'Todos clasificados'}`, '', `Salidas del banco: ${nSal}\n${nMsin ? `SIN CLASIFICAR: ${nMsin}` : 'Todas clasificadas'}`]);
+  fondos.push(null, nGsin || nMsin ? 'rojo' : 'verde');
+  return { nombre: 'Gasto - Pago', filas, fondos, sinClasificar: sinClasif.length, cuentas: { pagoSinFra: grupos.pagoSinFra.length, gastoSinPago: grupos.gastoSinPago.length, abonoSinCobro: grupos.abonoSinCobro.length, parcial: grupos.parcial.length } };
 }
 
 // Excel del banco: un libro por cuenta con TODOS los movimientos del periodo en orden cronológico (el orden dentro del día sale de la cadena de saldos),
@@ -274,40 +343,85 @@ export function hojasBanco(d) {
   return libros;
 }
 
+// Primera hoja de Ingresos: el total de facturas emitidas (lo que necesita la gestoría), su desglose y un glosario
+export function hojaResumenIngresos(d) {
+  const r2l = (n) => Math.round(n * 100) / 100;
+  const suma = (l, k) => r2l(l.reduce((t, f) => t + num(f[k]), 0));
+  const linea = (nom, l, nota = '') => [nom, l.length, suma(l, 'importe'), suma(l, 'iva'), suma(l, 'total'), nota];
+  const fa = d.ingresos;
+  const filas = [['Concepto', 'Facturas', 'Base', 'IVA', 'Total', 'Qué significa']], fondos = [null];
+  const add = (f, fondo = null) => { filas.push(f); fondos.push(fondo); };
+  const num0 = fa.map((f) => String(f.num_factura || '')).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+  add(linea(`TOTAL FACTURAS EMITIDAS · ${nombreSeleccion(d.periodos)}`, fa, num0.length ? `De la factura ${num0[0]} a la ${num0[num0.length - 1]}. Es la cifra que necesita la gestoría; el listado completo está en la hoja «Facturas emitidas»` : 'Sin facturas en el periodo'), 'verde');
+  add([]);
+  add(['Por método de pago', '', '', '', '', ''], 'gris');
+  const porMetodo = new Map(); for (const f of fa) { const k = f.metodo_pago || 'Sin método'; (porMetodo.get(k) || porMetodo.set(k, []).get(k)).push(f); }
+  for (const [k, l] of [...porMetodo.entries()].sort((a, b) => suma(b[1], 'total') - suma(a[1], 'total'))) add(linea(`   ${k}`, l));
+  if (d.periodos.length > 1) {
+    add([]); add(['Por mes', '', '', '', '', ''], 'gris');
+    for (const p of d.periodos) add(linea(`   ${nombrePeriodo(p)}`, fa.filter((f) => String(f.fecha_operacion || f.fecha_pago || '').slice(0, 7) === p)));
+  }
+  add([]); add(['Cobro', '', '', '', '', ''], 'gris');
+  add(linea('   Cobradas (con fecha de pago)', fa.filter((f) => f.fecha_pago)));
+  const pend = fa.filter((f) => !f.fecha_pago); add(linea('   Pendientes de cobro', pend), pend.length ? 'amarillo' : null);
+  add([]); add(['Glosario', '', '', '', '', ''], 'gris');
+  for (const [t, x] of [['Base', 'Importe de la factura sin IVA'], ['IVA', 'Impuesto de la factura (la formación reglada está exenta, por eso muchas facturas no llevan IVA)'], ['Total', 'Base + IVA: lo que paga el cliente'], ['Fecha operación', 'Día al que corresponde el servicio facturado (mes de la mensualidad)'], ['Fecha pago', 'Día en que se cobró el recibo'], ['Método de pago', 'Tarjeta (TPV), Transferencia, Efectivo o Domiciliación'], ['Comparación Banco vs Facturación vs Pagos reales', 'Hojas siguientes: cuadran lo facturado con lo que dicen los alumnos que han pagado y con lo que entra en el banco']]) add([`   ${t}`, '', '', '', '', x]);
+  return { nombre: 'Resumen', filas, fondos };
+}
+
 // Hojas del paquete
 export function hojasPaquete(d, ctx) {
   const centro = (id) => ctx.tituloCentro?.(ctx.state.centros.find((c) => c.id === id)?.nombre || '') || '';
   const marca = (g) => (d.gViejosIncl.includes(g) ? 'Sí (anterior al trimestre)' : d.gAnt.includes(g) ? 'Sí' : '');
-  const gastos = [['Fecha factura', 'Fecha pago', 'Empresa', 'NIF', 'Nº factura', 'Concepto', 'Importe', 'Categoría', 'Subcategoría', 'Método de pago', 'Pagado', 'Centro', 'Factura', 'Mes anterior sin enviar', 'Comentarios', 'Tipo', 'Banco'],
-    ...d.lista.map((g) => [g.fecha_factura || '', g.fecha_pago || '', g.empresa || '', g.nif || '', g.factura_nr || '', g.concepto || '', num(g.cantidad),
-      nombreCat(ctx, g)?.nombre || g.categoria_texto || '', nombreSub(ctx, g)?.nombre || g.subcategoria_texto || '', g.metodo_pago || '', g.pago || '', centro(g.centro_id),
-      g.sin_factura ? 'Sin factura' : esGastoComision(g) && !String(g.link_factura || '').trim() ? 'Comisión bancaria (extracto)' : String(g.link_factura || '').startsWith('storage:') ? 'En el ZIP' : (g.link_factura || 'FALTA'), marca(g), g.comentarios || '', esAbono(g) ? 'ABONO / NOTA DE CRÉDITO (importe negativo)' : 'Factura', estadoBanco(g, d)])];
+  const varios = (ctx.state.centros || []).length > 1;
+  const factura = (g) => g.sin_factura ? 'Sin factura' : esGastoComision(g) && !String(g.link_factura || '').trim() ? 'Comisión (extracto)' : /^(storage|od):/.test(String(g.link_factura || '')) ? 'En el ZIP' : (g.link_factura || 'FALTA');
+  const mesContable = (g) => (fechaGasto(g).slice(0, 7) !== String(g.fecha_factura || '').slice(0, 7) && g.fecha_factura ? `Contabilizado en ${capitalizar(NOMBRES_MES[Number(fechaGasto(g).slice(5, 7)) - 1] || '')} ${fechaGasto(g).slice(0, 4)}` : '');
+  const gastos = [['Fecha factura', 'Empresa', 'Nº factura', 'Concepto', 'Categoría', 'Importe', 'Pago en el banco', 'Centro', 'Notas'],
+    ...d.lista.map((g) => [g.fecha_factura || fechaGasto(g), g.empresa || '', g.factura_nr || '', g.concepto || '', nombreCat(ctx, g)?.nombre || g.categoria_texto || '', num(g.cantidad),
+      `${fechaPagoGasto(g) ? `${fmtFecha(fechaPagoGasto(g))}${g.metodo_pago ? ` · ${g.metodo_pago}` : ''}\n` : ''}${estadoBanco(g, d)}`,
+      varios ? centro(g.centro_id) : '',
+      [`Factura: ${factura(g)}`, vencimientoNomina(g) ? `${/irpf/i.test(g.subcategoria_texto || '') ? 'IRPF trimestral' : 'Seguridad Social a mes vencido'}: se paga el ${fmtFecha(vencimientoNomina(g))}` : '', esAbono(g) ? 'ABONO / NOTA DE CRÉDITO (importe negativo)' : '', mesContable(g), marca(g) ? `Mes anterior sin enviar${d.gViejosIncl.includes(g) ? ' (anterior al trimestre)' : ''}` : '', g.comentarios || ''].filter(Boolean).join('\n')])];
+  if (!varios) for (const f of gastos) f.splice(7, 1); // un solo centro: sin columna Centro
   const fondosGastos = [null, ...d.lista.map((g) => (faltaFactura(g) ? 'rojo' : d.sinPago.includes(g) ? 'amarillo' : null))];
-  gastos.push([], ['', '', '', '', '', 'TOTAL', d.lista.reduce((s, g) => s + num(g.cantidad), 0)]);
+  gastos.push([], ['', '', '', '', 'TOTAL', d.lista.reduce((s, g) => s + num(g.cantidad), 0)]);
   const ingresos = [['Nº factura', 'Nº recibo', 'Fecha operación', 'Fecha pago', 'Alumno', 'Centro', 'Descripción', 'Método de pago', 'Base', 'IVA', 'Total'],
     ...d.ingresos.map((f) => [f.num_factura || '', f.num_recibo || '', f.fecha_operacion || '', f.fecha_pago || '', f.alumno || '', f.centro || '', f.descripcion || '', f.metodo_pago || '', num(f.importe), num(f.iva), num(f.total)])];
   ingresos.push([], ['', '', '', '', '', '', '', 'TOTAL', d.ingresos.reduce((s, f) => s + num(f.importe), 0), d.ingresos.reduce((s, f) => s + num(f.iva), 0), d.ingresos.reduce((s, f) => s + num(f.total), 0)]);
   const cobrado = r2(d.ingresos.filter((f) => f.fecha_pago).reduce((s, f) => s + num(f.total), 0));
-  const bancoIn = r2(d.movs.filter((m) => num(m.importe) > 0).reduce((s, m) => s + num(m.importe), 0));
+  const bancoIn = r2(d.movs.filter((m) => num(m.importe) > 0 && m.estado !== 'ignorado').reduce((s, m) => s + num(m.importe), 0));
   const enPeriodo = (f) => f && d.periodos.includes(f.slice(0, 7));
-  const pagadoGastos = r2(d.gSel.filter((g) => enPeriodo(g.fecha_pago)).reduce((s, g) => s + num(g.cantidad), 0));
-  const bancoOut = r2(-d.movs.filter((m) => num(m.importe) < 0).reduce((s, m) => s + num(m.importe), 0));
+  // pagado en el periodo: lo que salió del banco en esas fechas según los movimientos enlazados; si el gasto no está enlazado, por su fecha de pago
+  const pagadoEnPeriodo = (g) => {
+    const mios = d.enlaces.filter((e) => e.gasto_id === g.id);
+    if (!mios.length) return enPeriodo(g.fecha_pago) ? num(g.cantidad) : 0;
+    const signo = num(g.cantidad) < 0 ? -1 : 1;
+    return mios.reduce((t, e) => t + (enPeriodo(d.movsPorId.get(e.movimiento_id)?.fecha) ? signo * Math.abs(num(e.importe)) : 0), 0);
+  };
+  const pagadoGastos = r2(d.gSel.reduce((s, g) => s + pagadoEnPeriodo(g), 0));
+  const traspIn = r2(d.movs.filter((m) => num(m.importe) > 0 && m.estado === 'ignorado').reduce((s, m) => s + num(m.importe), 0));
+  const traspOut = r2(-d.movs.filter((m) => num(m.importe) < 0 && m.estado === 'ignorado').reduce((s, m) => s + num(m.importe), 0));
+  const nominas = r2(d.gSel.filter(esNomina).reduce((s, g) => s + num(g.cantidad), 0));
+  const bancoOut = r2(-d.movs.filter((m) => num(m.importe) < 0 && m.estado !== 'ignorado').reduce((s, m) => s + num(m.importe), 0));
   const facturasGasto = r2(d.gSel.reduce((s, g) => s + num(g.cantidad), 0));
   const balance = [['Concepto', 'Importe', 'Nota'],
     ['Cobrado según facturación (total de recibos pagados)', cobrado, ''],
-    ['Entradas en los bancos', bancoIn, 'Movimientos importados en Conciliación'],
+    ['Entradas en los bancos (sin traspasos entre cuentas)', bancoIn, 'Cobros reales. Los traspasos entre tus cuentas no cuentan'],
+    ...(traspIn ? [['   Traspasos recibidos de otras cuentas (no son ingresos)', traspIn, 'Marcados como ignorados en Conciliación']] : []),
     ['Diferencia cobrado - banco', r2(cobrado - bancoIn), 'Efectivo, TPV que entra otro mes, etc.'],
     ...[['tpv', 'Tarjeta', 'TPV'], ['transferencia', 'Transferencia', 'Transferencias']].flatMap(([t, met, nom]) => {
       const b = r2(d.movs.filter((m) => tipoCobro(m) === t && m.estado !== 'ignorado').reduce((s, m) => s + num(m.importe), 0));
       const c = r2(d.ingresos.filter((f) => f.fecha_pago && f.metodo_pago === met).reduce((s, f) => s + num(f.total), 0));
-      return [[`   ${nom}: cobrado en el banco`, b, 'Total del periodo (conciliado por total)'], [`   ${nom}: cobrado según CRM`, c, ''], [`   ${nom}: diferencia banco - CRM`, r2(b - c), Math.abs(b - c) < 0.005 ? 'Coincide' : 'Revisar']];
+      return [[`   ${nom}: cobrado en el banco`, b, 'Total del periodo (conciliado por total)'], [`   ${nom}: cobrado según CRM Franquicia`, c, ''], [`   ${nom}: diferencia banco - CRM Franquicia`, r2(b - c), Math.abs(b - c) < 0.005 ? 'Coincide' : 'Revisar']];
     }),
     [],
-    ['Gastos pagados en el periodo (según gastos)', pagadoGastos, ''],
-    ['Salidas en los bancos', bancoOut, ''],
-    ['Diferencia gastos - banco', r2(pagadoGastos - bancoOut), 'Pagos en efectivo, cargos sin factura, etc.'],
+    ['Gastos del periodo (por fecha de factura)', facturasGasto, `${d.gSel.length} facturas · lo que corresponde al periodo, se haya pagado ya o no`],
+    ['   de los cuales nóminas', nominas, ''],
+    ['Gastos pagados dentro del periodo', pagadoGastos, 'Según el pago conciliado en el banco (o la fecha de pago si no está enlazado)'],
+    ['   Facturas del periodo que se pagan después', r2(facturasGasto - pagadoGastos), 'Aún sin pago en el banco o pagadas otro mes. La Seguridad Social se paga a mes vencido (día 30 del mes siguiente) y el IRPF cada trimestre'],
+    ['Salidas en los bancos (sin traspasos entre cuentas)', bancoOut, ''],
+    ...(traspOut ? [['   Traspasos enviados a otras cuentas (no son gastos)', traspOut, 'Marcados como ignorados en Conciliación']] : []),
+    ['Diferencia pagado según gastos - salidas del banco', r2(pagadoGastos - bancoOut), 'Pagos en efectivo, cargos sin factura, pagos de meses anteriores, etc.'],
     [],
-    ['Facturas de gasto del periodo (por fecha de factura)', facturasGasto, `${d.gSel.length} facturas`],
     ['Facturas de ingresos del periodo (total)', r2(d.ingresos.reduce((s, f) => s + num(f.total), 0)), `${d.ingresos.length} facturas`],
     ['Resultado (ingresos - gastos)', r2(d.ingresos.reduce((s, f) => s + num(f.total), 0) - facturasGasto), ''],
     [],
@@ -317,16 +431,16 @@ export function hojasPaquete(d, ctx) {
   // movimientos del banco que no se enlazan con ninguna factura (traspasos entre cuentas, pagos sin factura…) con la explicación escrita en Conciliación
   const ignorados = [['Fecha', 'Cuenta', 'Concepto del banco', 'Importe', 'Situación', 'Comentario'], ...d.ignorados.slice().sort((a, b) => a.fecha.localeCompare(b.fecha)).map((m) => [m.fecha, nombreCuentaDe(d, m), m.concepto || '', num(m.importe), m.estado === 'ignorado' ? 'Ignorado (no cuenta)' : 'Conciliado sin factura', m.notas || '(sin comentario)'])];
   if (!d.ignorados.length) ignorados.push(['Sin movimientos sin factura en este periodo']);
-  const cab = ['Situación', 'Fecha movimiento', 'Cuenta', 'Concepto del banco', 'Importe del movimiento', 'Empresa / nº factura', 'Concepto del gasto', 'Importe de la factura', 'Importe cubierto por este movimiento', 'Pendiente de la factura', 'Pendiente del movimiento'];
-  const fila = (x) => [x.situacion, x.m.fecha, nombreCuentaDe(d, x.m), x.m.concepto || '', num(x.m.importe), empresaG(x.g), x.g.concepto || '', num(x.g.cantidad), x.importe, x.pendienteGasto, x.pendienteMov];
-  const orden = (a, b) => a[1].localeCompare(b[1]);
-  const conciliacion = [cab, ...d.conc.filas.map(fila).sort(orden)];
+  const cab = ['Situación', 'Movimiento del banco', 'Importe del movimiento', 'Factura', 'Importe de la factura', 'Cubierto por este movimiento', 'Pendiente de la factura', 'Pendiente del movimiento'];
+  const fila = (x) => [x.situacion, `${fmtFecha(x.m.fecha)} · ${nombreCuentaDe(d, x.m)}\n${x.m.concepto || ''}`, num(x.m.importe), `${empresaG(x.g)}\n${x.g.concepto || ''}`, num(x.g.cantidad), x.importe, x.pendienteGasto, x.pendienteMov];
+  const porFecha = (l) => l.slice().sort((a, b) => a.m.fecha.localeCompare(b.m.fecha)).map(fila);
+  const conciliacion = [cab, ...porFecha(d.conc.filas)];
   if (!d.conc.filas.length) conciliacion.push(['Sin movimientos enlazados en este periodo']);
   const abonos = [['Fecha', 'Empresa / nº factura', 'Concepto', 'Importe (negativo)', 'Devolución cobrada', 'Pendiente de cobrar', 'Movimientos del banco'],
     ...d.abonos.map((g) => [fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), asignadoGasto(g, d.enlaces), restanteGasto(g, d.enlaces), estadoBanco(g, d)])];
   if (!d.abonos.length) abonos.push(['Sin abonos ni notas de crédito en este envío']);
-  const variosPagos = [cab, ...d.conc.variosPagos.map(fila).sort(orden)], variosFacturas = [cab, ...d.conc.variosFacturas.map(fila).sort(orden)];
-  return { gastos, fondosGastos, ingresos, balance, banco, ignorados, conciliacion, abonos, variosPagos, variosFacturas, gastoPago: hojaGastoPago(d) };
+  const variosPagos = [cab, ...porFecha(d.conc.variosPagos)], variosFacturas = [cab, ...porFecha(d.conc.variosFacturas)];
+  return { gastos, fondosGastos, ingresos, resumenIngresos: hojaResumenIngresos(d), balance, banco, ignorados, conciliacion, abonos, variosPagos, variosFacturas, gastoPago: hojaGastoPago(d) };
 }
 
 // Lo que una gestoría querría ver de un vistazo: cifras clave, gastos por categoría, proveedores (NIF y 347), alertas y cuadre de bancos
@@ -382,9 +496,10 @@ export function hojasResumen(d, ctx, todosGastos) {
   const fondosAl = [null];
   for (const g of d.lista.filter((x) => esEfectivo(x) && Math.abs(num(x.cantidad)) > 1000)) { alertas.push(['Pago en efectivo de más de 1.000 €', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), 'Revisar con la gestoría: los pagos en efectivo de esa cuantía entre empresarios tienen límite legal']); fondosAl.push('rojo'); }
   const porFactura = new Map();
-  for (const g of todosGastos) if (g.factura_nr && num(g.cantidad) > 0 && fechaGasto(g).slice(0, 4) >= String(Number(anio) - 1)) { const k = `${normalizar(g.empresa || '')}|${normalizar(g.factura_nr)}`; porFactura.set(k, [...(porFactura.get(k) || []), g]); }
+  // duplicada = misma empresa, mismo nº de factura (con algún número, no una etiqueta tipo «Sueldos noviembre») e MISMO importe; las nóminas no cuentan
+  for (const g of todosGastos) if (g.factura_nr && /\d/.test(g.factura_nr) && !esNomina(g) && num(g.cantidad) > 0 && fechaGasto(g).slice(0, 4) >= String(Number(anio) - 1)) { const k = `${normalizar(g.empresa || '')}|${normalizar(g.factura_nr)}|${num(g.cantidad).toFixed(2)}`; porFactura.set(k, [...(porFactura.get(k) || []), g]); }
   const ids = new Set(d.lista.map((g) => g.id));
-  for (const gs of porFactura.values()) if (gs.length > 1 && gs.some((g) => ids.has(g.id))) for (const g of gs.filter((x) => ids.has(x.id))) { alertas.push(['Posible factura duplicada (misma empresa y nº)', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), `Aparece ${gs.length} veces`]); fondosAl.push('amarillo'); }
+  for (const gs of porFactura.values()) if (gs.length > 1 && gs.some((g) => ids.has(g.id))) for (const g of gs.filter((x) => ids.has(x.id))) { alertas.push(['Posible factura duplicada (misma empresa, nº e importe)', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), `Aparece ${gs.length} veces`]); fondosAl.push('amarillo'); }
   for (const g of d.gViejosIncl) { alertas.push(['Gasto anterior al trimestre en curso', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), 'Incluido a petición: no se había enviado antes']); fondosAl.push('gris'); }
   for (const g of d.sinFra) { alertas.push(['Gasto sin factura', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), g.comentarios || '']); fondosAl.push('rojo'); }
   if (alertas.length === 1) alertas.push(['Sin alertas']);
@@ -398,13 +513,14 @@ export function textoLeeme({ d, nombre, etiqueta, envios = [], notas = [], falta
   if (notasEnvio.length) lineas.push('NOTAS DEL ENVÍO', ...notasEnvio.map((x) => (d.periodos.length > 1 ? `${nombrePeriodo(x.p)}: ${x.n}` : x.n)), '');
   const nm = notas.filter((n) => d.periodos.includes(n.periodo));
   if (nm.length) lineas.push('NOTAS', ...nm.map((n) => `- ${d.periodos.length > 1 ? `${nombrePeriodo(n.periodo)}: ` : ''}${n.texto}${n.hecho ? ' (hecho)' : ''}`), '');
+  lineas.push('ORDEN DE LOS ARCHIVOS', '1. Banco (carpeta) · 2. Resumen gestoria · 3. Balance · 4. Gastos · 5. Ingresos (con la comparación Banco vs Facturación vs Pagos reales) · 6. Conciliacion bancaria · 7. Facturas gastos (ZIP) · 8. LEEME', '');
   lineas.push('QUÉ GASTOS INCLUYE',
     `- Solo gastos que no se habían enviado antes a la gestoría: ${d.gMes.length} del periodo${d.gAnt.length ? ` + ${d.gAnt.length} de meses anteriores sin enviar` : ''}.`,
     ...(d.gEnviados.length && !d.gMes.some(enviado) ? [`- ${d.gEnviados.length} gastos del periodo ya se enviaron en un envío anterior y no se repiten.`] : []),
     ...d.gViejosIncl.map((g) => `- Anterior al trimestre en curso, incluido a petición: ${lineaGasto(g)}`), '');
   lineas.push('ARCHIVOS DEL BANCO',
     '- Carpeta "Banco": de cada cuenta, el Excel con TODOS los movimientos del periodo en orden cronológico (hoja "Movimientos" y hoja "Control" con los totales), el extracto en PDF (si no hay uno subido, un listado generado con los movimientos) y el N43 (Norma 43).',
-    '- "Facturas gastos": ZIP con todas las facturas de los gastos del envío. "FactCheck": cuadre mensual de ingresos (alumnos / facturación / banco)' + (esTrimestre(d.periodos) ? ' y trimestral.' : '.'),
+    '- "Facturas gastos": ZIP con todas las facturas de los gastos del envío. "Ingresos": resumen con el total de facturas emitidas, el listado completo y, al final, la «Comparación Banco vs Facturación vs Pagos reales» (cuadre mensual de alumnos / facturación / banco' + (esTrimestre(d.periodos) ? ' y trimestral).' : ').'),
     ...d.porCuenta.filter((x) => !x.n43 && x.usable).map((x) => `- N43 de ${x.cuenta.nombre}: generado a partir de los ${x.n43gen.movimientos} movimientos del extracto (del ${fmtFecha(d.desde)} al ${fmtFecha(d.hasta)}); saldo inicial ${fmtEUR2(x.n43gen.saldo_inicial)}${x.n43gen.fiable ? '' : ' (desconocido, se ha supuesto 0)'}, saldo final ${fmtEUR2(x.n43gen.saldo_final)}${x.mesesSinMovs.length ? `. OJO: no hay movimientos de ${x.mesesSinMovs.map(nombrePeriodo).join(', ')}` : ''}.`), '');
   lineas.push('CONCILIACIÓN BANCARIA Y ABONOS',
     `- "Conciliacion bancaria ${etiqueta}.xlsx" > hoja "Gasto - Pago": una fila por cada gasto o pago. AMARILLO = pago del banco sin factura (o pago parcial); ROJO = gasto sin pago en el banco o abono sin devolución; VERDE = pagado y conciliado; GRIS = efectivo, comisión del banco (no necesita factura, basta el extracto), archivado o explicado con comentario.`,

@@ -20,6 +20,19 @@ export async function verPagosDeGasto(g) {
     h('p', { class: 'muted small' }, `Total cubierto: ${fmtEUR2(total)}${Math.abs(Math.abs(num(g.cantidad)) - Math.abs(total)) > 0.009 ? ` de ${fmtEUR2(Math.abs(num(g.cantidad)))}` : ''}`)));
 }
 
+// Bloque para la ficha del gasto: movimientos del banco conciliados (se carga al abrir la ficha, solo lectura)
+export function bloqueConciliacionGasto(g) {
+  const cuerpo = h('div', { class: 'full muted small' }, 'Cargando…');
+  db.getVinculosGasto(g.id).then((filas) => {
+    cuerpo.className = 'full'; cuerpo.replaceChildren();
+    if (!filas.length) { cuerpo.append(h('p', { class: 'muted' }, g.check_banca ? 'Marcado como comprobado en el banco, pero sin movimientos enlazados.' : 'Sin conciliar: no está enlazado a ningún movimiento del banco.')); return; }
+    const total = filas.reduce((s, x) => s + num(x.importe), 0), imp = Math.abs(num(g.cantidad));
+    cuerpo.append(tabla(['Fecha', 'Cuenta', 'Movimiento del banco', 'Importe', 'Cubre'], filas.map((x) => [fmtFecha(x.fecha), x.cuenta || '', x.concepto || '', fmtEUR2(num(x.mov_importe)), fmtEUR2(num(x.importe))])),
+      h('p', { class: 'muted small' }, `Total cubierto: ${fmtEUR2(Math.abs(total))} de ${fmtEUR2(imp)}${Math.abs(imp - Math.abs(total)) > 0.009 ? ` · falta ${fmtEUR2(imp - Math.abs(total))}` : ' · completo'}`));
+  }).catch((ex) => { cuerpo.className = 'full muted small'; cuerpo.textContent = `No se ha podido consultar: ${ex.message}`; });
+  return h('div', { class: 'form-section' }, h('h3', {}, 'Conciliación bancaria'), cuerpo);
+}
+
 // Movimiento -> gastos y remesas con los que se ha conciliado (datos ya cargados en la conciliación)
 export async function verGastosDeMov(m, { enlaces, gastoPorId, movRem, devs = [], movs = [], nombreBanco = {} }) {
   const mis = enlaces.filter((e) => e.movimiento_id === m.id);
