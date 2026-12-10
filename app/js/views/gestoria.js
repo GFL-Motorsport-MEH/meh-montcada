@@ -109,7 +109,7 @@ async function renderGestoria(cont, ctx) {
           h('div', { class: 'acciones' },
             h('button', { class: 'btn primary', onclick: () => descargarPaquete(d, criticos, faltan) }, 'Descargar paquete (ZIP)'),
             h('details', { class: 'sueltos' }, h('summary', { class: 'btn' }, 'Descargar archivos sueltos'),
-              h('div', { class: 'ac-fila', style: 'gap:6px;flex-wrap:wrap;margin-top:6px' }, [['Resumen', 'Resumen gestoría'], ['Gastos', 'Gastos'], ['Ingresos', 'Ingresos'], ['Conciliacion', 'Conciliación bancaria'], ['Balance', 'Balance'], ['FactCheck', 'Comparación Banco vs Facturación vs Pagos'], ['Banco', 'Banco (Excel, PDF, N43)'], ['Facturas', 'Facturas (ZIP)'], ['Leeme', 'LEEME']]
+              h('div', { class: 'ac-fila', style: 'gap:6px;flex-wrap:wrap;margin-top:6px' }, [['Resumen', 'Resumen gestoría'], ['Gastos', 'Gastos'], ['Ingresos', 'Ingresos'], ['Conciliacion', 'Conciliación bancaria'], ['Balance', 'Balance'], ['Banco', 'Banco (Excel, PDF, N43)'], ['Facturas', 'Facturas (ZIP)'], ['Leeme', 'LEEME']]
                 .map(([k, t]) => h('button', { class: 'btn small', type: 'button', onclick: () => descargarPaquete(d, criticos, faltan, k) }, t)))),
             editar ? h('button', { class: 'btn', onclick: () => marcarEnviado(d, faltan) }, nEnv === ps.length ? 'Volver a marcar como enviado' : 'Marcar como enviado') : null,
             editar && d.gEnviados.length ? h('button', { class: 'btn', title: 'Mueve las facturas de los gastos ya enviados a la carpeta «!Enviados FISCONTAL» de su carpeta de gastos en OneDrive (te enseña la lista antes de mover nada)', onclick: () => moverFacturasEnviadas() }, 'Mover facturas a !Enviados FISCONTAL') : null)),
@@ -321,23 +321,23 @@ async function renderGestoria(cont, ctx) {
     };
     await xlsx('Resumen gestoria', [{ nombre: 'Resumen', filas: rs.resumen }, { nombre: 'Gastos por categoria', filas: rs.categorias }, { nombre: 'Proveedores', filas: rs.proveedores, fondos: rs.fondosProv }, { nombre: 'Alertas', filas: rs.alertas, fondos: rs.fondosAl }]);
     await xlsx('Gastos', [{ nombre: 'Gastos', filas: hojas.gastos, fondos: hojas.fondosGastos, anchos: hojas.gastos[0].length === 9 ? [10.5, 19, 12, 25, 12, 11.5, 28, 11, 25] : [10.5, 20, 12, 26, 13, 11.5, 29, 28] }]);
-    await xlsx('Ingresos', [{ nombre: 'Facturas emitidas', filas: hojas.ingresos }]);
+    const hojasIngresos = [{ nombre: 'Resumen', titulo: `Resumen de facturas emitidas · ${nombre}`, filas: hojas.resumenIngresos.filas, fondos: hojas.resumenIngresos.fondos, anchos: [52, 9, 12, 11, 12, 70] }, { nombre: 'Facturas emitidas', filas: hojas.ingresos }];
     await xlsx('Conciliacion bancaria', [{ nombre: hojas.gastoPago.nombre, filas: hojas.gastoPago.filas, fondos: hojas.gastoPago.fondos, anchos: [27, 40, 12, 40, 12, 12, 24] }, { nombre: 'Conciliación', filas: hojas.conciliacion, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Abonos', filas: hojas.abonos },
       { nombre: 'Factura en varios pagos', filas: hojas.variosPagos, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Pago de varias facturas', filas: hojas.variosFacturas, anchos: [24, 40, 12, 38, 12, 12, 12, 12] }, { nombre: 'Sin factura', filas: hojas.ignorados }]);
     await xlsx('Balance', [{ nombre: 'Balance', filas: hojas.balance }]);
     const errores = [];
-    // FactCheck: mensual siempre; trimestral solo cuando se envía un trimestre completo
-    if (quiere('FactCheck')) try {
+    // Comparación Banco vs Facturación vs Pagos reales (FactCheck) dentro del archivo de Ingresos: mensual siempre; trimestral solo con un trimestre completo
+    if (quiere('Ingresos')) try {
       const { cargarFactcheck, filasFactcheck } = await import('./factcheck.js');
       const F = await cargarFactcheck(ctx), trim = esTrimestre(d.periodos);
       const mens = filasFactcheck(F, d.periodos, 'mes'), tri = trim ? filasFactcheck(F, d.periodos, 'trimestre') : null;
       if (mens) {
-        const hs = [{ nombre: 'Comparación mensual', filas: [mens.cab, ...mens.filas] }];
-        if (tri) hs.push({ nombre: 'Comparación trimestral', filas: [tri.cab, ...tri.filas] });
-        await xlsx('Comparación Banco vs Facturación vs Pagos reales', hs);
+        hojasIngresos.push({ nombre: 'Comparación mensual', titulo: 'Comparación Banco vs Facturación vs Pagos reales · mensual', filas: [mens.cab, ...mens.filas] });
+        if (tri) hojasIngresos.push({ nombre: 'Comparación trimestral', titulo: 'Comparación Banco vs Facturación vs Pagos reales · trimestral', filas: [tri.cab, ...tri.filas] });
         if (mens.fuera.length) errores.push(`Comparación: ${mens.fuera.map(nombrePeriodo).join(', ')} no está en el curso abierto, no sale en la comparación`);
       } else errores.push('Comparación: ningún mes del envío está en el curso abierto (cambia de curso y vuelve a descargar)');
     } catch (ex) { errores.push(`Comparación: ${ex.message}`); }
+    await xlsx('Ingresos', hojasIngresos);
     // todas las facturas de gastos, en un ZIP aparte dentro del paquete
     const facturas = [], usados = new Set();
     const poner = (orig, ext, g) => {
@@ -377,7 +377,7 @@ async function renderGestoria(cont, ctx) {
     archivos.push({ nombre: `${base}/LEEME.txt`, datos: textoLeeme({ d, nombre, etiqueta, envios, notas, faltan, errores }) });
     if (solo) { // archivos sueltos: solo los que pidió, con su nombre (varios → un ZIP pequeño)
       const rel = (a) => a.nombre.slice(base.length + 1);
-      const pide = { Resumen: 'Resumen gestoria', Gastos: 'Gastos ', Ingresos: 'Ingresos', Conciliacion: 'Conciliacion bancaria', Balance: 'Balance', FactCheck: 'Comparación Banco vs Facturación vs Pagos reales', Facturas: 'Facturas gastos', Banco: 'Banco/', Leeme: 'LEEME' }[solo];
+      const pide = { Resumen: 'Resumen gestoria', Gastos: 'Gastos ', Ingresos: 'Ingresos', Conciliacion: 'Conciliacion bancaria', Balance: 'Balance', Facturas: 'Facturas gastos', Banco: 'Banco/', Leeme: 'LEEME' }[solo];
       const sel = archivos.filter((a) => rel(a).startsWith(pide));
       if (!sel.length) { toast('No hay nada que descargar de esto en el periodo.', 'error'); return; }
       if (sel.length === 1) descargarBlob(new Blob([sel[0].datos]), rel(sel[0]).split('/').pop());

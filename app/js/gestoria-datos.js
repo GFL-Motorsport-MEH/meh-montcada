@@ -319,6 +319,32 @@ export function hojasBanco(d) {
   return libros;
 }
 
+// Primera hoja de Ingresos: el total de facturas emitidas (lo que necesita la gestoría), su desglose y un glosario
+export function hojaResumenIngresos(d) {
+  const r2l = (n) => Math.round(n * 100) / 100;
+  const suma = (l, k) => r2l(l.reduce((t, f) => t + num(f[k]), 0));
+  const linea = (nom, l, nota = '') => [nom, l.length, suma(l, 'importe'), suma(l, 'iva'), suma(l, 'total'), nota];
+  const fa = d.ingresos;
+  const filas = [['Concepto', 'Facturas', 'Base', 'IVA', 'Total', 'Qué significa']], fondos = [null];
+  const add = (f, fondo = null) => { filas.push(f); fondos.push(fondo); };
+  const num0 = fa.map((f) => String(f.num_factura || '')).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+  add(linea(`TOTAL FACTURAS EMITIDAS · ${nombreSeleccion(d.periodos)}`, fa, num0.length ? `De la factura ${num0[0]} a la ${num0[num0.length - 1]}. Es la cifra que necesita la gestoría; el listado completo está en la hoja «Facturas emitidas»` : 'Sin facturas en el periodo'), 'verde');
+  add([]);
+  add(['Por método de pago', '', '', '', '', ''], 'gris');
+  const porMetodo = new Map(); for (const f of fa) { const k = f.metodo_pago || 'Sin método'; (porMetodo.get(k) || porMetodo.set(k, []).get(k)).push(f); }
+  for (const [k, l] of [...porMetodo.entries()].sort((a, b) => suma(b[1], 'total') - suma(a[1], 'total'))) add(linea(`   ${k}`, l));
+  if (d.periodos.length > 1) {
+    add([]); add(['Por mes', '', '', '', '', ''], 'gris');
+    for (const p of d.periodos) add(linea(`   ${nombrePeriodo(p)}`, fa.filter((f) => String(f.fecha_operacion || f.fecha_pago || '').slice(0, 7) === p)));
+  }
+  add([]); add(['Cobro', '', '', '', '', ''], 'gris');
+  add(linea('   Cobradas (con fecha de pago)', fa.filter((f) => f.fecha_pago)));
+  const pend = fa.filter((f) => !f.fecha_pago); add(linea('   Pendientes de cobro', pend), pend.length ? 'amarillo' : null);
+  add([]); add(['Glosario', '', '', '', '', ''], 'gris');
+  for (const [t, x] of [['Base', 'Importe de la factura sin IVA'], ['IVA', 'Impuesto de la factura (la formación reglada está exenta, por eso muchas facturas no llevan IVA)'], ['Total', 'Base + IVA: lo que paga el cliente'], ['Fecha operación', 'Día al que corresponde el servicio facturado (mes de la mensualidad)'], ['Fecha pago', 'Día en que se cobró el recibo'], ['Método de pago', 'Tarjeta (TPV), Transferencia, Efectivo o Domiciliación'], ['Comparación Banco vs Facturación vs Pagos reales', 'Hojas siguientes: cuadran lo facturado con lo que dicen los alumnos que han pagado y con lo que entra en el banco']]) add([`   ${t}`, '', '', '', '', x]);
+  return { nombre: 'Resumen', filas, fondos };
+}
+
 // Hojas del paquete
 export function hojasPaquete(d, ctx) {
   const centro = (id) => ctx.tituloCentro?.(ctx.state.centros.find((c) => c.id === id)?.nombre || '') || '';
@@ -390,7 +416,7 @@ export function hojasPaquete(d, ctx) {
     ...d.abonos.map((g) => [fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), asignadoGasto(g, d.enlaces), restanteGasto(g, d.enlaces), estadoBanco(g, d)])];
   if (!d.abonos.length) abonos.push(['Sin abonos ni notas de crédito en este envío']);
   const variosPagos = [cab, ...porFecha(d.conc.variosPagos)], variosFacturas = [cab, ...porFecha(d.conc.variosFacturas)];
-  return { gastos, fondosGastos, ingresos, balance, banco, ignorados, conciliacion, abonos, variosPagos, variosFacturas, gastoPago: hojaGastoPago(d) };
+  return { gastos, fondosGastos, ingresos, resumenIngresos: hojaResumenIngresos(d), balance, banco, ignorados, conciliacion, abonos, variosPagos, variosFacturas, gastoPago: hojaGastoPago(d) };
 }
 
 // Lo que una gestoría querría ver de un vistazo: cifras clave, gastos por categoría, proveedores (NIF y 347), alertas y cuadre de bancos
@@ -446,9 +472,10 @@ export function hojasResumen(d, ctx, todosGastos) {
   const fondosAl = [null];
   for (const g of d.lista.filter((x) => esEfectivo(x) && Math.abs(num(x.cantidad)) > 1000)) { alertas.push(['Pago en efectivo de más de 1.000 €', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), 'Revisar con la gestoría: los pagos en efectivo de esa cuantía entre empresarios tienen límite legal']); fondosAl.push('rojo'); }
   const porFactura = new Map();
-  for (const g of todosGastos) if (g.factura_nr && num(g.cantidad) > 0 && fechaGasto(g).slice(0, 4) >= String(Number(anio) - 1)) { const k = `${normalizar(g.empresa || '')}|${normalizar(g.factura_nr)}`; porFactura.set(k, [...(porFactura.get(k) || []), g]); }
+  // duplicada = misma empresa, mismo nº de factura (con algún número, no una etiqueta tipo «Sueldos noviembre») e MISMO importe; las nóminas no cuentan
+  for (const g of todosGastos) if (g.factura_nr && /\d/.test(g.factura_nr) && !esNomina(g) && num(g.cantidad) > 0 && fechaGasto(g).slice(0, 4) >= String(Number(anio) - 1)) { const k = `${normalizar(g.empresa || '')}|${normalizar(g.factura_nr)}|${num(g.cantidad).toFixed(2)}`; porFactura.set(k, [...(porFactura.get(k) || []), g]); }
   const ids = new Set(d.lista.map((g) => g.id));
-  for (const gs of porFactura.values()) if (gs.length > 1 && gs.some((g) => ids.has(g.id))) for (const g of gs.filter((x) => ids.has(x.id))) { alertas.push(['Posible factura duplicada (misma empresa y nº)', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), `Aparece ${gs.length} veces`]); fondosAl.push('amarillo'); }
+  for (const gs of porFactura.values()) if (gs.length > 1 && gs.some((g) => ids.has(g.id))) for (const g of gs.filter((x) => ids.has(x.id))) { alertas.push(['Posible factura duplicada (misma empresa, nº e importe)', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), `Aparece ${gs.length} veces`]); fondosAl.push('amarillo'); }
   for (const g of d.gViejosIncl) { alertas.push(['Gasto anterior al trimestre en curso', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), 'Incluido a petición: no se había enviado antes']); fondosAl.push('gris'); }
   for (const g of d.sinFra) { alertas.push(['Gasto sin factura', fechaGasto(g), empresaG(g), g.concepto || '', num(g.cantidad), g.comentarios || '']); fondosAl.push('rojo'); }
   if (alertas.length === 1) alertas.push(['Sin alertas']);
@@ -468,7 +495,7 @@ export function textoLeeme({ d, nombre, etiqueta, envios = [], notas = [], falta
     ...d.gViejosIncl.map((g) => `- Anterior al trimestre en curso, incluido a petición: ${lineaGasto(g)}`), '');
   lineas.push('ARCHIVOS DEL BANCO',
     '- Carpeta "Banco": de cada cuenta, el Excel con TODOS los movimientos del periodo en orden cronológico (hoja "Movimientos" y hoja "Control" con los totales), el extracto en PDF (si no hay uno subido, un listado generado con los movimientos) y el N43 (Norma 43).',
-    '- "Facturas gastos": ZIP con todas las facturas de los gastos del envío. "Comparación Banco vs Facturación vs Pagos reales": cuadre mensual de ingresos (alumnos / facturación / banco)' + (esTrimestre(d.periodos) ? ' y trimestral.' : '.'),
+    '- "Facturas gastos": ZIP con todas las facturas de los gastos del envío. "Ingresos": resumen con el total de facturas emitidas, el listado completo y, al final, la «Comparación Banco vs Facturación vs Pagos reales» (cuadre mensual de alumnos / facturación / banco' + (esTrimestre(d.periodos) ? ' y trimestral).' : ').'),
     ...d.porCuenta.filter((x) => !x.n43 && x.usable).map((x) => `- N43 de ${x.cuenta.nombre}: generado a partir de los ${x.n43gen.movimientos} movimientos del extracto (del ${fmtFecha(d.desde)} al ${fmtFecha(d.hasta)}); saldo inicial ${fmtEUR2(x.n43gen.saldo_inicial)}${x.n43gen.fiable ? '' : ' (desconocido, se ha supuesto 0)'}, saldo final ${fmtEUR2(x.n43gen.saldo_final)}${x.mesesSinMovs.length ? `. OJO: no hay movimientos de ${x.mesesSinMovs.map(nombrePeriodo).join(', ')}` : ''}.`), '');
   lineas.push('CONCILIACIÓN BANCARIA Y ABONOS',
     `- "Conciliacion bancaria ${etiqueta}.xlsx" > hoja "Gasto - Pago": una fila por cada gasto o pago. AMARILLO = pago del banco sin factura (o pago parcial); ROJO = gasto sin pago en el banco o abono sin devolución; VERDE = pagado y conciliado; GRIS = efectivo, comisión del banco (no necesita factura, basta el extracto), archivado o explicado con comentario.`,

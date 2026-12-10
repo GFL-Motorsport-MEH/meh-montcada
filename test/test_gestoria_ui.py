@@ -136,13 +136,13 @@ try:
         ctrl = [c.value for c in wbb["Control"][2]]
         check(ctrl[2] == 4 and ctrl[-1] == "Sí", f"hoja Control cuadra con el N43 {ctrl}")
         check(any(n.endswith("Facturas gastos 2026-T4.zip") for n in nom), "el ZIP trae el ZIP de facturas de gastos")
-        fcx = [n for n in nom if n.endswith("Comparación Banco vs Facturación vs Pagos reales 2026-T4.xlsx")]
+        fcx = [n for n in nom if n.endswith("Ingresos 2026-T4.xlsx")]
         check(len(fcx) == 1, f"el ZIP trae el FactCheck: {fcx}")
         if fcx:
             wf = _ox.load_workbook(io.BytesIO(z.read(fcx[0])))
-            check(wf.sheetnames == ["Comparación mensual", "Comparación trimestral"], f"hojas del FactCheck del trimestre: {wf.sheetnames}")
-            print("    ", [[c.value for c in r][:6] for r in wf["Comparación trimestral"].iter_rows()])
-            check(wf["Comparación mensual"].max_row == 4, "mensual: cabecera + 3 meses")
+            check(wf.sheetnames == ["Resumen", "Facturas emitidas", "Comparación mensual", "Comparación trimestral"], f"hojas del FactCheck del trimestre: {wf.sheetnames}")
+            print("    ", [[c.value for c in r][:6] for r in wf["Comparación trimestral"].iter_rows()]); print("     resumen:", [[c.value for c in r][:5] for r in wf["Resumen"].iter_rows(max_row=8)])
+            check(wf["Comparación mensual"].max_row == 5 and "Comparación Banco vs Facturación vs Pagos reales" in str(wf["Comparación mensual"]["A1"].value), "mensual: título + cabecera + 3 meses")
         print("    FactCheck:", fcx, [l for l in z.read([n for n in nom if n.endswith("LEEME.txt")][0]).decode().split("\r\n") if "FactCheck" in l])
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(z.read([n for n in nom if n.endswith("Conciliacion bancaria 2026-T4.xlsx")][0])))

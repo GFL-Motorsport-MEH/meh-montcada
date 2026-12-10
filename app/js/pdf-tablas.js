@@ -55,7 +55,7 @@ export function crearPdfTablas(hojas, { titulo = 'Documento', cabecera = '', ley
     const nueva = (primera) => {
       if (cont) paginas.push({ W, H, cont, nombre: hj.nombre });
       cont = ''; y = H - M; pag += 1;
-      cont += `BT /F2 ${primera ? 12 : 9} Tf 1 0 0 1 ${M} ${(y - 10).toFixed(1)} Tm (${esc(hj.nombre + (primera ? '' : ' (continuación)'))}) Tj ET\n`;
+      cont += `BT /F2 ${primera ? 12 : 9} Tf 1 0 0 1 ${M} ${(y - 10).toFixed(1)} Tm (${esc((hj.titulo || hj.nombre) + (primera ? '' : ' (continuación)'))}) Tj ET\n`;
       y -= primera ? 22 : 16;
     };
     const dibujaFila = (fila, i, cabecera) => {
