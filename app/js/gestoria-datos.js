@@ -139,11 +139,14 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
       mesesSinPdf: ps.filter((p) => !pdf.includes(p)), mesesSinN43: ps.filter((p) => !n43.includes(p)), mesesSinMovs: ps.filter((p) => !conMovs.includes(p)),
       generable: !gen.error && conMovs.length === ps.length, usable: !gen.error && gen.movimientos > 0, n43gen: gen, saldoExtracto: exFin ? num(exFin.saldo_final) : null };
   });
-  const sinFra = lista.filter(faltaFactura);
+  // Pendientes que NO se dan por cerrados al enviar: siguen saliendo en cada envío hasta que se resuelvan
+  const ventana = sumarDia(desde, -400), idsLista0 = new Set(lista.map((g) => g.id));
+  const arrastrados = gastos.filter((g) => enviado(g) && !idsLista0.has(g.id) && fechaGasto(g) && fechaGasto(g) >= ventana && fechaGasto(g) <= hasta && num(g.cantidad) !== 0);
+  const sinFra = [...lista.filter(faltaFactura), ...arrastrados.filter(faltaFactura)];
   const soloEnlace = lista.filter((g) => /^https?:/i.test(String(g.link_factura || '').trim()));
   const enStorage = lista.filter((g) => !esNomina(g) && /^(storage|od):/.test(String(g.link_factura || '')));
   const porRevisar = lista.filter((g) => g.revisado === false);
-  const pagosSin = movs.filter(pagoSinGasto);
+  const pagosSin = movimientos.filter((m) => m.fecha >= ventana && m.fecha <= hasta && pagoSinGasto(m)).sort((a, b) => a.fecha.localeCompare(b.fecha)); // también los de meses anteriores que siguen sin factura
   const comisiones = movs.filter((m) => m.estado === 'pendiente' && esComisionMov(m)); // salen en el extracto y con eso vale: no piden factura
   const cobrosPend = movs.filter((m) => m.estado === 'pendiente' && num(m.importe) > 0);
   // movimientos sin factura que se explican con un comentario: ignorados, o dados por conciliados a mano (traspasos, pagos sin factura…)
@@ -158,7 +161,7 @@ export function datosPeriodo({ periodos, periodo, gastos, facturacion, movimient
   const movsPorId = new Map(movimientos.map((m) => [m.id, m]));
   const abonos = lista.filter(esAbono), abonosSinCobro = abonos.filter((g) => !g.abono_cerrado && restanteGasto(g, enlaces) > 0.009);
   const parciales = lista.filter((g) => !esAbono(g) && asignadoGasto(g, enlaces) > 0.009 && restanteGasto(g, enlaces) > 0.009);
-  const sinPago = lista.filter((g) => gastoSinPago(g, enlaces, hoy));
+  const sinPago = [...lista.filter((g) => gastoSinPago(g, enlaces, hoy)), ...arrastrados.filter((g) => gastoSinPago(g, enlaces, hoy))]; // incluye facturas ya enviadas que siguen sin pago
   const nomCuenta = (m) => activas.find((c) => c.id === m.cuenta_id)?.nombre || '';
   const lineaMov = (m) => `${fmtFecha(m.fecha)} · ${nomCuenta(m)} · ${eur(m.importe)} · ${m.concepto || ''}`;
   const mesesTxt = (ms) => ms.map(nombrePeriodo).join(', ');

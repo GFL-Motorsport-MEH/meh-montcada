@@ -12,7 +12,7 @@ import { ponerClaves } from '../banco.js';
 import { ponerPopup } from '../popup-detalle.js';
 import * as od from '../onedrive.js';
 import { emparejarFacturas, trimestresDe } from '../facturas-enviadas.js';
-import { rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, esNomina, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
+import { faltaFactura, rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, esNomina, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
 
 export { rangoPeriodo, nombrePeriodo };
 export { cubre, datosPeriodo, hojasPaquete, estadoBanco } from '../gestoria-datos.js';
@@ -432,11 +432,12 @@ async function renderGestoria(cont, ctx) {
   }
 
   async function marcarEnviado(d, faltan) {
-    const pend = d.lista.filter((g) => !enviado(g));
+    const sinFactura = d.lista.filter((g) => !enviado(g) && faltaFactura(g)); // lo que no tiene factura no se da por enviado: sigue pendiente
+    const pend = d.lista.filter((g) => !enviado(g) && !faltaFactura(g));
     const nombre = nombreSeleccion(d.periodos);
     const ok = await confirmar({ titulo: `Marcar ${nombre} como enviado`, ok: faltan.some((c) => c.critico) ? 'Marcar enviado aunque falten cosas' : 'Marcar enviado', peligro: faltan.some((c) => c.critico),
       texto: h('div', {}, faltan.length ? h('div', {}, h('p', {}, 'Ojo, todavía hay avisos:'), h('ul', {}, faltan.map((c) => h('li', { class: c.critico ? 'falta' : '' }, c.texto)))) : h('p', {}, 'Está todo completo.'),
-        h('p', {}, `Se marcarán ${pend.length} gastos como "enviados a gestoría" con fecha de hoy${d.periodos.length > 1 ? ` y ${d.periodos.length} meses como enviados` : ''}.`)) });
+        h('p', {}, `Se marcarán ${pend.length} gastos como "enviados a gestoría" con fecha de hoy${d.periodos.length > 1 ? ` y ${d.periodos.length} meses como enviados` : ''}.`), sinFactura.length ? h('p', { class: 'falta' }, `${sinFactura.length} gastos sin factura NO se marcarán como enviados y volverán a salir en el próximo envío.`) : null) });
     if (!ok) return;
     try {
       const hoy = hoyISO();

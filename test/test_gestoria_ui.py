@@ -165,7 +165,8 @@ try:
         expect(page.get_by_role("alertdialog")).to_contain_text("Mover facturas", timeout=8000)  # tras marcar se ofrece mover las facturas de OneDrive
         envs = page.evaluate("window.__mock.db.gestoria_envios.map(e => e.periodo).sort()")
         check(envs == ["2026-10", "2026-11", "2026-12"], f"un envío por cada mes del trimestre {envs}")
-        check(page.evaluate("window.__mock.db.gastos.filter(x => ['g1','g3','g5','g6'].includes(x.id)).every(x => x.fiscontal === 'True')"), "los gastos enviados quedan marcados")
+        check(page.evaluate("window.__mock.db.gastos.filter(x => ['g1','g3','g6'].includes(x.id)).every(x => x.fiscontal === 'True')"), "los gastos enviados quedan marcados")
+        check(page.evaluate("window.__mock.db.gastos.find(x => x.id === 'g5').fiscontal !== 'True'"), "el gasto sin factura NO se marca como enviado")
         check(page.evaluate("window.__mock.db.gastos.find(x => x.id === 'g4').fiscontal") == "False", "el gasto anterior no confirmado sigue sin enviar")
         expect(page.locator(".gestoria-grid .pill").first).to_have_text(re.compile("Enviado"))
         page.screenshot(path=str(TEST / "shots" / "gestoria_ui.png"), full_page=True) if (TEST / "shots").exists() else None

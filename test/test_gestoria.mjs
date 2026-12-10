@@ -85,8 +85,14 @@ ok(ch(/sin factura/) && !ch(/sin factura/).ok && ch(/sin factura/).detalle.some(
 const sinPago = ch(/gastos sin pago en el banco/);
 ok(sinPago && sinPago.detalle.some((l) => l.includes('Sin pago SL')) && !sinPago.detalle.some((l) => l.includes('Caja SL')), 'gastos sin pago (el efectivo no cuenta)');
 const pagosSin = ch(/pagos del banco sin factura/);
-ok(pagosSin && pagosSin.detalle.length === 1 && pagosSin.detalle[0].includes('PAGO RARO'), 'pagos sin factura: solo el pendiente (no el ignorado ni el conciliado)');
+ok(pagosSin && pagosSin.detalle.length === 2 && pagosSin.detalle.some((l) => l.includes('PAGO RARO')) && pagosSin.detalle.some((l) => l.includes('ANTERIOR')) && !pagosSin.detalle.some((l) => /TRASPASO|OCT|PAGO ACME/.test(l)), 'pagos sin factura: los pendientes, también los de meses anteriores (no el ignorado ni el conciliado)');
 ok(ch(/ya se enviaron antes/) && ch(/ya se enviaron antes/).detalle[0].includes('enviado el'), 'ya enviados: detalle con la fecha');
+// los pendientes de un envío anterior siguen saliendo: factura ya enviada sin pago, y gasto enviado sin factura
+const gEnvSinPago = g('zz1', 'Enviada Sin Pago SL', 77, '2026-10-12', { fiscontal: 'True', fiscontal_fecha: '2026-11-02', fecha_pago: null });
+const gEnvSinFra = g('zz2', 'Enviada Sin Factura SL', 66, '2026-10-14', { fiscontal: 'True', fiscontal_fecha: '2026-11-02', link_factura: '', fecha_pago: '2026-10-15' });
+const dArr = datosPeriodo({ ...base, gastos: [...gastos, gEnvSinPago, gEnvSinFra], periodos: ['2026-11'] });
+ok(dArr.sinPago.includes(gEnvSinPago) && !dArr.lista.includes(gEnvSinPago), 'factura ya enviada sin pago: sigue en «sin pago» y no se reenvía');
+ok(dArr.sinFra.includes(gEnvSinFra) && !dArr.lista.includes(gEnvSinFra), 'gasto enviado sin factura: sigue avisando');
 // N43 generable desde los movimientos importados
 let c43 = d.checks.find((c) => /Extracto N43 de BBVA/.test(c.texto));
 ok(c43 && c43.ok && /se genera con los 4 movimientos/.test(c43.texto), 'N43 se genera con los movimientos importados');
@@ -112,7 +118,8 @@ d = datosPeriodo({ ...base, periodos: ['2026-11'] });
 const gp = hojaGastoPago(d);
 const sit = (i) => gp.filas[i][0];
 const fila = (re) => gp.filas.findIndex((f, i) => i > 0 && re.test(String(f[0])));
-ok(gp.fondos[fila(/FALTA FACTURA/)] === 'amarillo' && String(gp.filas[fila(/FALTA FACTURA/)][1]).includes('PAGO RARO SIN FACTURA'), 'pago sin factura: amarillo');
+const iRaro = gp.filas.findIndex((f, i) => i > 0 && /FALTA FACTURA/.test(String(f[0])) && String(f[1]).includes('PAGO RARO SIN FACTURA'));
+ok(iRaro > 0 && gp.fondos[iRaro] === 'amarillo', 'pago sin factura: amarillo');
 const filasSinPago = gp.filas.map((f, i) => i).filter((i) => i > 0 && /FALTA PAGO/.test(String(gp.filas[i][0])));
 ok(filasSinPago.every((i) => gp.fondos[i] === 'rojo') && filasSinPago.some((i) => String(gp.filas[i][3]).includes('Sin pago SL')) && !filasSinPago.some((i) => String(gp.filas[i][3]).includes('Caja SL')), 'gasto sin pago: rojo (y el efectivo no)');
 ok(gp.fondos[fila(/FALTA DEVOLUCI/)] === 'rojo', 'abono sin devolución: rojo');
