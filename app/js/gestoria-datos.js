@@ -66,7 +66,28 @@ export const esComisionMov = (m) => num(m.importe) < 0 && (!!familiaComision(m) 
 const TOL = 0.10; // margen de céntimos, como en Conciliación
 const esEfectivo = (g) => /efectivo|caja/i.test(g.metodo_pago || '');
 // Gasto que debería tener un pago en el banco y no lo tiene (mismas reglas que el «Control mensual» de Conciliación)
+// Vencimiento de los pagos de nóminas que no son el sueldo: la Seguridad Social se paga a mes vencido (día 30 del mes siguiente) y el IRPF
+// cada trimestre (día 20 de enero, abril, julio y octubre, por los 3 meses anteriores). Hasta esa fecha no se avisa de «sin pago».
+export function vencimientoNomina(g) {
+  const sub = normalizar(g.subcategoria_texto || '');
+  const f = fechaGasto(g);
+  if (!f) return null;
+  let y = Number(f.slice(0, 4)), m = Number(f.slice(5, 7)); // m = 1..12
+  if (/seguridad social/.test(sub)) {
+    m += 1; if (m > 12) { m = 1; y += 1; }
+    const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(30, ultimo)).padStart(2, '0')}`;
+  }
+  if (/irpf/.test(sub)) {
+    const q = Math.floor((m - 1) / 3); // 0..3
+    const mv = (q + 1) * 3 + 1; // abril, julio, octubre, enero
+    return mv > 12 ? `${y + 1}-01-20` : `${y}-${String(mv).padStart(2, '0')}-20`;
+  }
+  return null;
+}
 export function gastoSinPago(g, enlaces, hoy = hoyISO()) {
+  const venc = vencimientoNomina(g);
+  if (venc && hoy <= venc) return false; // SS / IRPF todavía no vencen
   const f = g.fecha_pago || g.fecha_factura || '';
   if (!(num(g.cantidad) > 0) || g.abono_cerrado || !f || f > hoy || esEfectivo(g) || (g.tipo === 'Comisiones' && comisionAbierta(g, hoy))) return false;
   const pagado = !!g.check_banca || (asignadoGasto(g, enlaces) > 0.009 && Math.abs(restanteGasto(g, enlaces)) <= TOL);
@@ -359,7 +380,7 @@ export function hojasPaquete(d, ctx) {
     ...d.lista.map((g) => [g.fecha_factura || fechaGasto(g), g.empresa || '', g.factura_nr || '', g.concepto || '', nombreCat(ctx, g)?.nombre || g.categoria_texto || '', num(g.cantidad),
       `${fechaPagoGasto(g) ? `${fmtFecha(fechaPagoGasto(g))}${g.metodo_pago ? ` · ${g.metodo_pago}` : ''}\n` : ''}${estadoBanco(g, d)}`,
       varios ? centro(g.centro_id) : '',
-      [`Factura: ${factura(g)}`, esAbono(g) ? 'ABONO / NOTA DE CRÉDITO (importe negativo)' : '', mesContable(g), marca(g) ? `Mes anterior sin enviar${d.gViejosIncl.includes(g) ? ' (anterior al trimestre)' : ''}` : '', g.comentarios || ''].filter(Boolean).join('\n')])];
+      [`Factura: ${factura(g)}`, vencimientoNomina(g) ? `${/irpf/i.test(g.subcategoria_texto || '') ? 'IRPF trimestral' : 'Seguridad Social a mes vencido'}: se paga el ${fmtFecha(vencimientoNomina(g))}` : '', esAbono(g) ? 'ABONO / NOTA DE CRÉDITO (importe negativo)' : '', mesContable(g), marca(g) ? `Mes anterior sin enviar${d.gViejosIncl.includes(g) ? ' (anterior al trimestre)' : ''}` : '', g.comentarios || ''].filter(Boolean).join('\n')])];
   if (!varios) for (const f of gastos) f.splice(7, 1); // un solo centro: sin columna Centro
   const fondosGastos = [null, ...d.lista.map((g) => (faltaFactura(g) ? 'rojo' : d.sinPago.includes(g) ? 'amarillo' : null))];
   gastos.push([], ['', '', '', '', 'TOTAL', d.lista.reduce((s, g) => s + num(g.cantidad), 0)]);

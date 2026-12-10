@@ -1,7 +1,7 @@
 // Pruebas de la lógica del envío a la gestoría (sin navegador): node test/test_gestoria.mjs
 import assert from 'node:assert/strict';
 import { pdfExtracto } from '../app/js/gestoria-datos.js';
-import { datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre, faltaFactura } from '../app/js/gestoria-datos.js';
+import { datosPeriodo, hojasPaquete, hojasBanco, hojasResumen, hojaGastoPago, textoLeeme, nombreSeleccion, etiquetaArchivo, esTrimestre, mesesTrimestre, inicioTrimestre, cubre, faltaFactura, vencimientoNomina, gastoSinPago } from '../app/js/gestoria-datos.js';
 import { crearXlsx } from '../app/js/zip.js';
 
 let n = 0; const ok = (c, msg) => { assert.ok(c, msg); n++; };
@@ -93,6 +93,12 @@ const gEnvSinFra = g('zz2', 'Enviada Sin Factura SL', 66, '2026-10-14', { fiscon
 const dArr = datosPeriodo({ ...base, gastos: [...gastos, gEnvSinPago, gEnvSinFra], periodos: ['2026-11'] });
 ok(dArr.sinPago.includes(gEnvSinPago) && !dArr.lista.includes(gEnvSinPago), 'factura ya enviada sin pago: sigue en «sin pago» y no se reenvía');
 ok(dArr.sinFra.includes(gEnvSinFra) && !dArr.lista.includes(gEnvSinFra), 'gasto enviado sin factura: sigue avisando');
+// SS (día 30 del mes siguiente) e IRPF (día 20 tras el trimestre): no son «sin pago» hasta que vencen
+const ss = g('ss1', 'TGSS', 400, '2026-11-30', { subcategoria_texto: 'Seguridad Social', fecha_pago: null });
+const irpf = g('ir1', 'AEAT', 300, '2026-11-30', { subcategoria_texto: 'IRPF Trabajadores', fecha_pago: null });
+ok(vencimientoNomina(ss) === '2026-12-30' && vencimientoNomina(irpf) === '2027-01-20', 'vencimientos: SS a mes vencido e IRPF trimestral');
+ok(vencimientoNomina({ ...irpf, fecha_factura: '2026-05-31' }) === '2026-07-20' && vencimientoNomina({ ...ss, fecha_factura: '2027-01-31' }) === '2027-02-28', 'vencimientos: IRPF del 2º trimestre y febrero');
+ok(!gastoSinPago(ss, [], '2026-12-15') && !gastoSinPago(irpf, [], '2026-12-15') && gastoSinPago(ss, [], '2026-12-31') && gastoSinPago(irpf, [], '2027-01-21'), 'SS e IRPF avisan solo cuando han vencido');
 // N43 generable desde los movimientos importados
 let c43 = d.checks.find((c) => /Extracto N43 de BBVA/.test(c.texto));
 ok(c43 && c43.ok && /se genera con los 4 movimientos/.test(c43.texto), 'N43 se genera con los movimientos importados');
