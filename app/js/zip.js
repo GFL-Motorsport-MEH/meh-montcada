@@ -55,12 +55,14 @@ function serialFecha(iso) { const [y, m, d] = iso.split('-').map(Number); return
 // `fondos[i]` colorea toda la fila i (la 0 es la cabecera: no se colorea). Números -> número con 2 decimales si los tienen; 'YYYY-MM-DD' -> fecha; el resto, texto.
 export const FONDOS = ['rojo', 'amarillo', 'verde', 'gris'];
 // ¿Esta celda numérica es dinero (se muestra «1.234,56 €»)? Sí, salvo contadores: columna o fila de movimientos, nº, facturas…
-const NO_DINERO = /movimientos|n[º°o]\b|n\.º|n43|n[úu]mero|facturas\b|alumnos|cantidad de|recibos/i;
+const NO_DINERO = /movimientos|^\s*n[º°.]|n43|n[úu]mero|facturas\b|alumnos|cantidad de|recibos|\bveces\b/i;
+// filas cuya etiqueta dice que el número es un contador (nº de gastos, avisos, movimientos…)
+const ETIQUETA_CONTADOR = /\(n[º°.]\)|^\s*(gastos|pagos del banco|abonos|facturas|cobros)[^,]*\bsin\b|^\s*avisos|^\s*movimientos|^\s*n[º°.]|^\s*n43/i;
 export function esDinero(filas, r, c) {
   const v = filas[r]?.[c];
   if (typeof v !== 'number' || !Number.isFinite(v) || r === 0) return false;
   if (NO_DINERO.test(String(filas[0]?.[c] ?? ''))) return false;
-  if ((filas[r] || []).some((x, i) => i !== c && typeof x === 'string' && /^\s*(movimientos|n[º°o]\b|n\.º|n43|número|nº)/i.test(x))) return false;
+  if ((filas[r] || []).some((x, i) => i !== c && typeof x === 'string' && ETIQUETA_CONTADOR.test(x))) return false;
   return true;
 }
 const COLOR_LEY = { rojo: 'C00000', amarillo: 'E6A700', verde: '00A050', gris: '808080' };
