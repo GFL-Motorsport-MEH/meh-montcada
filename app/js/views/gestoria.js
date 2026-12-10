@@ -297,6 +297,17 @@ async function renderGestoria(cont, ctx) {
     } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
   }
 
+  // Las descargas desde OneDrive a veces se cortan («connection reset»): se reintenta hasta 3 veces antes de darlo por fallido
+  const conReintentos = async (fn, veces = 3) => {
+    for (let i = 1; ; i++) { try { return await fn(); } catch (ex) { if (i >= veces) throw ex; await new Promise((r) => setTimeout(r, 700 * i)); } }
+  };
+  // mensaje de error legible y sin enlaces (los de OneDrive llevan un código de acceso temporal y el texto acaba en el LEEME)
+  const msgError = (ex) => {
+    const t = String(ex?.message || ex || '');
+    if (/connection (reset|error)|error sending request|timed? ?out|fetch failed/i.test(t)) return 'OneDrive cortó la conexión al descargar (tras 3 intentos). Vuelve a descargar el paquete; si sigue, descarga esa factura a mano desde OneDrive';
+    return t.replace(/https?:\/\/\S+/g, '(enlace)').slice(0, 220);
+  };
+
   // ----- paquete ZIP -----
   async function descargarPaquete(d, criticos, faltan, solo = null) {
     const quiere = (k) => !solo || solo === k; // solo = un archivo suelto en vez de todo el paquete
@@ -350,7 +361,7 @@ async function renderGestoria(cont, ctx) {
     for (const g of (quiere('Facturas') ? d.enStorage : [])) {
       try {
         if (g.link_factura.startsWith('od:')) { // OneDrive: el archivo con su nombre original
-          const f = await od.descargarFactura(g.link_factura);
+          const f = await conReintentos(() => od.descargarFactura(g.link_factura));
           facturas.push({ nombre: poner(f.nombre, 'pdf', g), datos: f.datos });
           continue;
         }
@@ -358,8 +369,8 @@ async function renderGestoria(cont, ctx) {
         const ext = (ruta.match(/\.(\w{2,5})$/) || [, 'pdf'])[1].toLowerCase();
         // nombre original del archivo (el almacén lo guarda como «<marca de tiempo>-<nombre original>»)
         let orig = ruta.split('/').pop().replace(/^\d{10,}-/, ''); try { orig = decodeURIComponent(orig); } catch { /* */ }
-        facturas.push({ nombre: poner(orig, ext, g), datos: await (await db.descargarArchivo('facturas', ruta)).arrayBuffer() });
-      } catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${ex.message}`); }
+        facturas.push({ nombre: poner(orig, ext, g), datos: await conReintentos(async () => (await db.descargarArchivo('facturas', ruta)).arrayBuffer()) });
+      } catch (ex) { errores.push(`${g.empresa} ${g.factura_nr || ''}: ${msgError(ex)}`); }
     }
     if (facturas.length) archivos.push({ nombre: `${base}/7. Facturas gastos ${etiqueta}.zip`, datos: await crearZip(facturas).arrayBuffer() });
     // banco: Excel (todos los movimientos, en orden cronológico), PDF y N43 de cada cuenta
