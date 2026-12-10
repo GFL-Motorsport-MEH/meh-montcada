@@ -61,6 +61,8 @@ export async function descargarFactura(item) {
 }
 export const enlace = (tabla, id) => invocar({ accion: 'enlace', tabla, id }).then((r) => r.url);
 export const quitar = (area, item) => invocar({ accion: 'quitar', area, item });
+// archivos de la carpeta «Fichas de Inscripcion» de un centro (p. ej. '1. MEH Montcada'): [{ curso:'2026-27', archivos:[{id,nombre,tamano,modificado}] }]
+export const listarFichas = (carpeta) => invocar({ accion: 'fichas_listar', carpeta }).then((r) => r.carpetas || []);
 export const esOD = (v) => typeof v === 'string' && v.startsWith('od:');
 
 // fecha de caducidad del secreto de la app de Microsoft (solo administradores)

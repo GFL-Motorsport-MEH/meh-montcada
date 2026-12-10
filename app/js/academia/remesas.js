@@ -4,7 +4,7 @@
 // Tres vistas: Remesas (lo ya procesado), Pendientes (alumnos nuevos o que pasan a domiciliación) y Archivados (ya no pagan por domiciliación).
 // Arriba, el resumen de remesas y el botón «REMESAS ENVIADAS - mes X», que guarda lo enviado al banco para comparar cuando entren los pagos.
 import { vista as vistaEstado, vincular, escuchar, crearAviso, busqueda } from '../vista.js';
-import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, hoyISO, normalizar, MESES, capitalizar, descargarCSV } from '../ui.js';
+import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, fmtFechaHora, hoyISO, normalizar, MESES, capitalizar, descargarCSV } from '../ui.js';
 import * as api from './api.js';
 import { cabecera, pill, sel, nombreAlumno } from './kit.js';
 import { compararRemesaPagos } from './remesas_vs_pagos.js';
@@ -87,7 +87,8 @@ export async function renderRemesas(view, ctx) {
   activarLeyendas();
   const curso = ctx.cursoActual();
   const editor = ctx.edita('ac_remesas') || ctx.edita('ac_pagos');
-  const [lista0, doms0, alumnos, insc, cambios, envios0, notas0, cuotas0, camMes0] = await Promise.all([api.remesasLista(), api.domiciliaciones(), api.alumnos(), api.inscripciones(curso.id), api.cuotaCambios(curso.id), api.remesaEnvios(curso.id), api.domiNotas().catch(() => []), api.cuotas(curso.id).catch(() => []), api.remesaCambios(curso.id).catch(() => null)]);
+  const [lista0, doms0, alumnos, insc, cambios, envios0, notas0, cuotas0, camMes0, tiposPropios0] = await Promise.all([api.remesasLista(), api.domiciliaciones(), api.alumnos(), api.inscripciones(curso.id), api.cuotaCambios(curso.id), api.remesaEnvios(curso.id), api.domiNotas().catch(() => []), api.cuotas(curso.id).catch(() => []), api.remesaCambios(curso.id).catch(() => null), api.listas().then((l) => l.remesa_cambio_tipos || []).catch(() => [])]);
+  const tiposPropios = [...tiposPropios0];
   let camMes = camMes0 ? [...camMes0] : null; // null = la tabla aún no existe (migración 0152): el apartado no se muestra
   let cuotasPagos = [...cuotas0];
   let lista = [...lista0]; let doms = [...doms0]; let envios = [...envios0]; const notas = [...notas0];
@@ -237,6 +238,22 @@ export async function renderRemesas(view, ctx) {
   const candidatos = () => alumnos.filter((a) => a.estado === 'inscrito' || doms.some((d) => d.alumno_id === a.id)).sort((x, y) => Number(x.num) - Number(y.num));
   const porNum = (v) => { const t = String(v || '').trim().replace(',', '.'); return t ? alumnos.find((a) => String(a.num) === t || (Number(a.num) === Number(t) && t !== '')) || null : null; };
   const dinero = (n) => fmtEUR2(Number(n || 0));
+  // el campo Info ocupa una línea y crece solo (2, 3… líneas) si se escribe mucho
+  const autoalto = (t) => { const aj = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; }; t.addEventListener('input', aj); requestAnimationFrame(aj); setTimeout(aj, 150); return t; };
+  const TIPOS_BASE = ['Cambio de IBAN', 'Cambio de cuota', 'Cambio de remesa', 'Baja', 'Alta', 'Devolución', 'Otro'];
+  const tiposTodos = () => [...new Set([...TIPOS_BASE, ...tiposPropios])];
+  const esIban = (t) => /iban|n[uú]mero de cuenta|cuenta bancaria/i.test(t || '');
+  const AVISO_IBAN = { titulo: 'Cambio de número de cuenta hecho', texto: 'Recuerda cambiar también el IBAN en la ficha del alumno (Alumnos → ficha → responsable), para que coincida con la remesa.', ok: 'Entendido', cancelar: 'Cerrar' };
+  // cada cambio crea su tarea en Tareas (área «Domiciliaciones y pagos»), una sola vez
+  async function asegurarTarea(r) {
+    if (r.tarea_id || !r.alumno_id || !r.cambio) return;
+    const a = alPor.get(r.alumno_id);
+    try {
+      const t = await api.ins('ac_tareas', { titulo: `Remesas · ${r.cambio} · ${a ? nombreAlumno(a) : ''} (${a ? a.num : ''})`, notas: r.info || null, area: 'pagos', etiqueta: esIban(r.cambio) ? 'Cambio de IBAN' : r.cambio, origen: `remesa_cambio:${r.id}`,
+        comentarios: [{ sys: true, t: `Creada desde Remesas · Cambios del mes (${capitalizar(r.mes)})`, at: new Date().toISOString() }] });
+      Object.assign(r, await api.upd('ac_remesa_cambios', r.id, { tarea_id: t.id }));
+    } catch { /* la línea queda guardada; la tarea se crea al volver a editarla */ }
+  }
   // cuota que cambia de un mes a otro (en Pagos o en la ficha): entra sola aquí, además de salir en «Pendientes de procesar»
   async function sincronizarAuto() {
     if (!camMes || !editor || sincronizando || !cambiosPor.size) return false;
@@ -245,7 +262,7 @@ export async function renderRemesas(view, ctx) {
       for (const [id, c] of cambiosPor) {
         const ya = camMes.some((r) => r.auto && r.alumno_id === id && r.mes === c.mes && Math.abs(Number(r.anterior) - c.anterior) < 0.005 && Math.abs(Number(r.nueva) - c.nueva) < 0.005);
         if (ya) continue;
-        try { camMes.push(await api.ins('ac_remesa_cambios', { curso_id: curso.id, mes: c.mes, alumno_id: id, cambio: 'Cambio de cuota', info: `${dinero(c.anterior)} → ${dinero(c.nueva)}`, auto: true, anterior: c.anterior, nueva: c.nueva })); nuevo = true; } catch { /* se reintenta al volver a abrir */ }
+        try { const fila = await api.ins('ac_remesa_cambios', { curso_id: curso.id, mes: c.mes, alumno_id: id, cambio: 'Cambio de cuota', info: `${dinero(c.anterior)} → ${dinero(c.nueva)}`, auto: true, anterior: c.anterior, nueva: c.nueva }); camMes.push(fila); nuevo = true; await asegurarTarea(fila); } catch { /* se reintenta al volver a abrir */ }
       }
     } finally { sincronizando = false; }
     return nuevo;
@@ -257,14 +274,18 @@ export async function renderRemesas(view, ctx) {
     const blancas = Math.max(0, MIN_LINEAS - filas.length) + extra;
     const dl = h('datalist', { id: 'remcam-ids' }, candidatos().map((a) => h('option', { value: String(a.num) }, nombreAlumno(a))));
     const guardar = async (r, parche) => {
-      try { Object.assign(r, await api.upd('ac_remesa_cambios', r.id, parche)); } catch (ex) { toast(ex.message, 'error'); }
+      try {
+        Object.assign(r, await api.upd('ac_remesa_cambios', r.id, parche));
+        if (!r.tarea_id) await asegurarTarea(r);
+        else if ('info' in parche) await api.upd('ac_tareas', r.tarea_id, { notas: r.info || null }).catch(() => {});
+      } catch (ex) { toast(ex.message, 'error'); }
     };
     const fila = (r) => {
       const a = r.alumno_id ? alPor.get(r.alumno_id) : null;
       const nom = h('td', { class: 'ac-rcam-nom' }, a ? nombreAlumno(a) : '');
       const id = h('input', { type: 'text', class: 'cell', list: 'remcam-ids', value: a ? String(a.num) : '', placeholder: 'ID…', disabled: !editor, style: 'width:80px', 'aria-label': 'ID del alumno' });
       const cambio = h('input', { type: 'text', class: 'cell', value: r.cambio || '', placeholder: 'Cambio…', disabled: !editor, list: 'remcam-tipos', style: 'width:100%;min-width:140px' });
-      const info = h('input', { type: 'text', class: 'cell', value: r.info || '', placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:200px' });
+      const info = autoalto(h('textarea', { class: 'cell', rows: 1, placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:480px;resize:none;overflow:hidden;line-height:1.35' })); info.value = r.info || '';
       id.addEventListener('change', async () => {
         const nuevo = porNum(id.value);
         if (id.value.trim() && !nuevo) { toast('No existe ningún alumno con ese ID', 'error'); id.value = a ? String(a.num) : ''; return; }
@@ -274,14 +295,24 @@ export async function renderRemesas(view, ctx) {
       info.addEventListener('change', () => guardar(r, { info: info.value.trim() || null }));
       const quitar = h('button', { class: 'ac-rbtn', type: 'button', disabled: !editor, title: 'Quitar esta línea', 'aria-label': 'Quitar línea', onclick: async () => {
         try { await api.del('ac_remesa_cambios', r.id); camMes = camMes.filter((x) => x.id !== r.id); pintarCambios(); } catch (ex) { toast(ex.message, 'error'); } } }, '✕');
-      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio, r.auto ? h('span', { class: 'pill', style: 'margin-left:6px', title: 'Añadido solo al cambiar la cuota en Pagos o en la ficha' }, 'auto') : null), h('td', {}, info), h('td', { class: 'center' }, quitar));
+      const hecho = h('button', { class: r.hecho_at ? 'btn small' : 'btn ghost small', type: 'button', disabled: !editor, style: 'white-space:nowrap',
+        title: r.hecho_at ? 'Hecho: pulsa para desmarcarlo' : 'Marcar como hecho (se guarda quién y cuándo)',
+        onclick: async () => {
+          const yo = ctx.state.perfil;
+          const marcar = !r.hecho_at;
+          await guardar(r, marcar ? { hecho_at: new Date().toISOString(), hecho_por: yo.id, hecho_por_nombre: yo.nombre || yo.email || null } : { hecho_at: null, hecho_por: null, hecho_por_nombre: null });
+          if (r.tarea_id) await api.upd('ac_tareas', r.tarea_id, { estado: marcar ? 'hecha' : 'pend' }).catch(() => {});
+          pintarCambios();
+          if (marcar && esIban(r.cambio)) await confirmar(AVISO_IBAN); } }, r.hecho_at ? `✓ ${[r.hecho_por_nombre, fmtFechaHora(r.hecho_at)].filter(Boolean).join(' · ')}` : '○ Hecho');
+      const tr = h('tr', { class: r.hecho_at ? 'ac-rcam-hecho' : '', style: r.hecho_at ? 'opacity:.6' : '' }, h('td', {}, id), nom, h('td', {}, cambio, r.auto ? h('span', { class: 'pill', style: 'margin-left:6px', title: 'Añadido solo al cambiar la cuota en Pagos o en la ficha' }, 'auto') : null), h('td', {}, info), h('td', {}, hecho), h('td', { class: 'center' }, quitar));
+      return tr;
     };
     // línea en blanco: se guarda en cuanto se escribe algo
     const blanca = () => {
       const nom = h('td', { class: 'ac-rcam-nom' });
       const id = h('input', { type: 'text', class: 'cell', list: 'remcam-ids', placeholder: 'ID…', disabled: !editor, style: 'width:80px', 'aria-label': 'ID del alumno' });
       const cambio = h('input', { type: 'text', class: 'cell', placeholder: 'Cambio…', disabled: !editor, list: 'remcam-tipos', style: 'width:100%;min-width:140px' });
-      const info = h('input', { type: 'text', class: 'cell', placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:200px' });
+      const info = autoalto(h('textarea', { class: 'cell', rows: 1, placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:480px;resize:none;overflow:hidden;line-height:1.35' }));
       let creada = false;
       const crear = async () => {
         if (creada) return;
@@ -289,20 +320,29 @@ export async function renderRemesas(view, ctx) {
         if (id.value.trim() && !a) { toast('No existe ningún alumno con ese ID', 'error'); id.value = ''; return; }
         if (!a && !cambio.value.trim() && !info.value.trim()) return;
         creada = true;
-        try { camMes.push(await api.ins('ac_remesa_cambios', { curso_id: curso.id, mes, alumno_id: a ? a.id : null, cambio: cambio.value.trim() || null, info: info.value.trim() || null })); if (extra > 0) extra -= 1; pintarCambios(); } catch (ex) { creada = false; toast(ex.message, 'error'); }
+        try { const fila = await api.ins('ac_remesa_cambios', { curso_id: curso.id, mes, alumno_id: a ? a.id : null, cambio: cambio.value.trim() || null, info: info.value.trim() || null }); camMes.push(fila); await asegurarTarea(fila); if (extra > 0) extra -= 1; pintarCambios(); } catch (ex) { creada = false; toast(ex.message, 'error'); }
       };
       id.addEventListener('change', () => { const a = porNum(id.value); nom.textContent = a ? nombreAlumno(a) : ''; crear(); });
       cambio.addEventListener('change', crear); info.addEventListener('change', crear);
-      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio), h('td', {}, info), h('td'));
+      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio), h('td', {}, info), h('td'), h('td'));
     };
-    const tipos = h('datalist', { id: 'remcam-tipos' }, ['Nuevo IBAN', 'Cambio de cuota', 'Cambio de remesa', 'Baja', 'Alta', 'Devolución', 'Otro'].map((t) => h('option', { value: t })));
+    const tipos = h('datalist', { id: 'remcam-tipos' }, tiposTodos().map((t) => h('option', { value: t })));
     const cuerpo = h('tbody', {}, filas.map(fila), Array.from({ length: blancas }, blanca));
     const mas = h('button', { class: 'btn small', type: 'button', disabled: !editor, onclick: () => { extra += 1; pintarCambios(); } }, '＋ Añadir línea');
+    const nuevoTipo = h('input', { type: 'text', class: 'cell', placeholder: 'Nuevo tipo de cambio…', style: 'width:200px', disabled: !editor, 'aria-label': 'Nuevo tipo de cambio' });
+    const addTipo = async () => {
+      const v = nuevoTipo.value.trim();
+      if (!v) return;
+      if (tiposTodos().some((t) => normalizar(t) === normalizar(v))) { toast('Ese tipo ya está en la lista'); nuevoTipo.value = ''; return; }
+      try { await api.ins('ac_listas', { lista: 'remesa_cambio_tipos', valor: v, orden: tiposPropios.length + 1 }); tiposPropios.push(v); toast(`Tipo «${v}» añadido a la lista`); pintarCambios(); } catch (ex) { toast(ex.message, 'error'); }
+    };
+    nuevoTipo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTipo(); } });
+    const btnTipo = h('button', { class: 'btn ghost small', type: 'button', disabled: !editor, onclick: addTipo, title: 'Añade este tipo a la lista de «Cambio» (se guarda para todos)' }, '＋ Añadir tipo');
     const det = h('details', { class: 'card ac-rresumen', open: (() => { try { return localStorage.getItem('remesas_cambios') !== '0'; } catch { return true; } })() },
-      h('summary', {}, h('strong', {}, 'Cambios del mes'), h('span', { class: 'muted small' }, ` · ${capitalizar(mes)} · ${filas.length} ${filas.length === 1 ? 'cambio' : 'cambios'}`)),
+      h('summary', {}, h('strong', {}, 'Cambios del mes'), h('span', { class: 'muted small' }, ` · ${capitalizar(mes)} · ${filas.length} ${filas.length === 1 ? 'cambio' : 'cambios'}${filas.length ? ` (${filas.filter((r) => !r.hecho_at).length} por hacer)` : ''}`)),
       dl, tipos,
-      h('div', { class: 'table-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
-      h('div', { style: 'margin-top:6px' }, mas));
+      h('div', { class: 'table-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info', 'Hecho'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
+      h('div', { style: 'margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, mas, h('span', { class: 'muted small' }, 'Tipos de cambio:'), nuevoTipo, btnTipo));
     det.addEventListener('toggle', () => { try { localStorage.setItem('remesas_cambios', det.open ? '1' : '0'); } catch { /* sin almacenamiento */ } });
     clear(cambiosEl, det);
   }

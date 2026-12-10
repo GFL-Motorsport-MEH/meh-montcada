@@ -89,7 +89,7 @@ const CLAVES = {
   ac_grupos: /^(grupos|ag|gruposTodos)/, ac_sesiones: /^grupos/, ac_alumno_grupo: /^(grupos|ag|gruposTodos)/,
   ac_recogidas: /^rec/, ac_recogidas_pagos: /^rpag/, ac_tareas: /^tareas$/, ac_prestamos: /^prestamos$/, ac_contactos: /^contactos$/,
   ac_cuotas_tarifa: /^cuotasTarifa$/, ac_descuentos: /^(descuentos|listas)$/, ac_listas: /^listas/, ac_autorizados: /^autorizados$/, ac_autorizados_priv: /^$/,
-  ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/,
+  ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
   ac_biblioteca_items: /^bibitems$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/,
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|tutorias|anot|rec|rpag|ag)/,
@@ -183,6 +183,7 @@ export async function contarFormNuevas() {
 }
 export const formRespuestas = (formId) => memo('formresp' + formId, () => all('ac_formulario_respuestas', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('formulario_id', formId)));
 export const anotaciones = (alumnoId) => memo('anot' + (alumnoId || ''), async () => delCentro(await all('ac_anotaciones', '*, alumno:ac_alumnos(id,apellidos,nombre), profesora:ac_profesoras(id,nombre)', alumnoId ? (q) => q.eq('alumno_id', alumnoId) : undefined)));
+export const seguimientos = () => memo('segs', async () => delCentro(await all('ac_seguimientos', '*, alumno:ac_alumnos(id,apellidos,nombre), responsable:profiles(id,nombre)')));
 export const prestamos = () => memo('prestamos', async () => delCentro(await all('ac_prestamos', '*, alumno:ac_alumnos(id,apellidos,nombre)')));
 export const bibItems = () => memo('bibitems', () => all('ac_biblioteca_items'));
 export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio)', (q) => q.eq('curso_id', curso))));
@@ -269,6 +270,29 @@ export async function urlPortal(ruta) {
 export async function quitarArchivoPortal(ruta) {
   if (od.esOD(ruta)) { await od.quitar('portal', ruta).catch(() => {}); return; }
   await supabase.storage.from('trabajadores').remove([ruta]); }
+// documentos de los alumnos (fichas de inscripción, autorizaciones…). alumno_id null = archivo de la carpeta aún sin relacionar
+export const alumnoDocs = () => memo('adocs', async () => delCentro(await all('ac_alumno_docs'), 'alumno_id').then((l) => l.sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true }))));
+// subir un documento: con OneDrive conectado va a MEH Web/academia/alumnos/<num>; si no, al bucket privado «alumnos-docs»
+export async function subirDocAlumno(alumno, file) {
+  if ((await od.estado()).conectado) return od.subir('academia', `alumnos/${Math.trunc(Number(alumno.num) || 0)} ${nombreCorto(alumno)}`, file);
+  const limpio = file.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.\-]+/g, '_').slice(-80);
+  const ruta = `${alumno.id}/${Date.now()}-${limpio}`;
+  const { error } = await supabase.storage.from('alumnos-docs').upload(ruta, file, { contentType: file.type || 'application/pdf', upsert: false });
+  if (error) throw new Error(traducirError(error));
+  return ruta;
+}
+const nombreCorto = (a) => `${a.nombre || ''} ${a.apellidos || ''}`.trim().replace(/[^\w ñÑáéíóúÁÉÍÓÚüÜçÇ]+/g, '').slice(0, 40);
+export async function urlDocAlumno(doc) {
+  if (od.esOD(doc.ruta)) return od.enlace('ac_alumno_docs', doc.id);
+  const { data, error } = await supabase.storage.from('alumnos-docs').createSignedUrl(doc.ruta, 600);
+  if (error) throw new Error(traducirError(error));
+  return data.signedUrl;
+}
+// quita el registro; el archivo solo se borra si lo subió la web (los de la carpeta de fichas de OneDrive no se tocan nunca)
+export async function quitarDocAlumno(doc) {
+  if (doc.origen === 'subida') { if (od.esOD(doc.ruta)) await od.quitar('academia', doc.ruta).catch(() => {}); else await supabase.storage.from('alumnos-docs').remove([doc.ruta]); }
+  await del('ac_alumno_docs', doc.id);
+}
 export const responsables = () => memo('responsables', () => all('ac_responsables'));
 // actividades del módulo Alumnos (salidas, talleres…): tabla de centro, por eso se lee desde aquí
 export const alActividades = () => memo('alact', () => all('al_actividades').then((l) => l.sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')))));

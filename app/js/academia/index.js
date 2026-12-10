@@ -1,6 +1,7 @@
 // Módulo ACADEMIA. Todo su código vive en esta carpeta; main.js solo importa RUTAS_ACADEMIA y TABS_ACADEMIA.
 import { renderResumen } from './resumen.js';
 import { renderAlumnos } from './alumnos.js';
+import { renderFichasInscripcion } from './fichas_inscripcion.js';
 import { renderPagos } from './pagos.js';
 import { renderRemesas } from './remesas.js';
 import { renderRemesasMensuales } from './remesas_mensuales.js';

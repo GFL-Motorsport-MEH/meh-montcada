@@ -3,8 +3,8 @@ import { login, pedirResetPassword, cambiarPassword, logout } from '../db.js';
 
 function marca() {
   return h('div', { class: 'auth-brand' },
-    h('div', { class: 'brand-mark' }, 'M'),
-    h('div', {}, h('div', { class: 'brand-name' }, 'My English House — Montcada'), h('div', { class: 'brand-sub' }, 'Gestión y contabilidad')));
+    h('img', { class: 'brand-logo grande', src: '/logo.png', alt: 'My English House', width: 56, height: 56 }),
+    h('div', {}, h('div', { class: 'brand-name' }, 'My English House — MIMAG English'), h('div', { class: 'brand-sub' }, 'Gestión y contabilidad')));
 }
 
 function pantalla(root, ...contenido) {

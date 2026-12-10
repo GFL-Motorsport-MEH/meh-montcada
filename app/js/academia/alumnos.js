@@ -6,8 +6,10 @@ import { campo, txt, area, fecha, numero, sel, drawer, cabecera, tabla, pill, ed
 
 import { calcularFamilias, esActivo, esDescHermanos } from './familias.js';
 import { abrirEscaneo } from './escanear.js';
+import { pintarDocsAlumno, segAlumnos, renderFichasInscripcion } from './fichas_inscripcion.js';
+import { pintarSeguimientosAlumno } from './seguimientos.js';
 import { esDomi, ofrecerRemesas } from './alta_remesas.js';
-import { vista as vistaEstado, vincular, avisoFiltros, busqueda } from '../vista.js';
+import { vista as vistaEstado, leerV, vincular, avisoFiltros, busqueda } from '../vista.js';
 import { pillMotivo, selMotivo, editarComentario, usarColoresLista, permanencia, colorMotivo as colorMotivoFicha } from './bajas.js';
 
 const ESTADOS = [['inscrito', 'Inscrito'], ['prematricula', 'Pre-matrícula'], ['baja', 'Baja'], ['antiguo', 'Antiguo']];
@@ -34,6 +36,7 @@ export function faltantesAlumno(a, priv = null) {
 }
 
 export async function renderAlumnos(view, ctx) {
+  if (leerV('alumnos.vista', 'lista') === 'fichas') return renderFichasInscripcion(view, ctx);
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const [alumnos, gruposAl0, insc, ls, grupos0, vinc, bajasTodas] = await Promise.all([api.alumnos(), api.gruposDeAlumnos(curso.id), api.inscripciones(curso.id), api.listas(), api.grupos(curso.id), api.vinculos().catch(() => []), api.bajas().catch(() => [])]);
@@ -167,7 +170,7 @@ export async function renderAlumnos(view, ctx) {
     kpi('Cuadre', matriculas === matriculados + prematr + bajasEstado + antiguos ? '✓' : '⚠',
       `${matriculas} matrículas = ${matriculados} matriculados + ${bajasEstado} bajas${prematr ? ` + ${prematr} pre-matrícula` : ''}${antiguos ? ` + ${antiguos} antiguos` : ''}${sinRegistro ? ` · ${Math.abs(sinRegistro)} ${sinRegistro > 0 ? 'bajas sin registrar en Bajas' : 'bajas registradas de alumnos que no figuran como baja'}` : ''}`, sinRegistro ? 'warn' : ''));
   clear(view,
-    cabecera('Alumnos', null, btnEditar, editaAl ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEscaneo((pre) => abrirFicha(null, ctx, recargar, pre)) }, '📷 Desde foto') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_cambio_curso' }, 'Cambio de curso') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_importar' }, 'Importar del Excel') : null, editaAl ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirFicha(null, ctx, recargar) }, '+ Nuevo alumno') : null),
+    cabecera('Alumnos', null, segAlumnos('lista'), btnEditar, editaAl ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEscaneo((pre) => abrirFicha(null, ctx, recargar, pre)) }, '📷 Desde Ficha de Inscripcion') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_cambio_curso' }, 'Cambio de curso') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_importar' }, 'Importar del Excel') : null, editaAl ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirFicha(null, ctx, recargar) }, '+ Nuevo alumno') : null),
     resumenCurso,
     contador,
     h('div', { class: 'filters filters-6' },
@@ -277,9 +280,9 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
   d.cuerpo.append(...[bannerLectura, secDatos, secResp, secInsc].filter(Boolean));
   if (!nuevo) {
     const sec = (t, ...c) => h('div', { class: 'form-section ac-sec-completa' }, h('h3', {}, t), h('div', { class: 'full' }, ...c));
-    const cont = { grupos: h('div'), cuotas: h('div'), notas: h('div'), tut: h('div'), baja: h('div'), fam: h('div') };
-    d.cuerpo.append(...[sec('Familia (hermanos y familiares)', cont.fam), sec('Baja', cont.baja), sec('Grupos del curso', cont.grupos), verPagos ? sec('Cuotas del curso', cont.cuotas) : null, sec('Anotaciones de seguimiento', cont.notas), sec('Tutorías', cont.tut)].filter(Boolean));
-    pintarFamilia(cont.fam); pintarBajas(cont.baja); pintarGrupos(cont.grupos); if (verPagos) pintarCuotas(cont.cuotas); pintarNotas(cont.notas); pintarTutorias(cont.tut);
+    const cont = { grupos: h('div'), cuotas: h('div'), notas: h('div'), tut: h('div'), baja: h('div'), fam: h('div'), docs: h('div'), segs: h('div') };
+    d.cuerpo.append(...[sec('Familia (hermanos y familiares)', cont.fam), sec('Baja', cont.baja), sec('Documentos (fichas de inscripción, autorizaciones…)', cont.docs), sec('Grupos del curso', cont.grupos), verPagos ? sec('Cuotas del curso', cont.cuotas) : null, sec('Seguimientos (con comentarios por fechas y periodicidad)', cont.segs), sec('Anotaciones sueltas', cont.notas), sec('Tutorías', cont.tut)].filter(Boolean));
+    pintarFamilia(cont.fam); pintarDocsAlumno(cont.docs, alumno, ctx, curso); pintarBajas(cont.baja); pintarGrupos(cont.grupos); if (verPagos) pintarCuotas(cont.cuotas); pintarNotas(cont.notas); pintarSeguimientosAlumno(cont.segs, alumno, ctx, () => pintarNotas(cont.notas)); pintarTutorias(cont.tut);
   }
 
   function pintarFamilia(el) {
@@ -347,7 +350,7 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
   }
 
   async function pintarNotas(el) {
-    const lista = await api.anotaciones(alumno.id);
+    const lista = (await api.anotaciones(alumno.id)).filter((n) => !n.seguimiento_id);
     const tipo = sel(['nota', 'llamada', 'familia', 'incidencia', 'pago', 'progreso', 'tutoría'], 'nota');
     const t = h('textarea', { rows: 2, placeholder: 'Escribe una anotación…', style: 'width:100%' });
     const add = guardarBoton('Añadir', async () => {

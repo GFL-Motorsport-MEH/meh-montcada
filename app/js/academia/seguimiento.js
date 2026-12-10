@@ -1,27 +1,28 @@
 // Seguimiento: contactos que aún no son alumnos (captación) y feed de anotaciones de todos los alumnos.
 import { vista as vistaEstado, leerV, guardarV, vincular, escuchar, crearAviso, busqueda } from '../vista.js';
-import { h, clear, cargando, toast, confirmar, fmtFecha, normalizar } from '../ui.js';
+import { h, clear, cargando, toast, confirmar, fmtFecha, normalizar, hoyISO } from '../ui.js';
 import * as api from './api.js';
+import { abrirSeguimiento, pillProxima, periodoTexto, tocaRevisar } from './seguimientos.js';
 import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, pill, pillColor, selColor, multiColor, numero, colorLista, edad, edadNumerica, nivelPorEdad, PALETA_LISTAS, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 
 let vista = 'contactos'; // se recuerda al refrescar (se lee al pintar)
 
 export async function renderSeguimiento(view, ctx) {
   clear(view, cargando());
-  const [contactos, anotaciones, alumnos, lc] = await Promise.all([api.contactos(), api.anotaciones(), api.alumnos(), api.listasColor()]);
+  const [contactos, anotaciones, alumnos, lc, seguimientos] = await Promise.all([api.contactos(), api.anotaciones(), api.alumnos(), api.listasColor(), api.seguimientos()]);
   const ls = { situacion_contacto: lc.situacion_contacto || [], como_conocio: lc.como_conocio || [], nivel_contacto: lc.nivel_contacto || [] }; // [{ valor, color, … }]
   const alPorId = new Map(alumnos.map((a) => [a.id, a]));
   const puedeListas = ctx.esAdmin() || ctx.edita('ac_alumnos');
   const editor = ctx.edita('ac_seguimiento');
   const verContactos = ctx.ve('ac_seguimiento'); // con «lo suyo» no hay contactos de captación, solo anotaciones de sus alumnos
   vista = leerV('seguimiento.vista', 'contactos');
-  if (!verContactos) vista = 'notas';
+  if (!verContactos && vista === 'contactos') vista = 'hilos';
   const recargar = () => { refrescar(); };
   const cont = h('div');
   const f = vistaEstado('seguimiento.f', { q: '', sit: '', con: '', tipo: '', arch: '' });
-  if (!['contactos', 'notas'].includes(vista)) vista = 'contactos';
-  const seg = h('div', { class: 'segmented', role: 'tablist' }, [...(verContactos ? [['contactos', 'Contactos (captación)']] : []), ['notas', 'Anotaciones de alumnos']].map(([k, l]) =>
-    h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('seguimiento.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); f.q = ''; pintar(); } }, l)));
+  if (!['contactos', 'notas', 'hilos'].includes(vista)) vista = verContactos ? 'contactos' : 'hilos';
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, [...(verContactos ? [['contactos', 'Contactos (captación)']] : []), ['hilos', 'Seguimientos de alumnos'], ['notas', 'Anotaciones de alumnos']].map(([k, l]) =>
+    h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('seguimiento.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); f.q = ''; f.arch = ''; pintar(); } }, l)));
   const buscar = vincular(f, 'q', h('input', { type: 'search', placeholder: 'Buscar…', oninput: (e) => { f.q = e.target.value; pintarLista(); } }));
   const aviso = crearAviso({
     obtener: () => (vista === 'contactos' ? [['Búsqueda', busqueda(f.q)], ['Situación', f.sit.split('|').filter(Boolean).join(', ')], ['Cómo nos conoció', f.con.split('|').filter(Boolean).map((v) => (v === '∅' ? 'sin indicar' : v)).join(', ')], ['Archivados', f.arch === 'si' ? 'solo archivados' : f.arch === 'todos' ? 'activos y archivados' : '']] : [['Búsqueda', busqueda(f.q)], ['Tipo', f.tipo]]),
@@ -66,6 +67,18 @@ export async function renderSeguimiento(view, ctx) {
         { t: 'Situación', s: (c) => c.situacion || '', v: (c) => celda(c, 'situacion', ls.situacion_contacto) },
         ...(editor ? [{ t: 'Archivar', v: (c) => h('button', { type: 'button', class: 'btn small ghost', title: c.archivado ? 'Vuelve a mostrar este contacto en la lista de activos' : 'Oculta este contacto de la lista (se puede restaurar desde «Solo archivados»)', onclick: async (e) => { e.stopPropagation(); await archivar([c], !c.archivado); } }, c.archivado ? 'Restaurar' : 'Archivar') }] : []),
       ], filas, { onClick: (c) => abrirContacto(c, { ls, alumnos, ctx, recargar }), vacio: 'No hay contactos.' }));
+    } else if (vista === 'hilos') {
+      const hoy = hoyISO();
+      const filas = seguimientos.filter((x) => (f.arch === 'todos' || (f.arch === 'si' ? x.estado === 'cerrado' : x.estado === 'abierto')) && (!q || normalizar(`${nombreAlumno(x.alumno)} ${x.titulo}`).includes(q)))
+        .sort((a, b) => (tocaRevisar(b, hoy) - tocaRevisar(a, hoy)) || ((a.proxima || '9999') < (b.proxima || '9999') ? -1 : 1));
+      const nCom = (x) => anotaciones.filter((n) => n.seguimiento_id === x.id);
+      clear(lista, tabla([
+        { t: 'Alumno', s: (x) => nombreAlumno(x.alumno), v: (x) => h('strong', {}, nombreAlumno(x.alumno)) }, { t: 'Motivo', s: (x) => x.titulo, v: (x) => x.titulo },
+        { t: 'Responsable', s: (x) => x.responsable?.nombre || '', v: (x) => x.responsable?.nombre || '—' }, { t: 'Periodicidad', s: (x) => periodoTexto(x), v: (x) => periodoTexto(x) },
+        { t: 'Próxima revisión', s: (x) => x.proxima || '', v: (x) => pillProxima(x) },
+        { t: 'Último comentario', s: (x) => nCom(x).map((n) => n.fecha).sort().pop() || '', v: (x) => { const u = nCom(x).sort((p, q2) => (q2.fecha + q2.created_at).localeCompare(p.fecha + p.created_at))[0]; return u ? `${fmtFecha(u.fecha)} · ${u.texto.length > 70 ? u.texto.slice(0, 70) + '…' : u.texto}` : '—'; } },
+        { t: 'Comentarios', s: (x) => nCom(x).length, v: (x) => String(nCom(x).length) },
+      ], filas, { onClick: (x) => abrirSeguimiento(x, { alumnos, ctx, recargar }), vacio: 'No hay seguimientos. Ábrelos con «+ Abrir seguimiento» o desde la ficha del alumno.' }));
     } else {
       const filas = anotaciones.filter((n) => (!f.tipo || n.tipo === f.tipo) && (!q || normalizar(`${nombreAlumno(n.alumno)} ${n.texto}`).includes(q))).sort((a, b) => (b.fecha + b.created_at).localeCompare(a.fecha + a.created_at)).slice(0, 300);
       clear(lista, tabla([
@@ -95,13 +108,13 @@ export async function renderSeguimiento(view, ctx) {
       multiColor(ls.situacion_contacto, f.sit, { etiqueta: 'Situación', onchange: (v) => { f.sit = v; pintarLista(); } }),
       multiColor(ls.como_conocio, f.con, { etiqueta: 'Cómo nos conoció', sinIndicar: '— sin indicar —', onchange: (v) => { f.con = v; pintarLista(); } }),
       sel([['', 'Contactos activos'], ['si', 'Solo archivados'], ['todos', 'Activos y archivados']], f.arch, { onchange: (e) => { f.arch = e.target.value; pintarLista(); } }),
-    ] : sel([['', 'Todos los tipos'], ...['nota', 'llamada', 'familia', 'incidencia', 'pago', 'progreso', 'tutoría'].map((s) => [s, s])], f.tipo, { onchange: (e) => { f.tipo = e.target.value; pintarLista(); } }));
+    ] : vista === 'hilos' ? [sel([['', 'Seguimientos abiertos'], ['si', 'Solo cerrados'], ['todos', 'Abiertos y cerrados']], f.arch, { onchange: (e) => { f.arch = e.target.value; pintarLista(); } })] : sel([['', 'Todos los tipos'], ...['nota', 'llamada', 'familia', 'incidencia', 'pago', 'progreso', 'tutoría'].map((s) => [s, s])], f.tipo, { onchange: (e) => { f.tipo = e.target.value; pintarLista(); } }));
     pintarLista();
   }
-  const nuevo = editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => (vista === 'contactos' ? abrirContacto(null, { ls, alumnos, ctx, recargar }) : abrirNota({ alumnos, ctx, recargar })) }, '+ Nuevo') : null;
+  const nuevo = editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => (vista === 'contactos' ? abrirContacto(null, { ls, alumnos, ctx, recargar }) : vista === 'hilos' ? abrirSeguimiento(null, { alumnos, ctx, recargar }) : abrirNota({ alumnos, ctx, recargar })) }, '+ Nuevo') : null;
   const antiguos = editor && verContactos ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirArchivarAntiguos() }, 'Archivar antiguos…') : null;
   const gestionar = verContactos && puedeListas ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirListas({ recargar }) }, '⚙ Listas') : null;
-  clear(view, cabecera('Seguimiento', verContactos ? 'Captación de nuevos alumnos y notas del día a día' : 'Notas del día a día de tus alumnos', verContactos ? seg : null, antiguos, gestionar, nuevo), h('div', { class: 'filters filters-4' }, buscar, filtroSel), aviso, lista);
+  clear(view, cabecera('Seguimiento', verContactos ? 'Captación de nuevos alumnos y notas del día a día' : 'Notas del día a día de tus alumnos', seg, antiguos, gestionar, nuevo), h('div', { class: 'filters filters-4' }, buscar, filtroSel), aviso, lista);
   pintar();
 }
 
