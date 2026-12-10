@@ -283,7 +283,7 @@ export async function renderRemesas(view, ctx) {
       const nom = h('td', { class: 'ac-rcam-nom' }, a ? nombreAlumno(a) : '');
       const id = h('input', { type: 'text', class: 'cell', list: 'remcam-ids', value: a ? String(a.num) : '', placeholder: 'ID…', disabled: !editor, style: 'width:80px', 'aria-label': 'ID del alumno' });
       const cambio = h('input', { type: 'text', class: 'cell', value: r.cambio || '', placeholder: 'Cambio…', disabled: !editor, list: 'remcam-tipos', style: 'width:100%;min-width:140px' });
-      const info = h('input', { type: 'text', class: 'cell', value: r.info || '', placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:200px' });
+      const info = h('textarea', { class: 'cell', rows: 3, placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:380px;min-height:64px;resize:vertical' }); info.value = r.info || '';
       id.addEventListener('change', async () => {
         const nuevo = porNum(id.value);
         if (id.value.trim() && !nuevo) { toast('No existe ningún alumno con ese ID', 'error'); id.value = a ? String(a.num) : ''; return; }
@@ -310,7 +310,7 @@ export async function renderRemesas(view, ctx) {
       const nom = h('td', { class: 'ac-rcam-nom' });
       const id = h('input', { type: 'text', class: 'cell', list: 'remcam-ids', placeholder: 'ID…', disabled: !editor, style: 'width:80px', 'aria-label': 'ID del alumno' });
       const cambio = h('input', { type: 'text', class: 'cell', placeholder: 'Cambio…', disabled: !editor, list: 'remcam-tipos', style: 'width:100%;min-width:140px' });
-      const info = h('input', { type: 'text', class: 'cell', placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:200px' });
+      const info = h('textarea', { class: 'cell', rows: 3, placeholder: 'Info (nuevo IBAN, etc.)…', disabled: !editor, style: 'width:100%;min-width:380px;min-height:64px;resize:vertical' });
       let creada = false;
       const crear = async () => {
         if (creada) return;

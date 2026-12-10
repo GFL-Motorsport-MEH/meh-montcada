@@ -85,7 +85,7 @@ async function renderHistorial(cont, ctx) {
         }
       } catch (ex) { resumen.push([n, t, 'error: ' + ex.message]); }
     }
-    archivos.push({ nombre: `MEH copia ${fecha}/LEEME.txt`, datos: [`Copia de seguridad de MEH Montcada · ${fecha}`, '', 'datos/*.json: cada tabla completa (sirve para restaurarla).', 'Gastos.xlsx y Facturación.xlsx: para consultarlas en Excel.', 'Las facturas y extractos en PDF no van aquí: siguen en el almacenamiento de la app.', '',
+    archivos.push({ nombre: `MEH copia ${fecha}/LEEME.txt`, datos: [`Copia de seguridad de MIMAG English · ${fecha}`, '', 'datos/*.json: cada tabla completa (sirve para restaurarla).', 'Gastos.xlsx y Facturación.xlsx: para consultarlas en Excel.', 'Las facturas y extractos en PDF no van aquí: siguen en el almacenamiento de la app.', '',
       ...resumen.map(([n, t, c]) => `${n} (${t}): ${c}`)].join('\r\n') });
     descargarBlob(crearZip(archivos), `MEH copia ${fecha}.zip`);
     toast('Copia descargada');
