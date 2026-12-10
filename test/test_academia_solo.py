@@ -11,6 +11,7 @@ BASE = ["1", "3", "4", "5"]  # arranque, profesora, aula, grupo y alumno nuevo: 
 GRUPOS = {
     "alumnos": BASE + ["6", "6b"],
     "pagos": BASE + ["7", "7b", "7c", "7d"],
+    "fichas": BASE + ["6c"],
     "remesas": BASE + ["7", "8", "8b"],
     "calendario": BASE + ["9", "9b", "9c", "9d"],
     "tutorias": BASE + ["10", "10b"],

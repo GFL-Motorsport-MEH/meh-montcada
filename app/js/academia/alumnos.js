@@ -6,6 +6,7 @@ import { campo, txt, area, fecha, numero, sel, drawer, cabecera, tabla, pill, ed
 
 import { calcularFamilias, esActivo, esDescHermanos } from './familias.js';
 import { abrirEscaneo } from './escanear.js';
+import { pintarDocsAlumno } from './fichas_inscripcion.js';
 import { esDomi, ofrecerRemesas } from './alta_remesas.js';
 import { vista as vistaEstado, vincular, avisoFiltros, busqueda } from '../vista.js';
 import { pillMotivo, selMotivo, editarComentario, usarColoresLista, permanencia, colorMotivo as colorMotivoFicha } from './bajas.js';
@@ -167,7 +168,7 @@ export async function renderAlumnos(view, ctx) {
     kpi('Cuadre', matriculas === matriculados + prematr + bajasEstado + antiguos ? '✓' : '⚠',
       `${matriculas} matrículas = ${matriculados} matriculados + ${bajasEstado} bajas${prematr ? ` + ${prematr} pre-matrícula` : ''}${antiguos ? ` + ${antiguos} antiguos` : ''}${sinRegistro ? ` · ${Math.abs(sinRegistro)} ${sinRegistro > 0 ? 'bajas sin registrar en Bajas' : 'bajas registradas de alumnos que no figuran como baja'}` : ''}`, sinRegistro ? 'warn' : ''));
   clear(view,
-    cabecera('Alumnos', null, btnEditar, editaAl ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEscaneo((pre) => abrirFicha(null, ctx, recargar, pre)) }, '📷 Desde foto') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_cambio_curso' }, 'Cambio de curso') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_importar' }, 'Importar del Excel') : null, editaAl ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirFicha(null, ctx, recargar) }, '+ Nuevo alumno') : null),
+    cabecera('Alumnos', null, btnEditar, editaAl ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEscaneo((pre) => abrirFicha(null, ctx, recargar, pre)) }, '📷 Desde Ficha de Inscripcion') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_cambio_curso' }, 'Cambio de curso') : null, editaAl ? h('a', { class: 'btn small', href: '#/ac_importar' }, 'Importar del Excel') : null, editaAl ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirFicha(null, ctx, recargar) }, '+ Nuevo alumno') : null),
     resumenCurso,
     contador,
     h('div', { class: 'filters filters-6' },
@@ -277,9 +278,9 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
   d.cuerpo.append(...[bannerLectura, secDatos, secResp, secInsc].filter(Boolean));
   if (!nuevo) {
     const sec = (t, ...c) => h('div', { class: 'form-section ac-sec-completa' }, h('h3', {}, t), h('div', { class: 'full' }, ...c));
-    const cont = { grupos: h('div'), cuotas: h('div'), notas: h('div'), tut: h('div'), baja: h('div'), fam: h('div') };
-    d.cuerpo.append(...[sec('Familia (hermanos y familiares)', cont.fam), sec('Baja', cont.baja), sec('Grupos del curso', cont.grupos), verPagos ? sec('Cuotas del curso', cont.cuotas) : null, sec('Anotaciones de seguimiento', cont.notas), sec('Tutorías', cont.tut)].filter(Boolean));
-    pintarFamilia(cont.fam); pintarBajas(cont.baja); pintarGrupos(cont.grupos); if (verPagos) pintarCuotas(cont.cuotas); pintarNotas(cont.notas); pintarTutorias(cont.tut);
+    const cont = { grupos: h('div'), cuotas: h('div'), notas: h('div'), tut: h('div'), baja: h('div'), fam: h('div'), docs: h('div') };
+    d.cuerpo.append(...[sec('Familia (hermanos y familiares)', cont.fam), sec('Baja', cont.baja), sec('Documentos (fichas de inscripción, autorizaciones…)', cont.docs), sec('Grupos del curso', cont.grupos), verPagos ? sec('Cuotas del curso', cont.cuotas) : null, sec('Anotaciones de seguimiento', cont.notas), sec('Tutorías', cont.tut)].filter(Boolean));
+    pintarFamilia(cont.fam); pintarDocsAlumno(cont.docs, alumno, ctx, curso); pintarBajas(cont.baja); pintarGrupos(cont.grupos); if (verPagos) pintarCuotas(cont.cuotas); pintarNotas(cont.notas); pintarTutorias(cont.tut);
   }
 
   function pintarFamilia(el) {

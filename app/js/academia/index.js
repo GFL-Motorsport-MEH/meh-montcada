@@ -1,6 +1,7 @@
 // Módulo ACADEMIA. Todo su código vive en esta carpeta; main.js solo importa RUTAS_ACADEMIA y TABS_ACADEMIA.
 import { renderResumen } from './resumen.js';
 import { renderAlumnos } from './alumnos.js';
+import { renderFichasInscripcion } from './fichas_inscripcion.js';
 import { renderPagos } from './pagos.js';
 import { renderRemesas } from './remesas.js';
 import { renderRemesasMensuales } from './remesas_mensuales.js';
@@ -45,6 +46,7 @@ export const RUTAS_ACADEMIA = {
   ac_remesas_mensuales: F('Remesas mensuales', renderRemesasMensuales, 'ac_remesas'),
   ac_pagos_importar: F('Importar pagos', renderImportarPagos, 'ac_pagos', true),
   ac_alumnos: R('Alumnos', renderAlumnos, 'ac_alumnos'),
+  ac_fichas: R('Fichas de inscripción', renderFichasInscripcion, 'ac_alumnos'),
   ac_seguimiento: R('Seguimiento', renderSeguimiento, 'ac_seguimiento'),
   ac_tutorias: R('Tutorías', renderTutorias, 'ac_tutorias'),
   ac_formularios: R('Formularios', renderFormularios, 'ac_formularios'),
@@ -65,6 +67,6 @@ export const RUTAS_ACADEMIA = {
 };
 // pestañas visibles (ac_importar se abre desde el botón de Alumnos)
 export const TABS_ACADEMIA = [
-  ['ac_alumnos', 'Alumnos'], ['ac_seguimiento', 'Seguimiento'], ['ac_tutorias', 'Tutorías'], ['ac_formularios', 'Formularios'],
+  ['ac_alumnos', 'Alumnos'], ['ac_fichas', 'Fichas de inscripción'], ['ac_seguimiento', 'Seguimiento'], ['ac_tutorias', 'Tutorías'], ['ac_formularios', 'Formularios'],
   ['ac_bajas', 'Bajas'], ['ac_grupos', 'Grupos'], ['ac_horarios', 'Horarios'], ['ac_calendario', 'Calendario'], ['ac_recogidas', 'Recogidas'], ['ac_tareas', 'Tareas'], ['ac_biblioteca', 'Biblioteca y Mascotas'], ['ac_documentos', 'Protocolos'], ['ac_programaciones', 'Programaciones'],
 ];
