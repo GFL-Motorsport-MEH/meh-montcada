@@ -1,4 +1,4 @@
-// Pestaña Facturación: hoja "Fact Meharic" + macro de importación del CRM.
+// Pestaña Facturación: hoja "Fact Meharic" + macro de importación del CRM Franquicia.
 import { h, clear, fmtEUR2, fmtFecha, fmtFechaCorta, num, normalizar, cargando, descargarCSV, toast, confirmar, leerHojaArchivo } from '../ui.js';
 import * as db from '../db.js';
 import { vista, leerV, guardarV, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular, FECHA_VACIA } from '../vista.js';
@@ -8,7 +8,7 @@ const POR_PAGINA = 100;
 
 export async function renderFacturacion(view, ctx) {
   clear(view, cargando());
-  if (!ctx.ingresosDelCentro([1]).length) { clear(view, h('div', { class: 'banner' }, 'Los ingresos y la facturación del CRM son solo de Montcada. Elige Montcada o «Todos los centros» arriba para verlos.')); return; }
+  if (!ctx.ingresosDelCentro([1]).length) { clear(view, h('div', { class: 'banner' }, 'Los ingresos y la facturación del CRM Franquicia son solo de Montcada. Elige Montcada o «Todos los centros» arriba para verlos.')); return; }
   if (!ctx.state.facturacion) ctx.state.facturacion = await db.getFacturacion(); // no depende del curso: se carga una vez
   let lineas = ctx.state.facturacion;
   const curso = ctx.cursoActual();
@@ -157,20 +157,20 @@ export async function renderFacturacion(view, ctx) {
     }))]);
   }
 
-  const archivo = h('input', { type: 'file', accept: '.xlsx,.xls,.csv', hidden: true, 'aria-label': 'Archivo del CRM', onchange: () => importar(archivo.files[0]) });
+  const archivo = h('input', { type: 'file', accept: '.xlsx,.xls,.csv', hidden: true, 'aria-label': 'Archivo del CRM Franquicia', onchange: () => importar(archivo.files[0]) });
   async function importar(file) {
     archivo.value = '';
     if (!file) return;
     let filas;
     try { filas = await leerHojaArchivo(file); } catch (ex) { toast('No se ha podido leer el archivo: ' + ex.message, 'error'); return; }
     const cab = (filas[0] || []).map((c) => normalizar(String(c ?? '')));
-    if (!cab.some((c) => c.includes('recibo')) || filas.length < 2) { toast('El archivo no parece una exportación del CRM (falta la columna del número de recibo).', 'error'); return; }
+    if (!cab.some((c) => c.includes('recibo')) || filas.length < 2) { toast('El archivo no parece una exportación del CRM Franquicia (falta la columna del número de recibo).', 'error'); return; }
     const { registros, errores } = filasCRMaRegistros(filas.slice(1));
     const { nuevas, duplicadas } = separarNuevas(registros, lineas);
     const total = nuevas.reduce((s, r) => s + num(r.cantidad), 0);
     if (!nuevas.length) { toast(`No hay líneas nuevas: las ${duplicadas} del archivo ya estaban importadas.`); return; }
     const ok = await confirmar({
-      titulo: 'Importar facturación del CRM',
+      titulo: 'Importar facturación del CRM Franquicia',
       texto: h('div', {}, h('p', {}, `${file.name}: ${registros.length} líneas leídas.`),
         h('ul', {}, h('li', {}, h('strong', {}, `${nuevas.length} nuevas`), ` (${fmtEUR2(total)})`), h('li', {}, `${duplicadas} ya importadas: se omiten`),
           errores.length ? h('li', { class: 'critical' }, `${errores.length} con fecha no reconocida: ${errores.slice(0, 3).join('; ')}${errores.length > 3 ? '…' : ''}`) : null)),
@@ -191,7 +191,7 @@ export async function renderFacturacion(view, ctx) {
       h('div', {}, h('h2', {}, 'Facturación'), contador),
       h('div', { class: 'section-actions' }, archivo,
         h('button', { class: 'btn', onclick: exportar }, 'Exportar CSV'),
-        h('button', { class: 'btn primary', onclick: () => archivo.click() }, 'Importar CRM'))),
+        h('button', { class: 'btn primary', onclick: () => archivo.click() }, 'Importar CRM Franquicia'))),
     kpis,
     h('div', { class: 'filters filters-fact' }, h('div', { class: 'search' }, fQ), fFecha, fMet, fTipo, fComp),
     aviso,
@@ -202,7 +202,7 @@ export async function renderFacturacion(view, ctx) {
         porRecibo = i === 0; guardarV('facturacion.porRecibo', porRecibo); b.parentNode.querySelectorAll('.seg-btn').forEach((x) => x.setAttribute('aria-selected', String(x === b))); limite = POR_PAGINA; pintar(); } }, t); return b; }))),
     h('div', { class: 'table-wrap' }, h('table', { class: 'data tabla-fact' },
       h('colgroup', {}, ['c-fecha', 'c-alumno', 'c-id', 'c-recibo', 'c-factura', 'c-desc', 'c-modalidad', 'c-metodo', 'c-importe', 'c-chk', 'c-chk'].map((c) => h('col', { class: c }))),
-      h('thead', {}, h('tr', {}, ['F. pago', 'Alumno', 'ID CRM', 'Recibo', 'Factura', 'Descripción', 'Modalidad', 'Método'].map((t) => h('th', { scope: 'col' }, t)),
+      h('thead', {}, h('tr', {}, ['F. pago', 'Alumno', 'ID CRM Franquicia', 'Recibo', 'Factura', 'Descripción', 'Modalidad', 'Método'].map((t) => h('th', { scope: 'col' }, t)),
         h('th', { scope: 'col', class: 'num' }, 'Importe'), h('th', { scope: 'col', class: 'center', title: 'Comprobada en MIMAG' }, 'MIMAG'), h('th', { scope: 'col', class: 'center', title: 'Contabilizada en FISCONTAL' }, 'Fiscontal'))),
       tbody)),
     pie);

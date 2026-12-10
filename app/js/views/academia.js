@@ -6,7 +6,7 @@ import * as db from '../db.js';
 const PLAN = [
   ['Alumnos', 'Ficha de cada alumno: datos de contacto, tutores, grupo, nivel, descuentos (AMPA, antiguo alumno, hermanos) y estado (activo / baja).'],
   ['Grupos y horarios', 'Grupos por nivel y edad, aula, profesor y horario semanal. Vista de calendario por centro.'],
-  ['Pagos', 'Cuotas mensuales por alumno, recibos emitidos y pendientes de cobro, enlazados con Facturación (CRM).'],
+  ['Pagos', 'Cuotas mensuales por alumno, recibos emitidos y pendientes de cobro, enlazados con Facturación (CRM Franquicia).'],
   ['Asistencia', 'Pasar lista por grupo y día; avisos de faltas repetidas.'],
   ['Profesores', 'Horas por profesor y grupo, para cruzar con nóminas y el coste por hora.'],
 ];

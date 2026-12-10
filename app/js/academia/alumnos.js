@@ -184,7 +184,7 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
 
   // --- datos ---
   const F = {
-    num: txt(a.num ?? '', { inputmode: 'decimal', placeholder: 'ID del CRM de la franquicia' }),
+    num: txt(a.num ?? '', { inputmode: 'decimal', placeholder: 'ID del CRM Franquicia de la franquicia' }),
     apellidos: txt(a.apellidos, { required: true }), nombre: txt(a.nombre, { required: true }), nacimiento: fecha(a.fecha_nacimiento),
     colegio: txt(a.colegio, { list: 'dl-colegio' }), estado: sel(ESTADOS, a.estado), entrada: fecha(a.fecha_entrada),
     modalidad: sel(ls.modalidad || [], a.modalidad, { vacio: '—' }), nivel: txt(a.nivel), metodo: sel(ls.metodo_pago || [], a.metodo_pago, { vacio: '—' }),
@@ -203,7 +203,7 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
   const conocios = h('datalist', { id: 'dl-conocio' }, (ls.como_conocio || []).map((c) => h('option', { value: c })));
 
   const secDatos = h('div', { class: 'form-section' }, h('h3', {}, 'Alumno'),
-    campo('ID alumno (CRM franquicia)', F.num), campo('Apellidos', F.apellidos, { req: true }), campo('Nombre', F.nombre, { req: true }),
+    campo('ID alumno (CRM Franquicia franquicia)', F.num), campo('Apellidos', F.apellidos, { req: true }), campo('Nombre', F.nombre, { req: true }),
     campo('Fecha de nacimiento', F.nacimiento), campo('Colegio', F.colegio),
     campo('Estado', F.estado), campo('Fecha de inscripción', F.entrada),
     campo('Modalidad', F.modalidad), campo('Nivel', F.nivel),

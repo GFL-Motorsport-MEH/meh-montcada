@@ -112,9 +112,9 @@ d = datosPeriodo({ ...base, periodos: ['2026-11'] });
 const gp = hojaGastoPago(d);
 const sit = (i) => gp.filas[i][0];
 const fila = (re) => gp.filas.findIndex((f, i) => i > 0 && re.test(String(f[0])));
-ok(gp.fondos[fila(/FALTA FACTURA/)] === 'amarillo' && String(gp.filas[fila(/FALTA FACTURA/)][3]).includes('PAGO RARO SIN FACTURA'), 'pago sin factura: amarillo');
+ok(gp.fondos[fila(/FALTA FACTURA/)] === 'amarillo' && String(gp.filas[fila(/FALTA FACTURA/)][1]).includes('PAGO RARO SIN FACTURA'), 'pago sin factura: amarillo');
 const filasSinPago = gp.filas.map((f, i) => i).filter((i) => i > 0 && /FALTA PAGO/.test(String(gp.filas[i][0])));
-ok(filasSinPago.every((i) => gp.fondos[i] === 'rojo') && filasSinPago.some((i) => String(gp.filas[i][1]).includes('Sin pago SL')) && !filasSinPago.some((i) => String(gp.filas[i][1]).includes('Caja SL')), 'gasto sin pago: rojo (y el efectivo no)');
+ok(filasSinPago.every((i) => gp.fondos[i] === 'rojo') && filasSinPago.some((i) => String(gp.filas[i][3]).includes('Sin pago SL')) && !filasSinPago.some((i) => String(gp.filas[i][3]).includes('Caja SL')), 'gasto sin pago: rojo (y el efectivo no)');
 ok(gp.fondos[fila(/FALTA DEVOLUCI/)] === 'rojo', 'abono sin devolución: rojo');
 ok(gp.fondos[fila(/1 pago ↔ 1 factura/)] === 'verde', 'pareja conciliada: verde');
 ok(gp.fondos[fila(/Efectivo/)] === 'gris' && gp.fondos[fila(/explicado/)] === 'gris', 'efectivo y explicado: gris');
@@ -166,7 +166,7 @@ const gCom = g('com1', 'Banc Sabadell', 0.26, '2026-11-30', { link_factura: '', 
 const dCom = datosPeriodo({ ...base, gastos: [...gastos, gCom], movimientos: [...movimientos, mv('mc1', '2026-11-12', 'IMP COMISION .', -0.07, 800), mv('mc2', '2026-11-12', 'COMISIONES .', -0.35, 800)], periodos: ['2026-11'] });
 ok(!dCom.sinFra.includes(gCom) && !faltaFactura(gCom), 'el gasto de comisiones sin factura no cuenta como «falta factura»');
 ok(dCom.comisiones.length === 2 && !dCom.pagosSin.some((m) => /COMISION/.test(m.concepto)), 'los movimientos de comisión no piden factura');
-ok(hojaGastoPago(dCom).filas.some((f) => /Comisión del banco/.test(f[0])) && dCom.checks.some((c) => c.info && /comisiones del banco/.test(c.texto)), 'salen en la hoja gasto-pago (gris) y como aviso informativo');
+ok(hojaGastoPago(dCom).filas.filter((f) => /Comisiones del banco/.test(f[0])).length === 1 && /2 comisiones: 12\/11 0,07 · 12\/11 0,35/.test(String(hojaGastoPago(dCom).filas.find((f) => /Comisiones del banco/.test(f[0]))[1])) && dCom.checks.some((c) => c.info && /comisiones del banco/.test(c.texto)), 'salen en la hoja gasto-pago (gris) y como aviso informativo');
 // 9) nóminas: no piden factura ni van en el ZIP de facturas
 const gNom = g('nom1', 'Empleada', 900, '2026-11-30', { link_factura: '', tipo: 'Nomina', concepto: 'Nómina noviembre' });
 const gNomSt = g('nom2', 'Empleada', 900, '2026-11-30', { link_factura: 'storage:general/1796251147727-Nomina_nov.pdf', tipo: 'Nomina' });

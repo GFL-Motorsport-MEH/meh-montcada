@@ -236,7 +236,7 @@ export async function actualizarAlumnosMes(id, cambios) {
   return check(await supabase.from('alumnos_mes').update(cambios).eq('id', id).select(ALU_COLS).single());
 }
 
-// ---------- facturación (import del CRM) ----------
+// ---------- facturación (import del CRM Franquicia) ----------
 export const FACT_COLS = 'id,centro,alumno,id_crm,fecha_pago,tipo_operacion,fecha_operacion,num_factura,num_recibo,metodo_pago,modalidad_pago,descripcion,qty,cantidad,iva,importe,total,mimag_comprobacion,fiscontal_comprobacion';
 // Totales ya sumados en la base de datos (Control > FactCheck): evitan descargar todas las líneas.
 export async function getFactcheckFacturacion(desde, hasta) {

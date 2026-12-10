@@ -310,10 +310,14 @@ async function renderGestoria(cont, ctx) {
     const base = `Gestoria ${etiqueta}`;
     const archivos = [];
     const hojas = hojasPaquete(d, ctx), rs = hojasResumen(d, ctx, todosGastos());
+    const LEYENDA = { rojo: 'Falta algo', amarillo: 'Revisar / parcial', verde: 'Correcto', gris: 'Explicado' };
     const xlsx = async (n, hs, carpeta = '') => {
-      archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.xlsx`, datos: await crearXlsx(hs).arrayBuffer() });
+      const usados = new Set(hs.flatMap((x) => x.fondos || []).filter(Boolean));
+      const leyenda = Object.entries(LEYENDA).filter(([k]) => usados.has(k));
+      const cabecera = `My English House · ${n} · Periodo: ${nombre}`;
+      archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.xlsx`, datos: await crearXlsx(hs, { cabecera, leyenda }).arrayBuffer() });
       // cada Excel (menos los del banco, que ya llevan su PDF de movimientos) también en PDF para imprimir: vertical o apaisado según su ancho
-      if (!carpeta) archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.pdf`, datos: crearPdfTablas(hs, { titulo: `${n} ${etiqueta}` }) });
+      if (!carpeta) archivos.push({ nombre: `${base}/${carpeta}${n} ${etiqueta}.pdf`, datos: crearPdfTablas(hs, { titulo: `${n} ${etiqueta}`, cabecera, leyenda }) });
     };
     await xlsx('Resumen gestoria', [{ nombre: 'Resumen', filas: rs.resumen }, { nombre: 'Gastos por categoria', filas: rs.categorias }, { nombre: 'Proveedores', filas: rs.proveedores, fondos: rs.fondosProv }, { nombre: 'Alertas', filas: rs.alertas, fondos: rs.fondosAl }]);
     await xlsx('Gastos', [{ nombre: 'Gastos', filas: hojas.gastos, fondos: hojas.fondosGastos, anchos: [11, 22, 14, 28, 14, 11, 30, 12, 22] }]);

@@ -205,9 +205,10 @@ const nombreSub = (ctx, g) => nombreCat(ctx, g)?.subcategorias.find((s) => s.id 
 
 // Conciliación gasto-pago en una sola hoja, con las faltas resaltadas: amarillo = pago sin factura, rojo = gasto sin pago, gris = explicado / efectivo
 export function hojaGastoPago(d) {
-  const cab = ['Situación', 'Factura', 'Importe factura', 'Pago en el banco', 'Importe pagado', 'Pendiente de la factura', 'Comentario'];
+  const cab = ['Situación', 'Pago en el banco', 'Importe pagado', 'Factura', 'Importe factura', 'Pendiente de la factura', 'Comentario'];
   // las filas se montan con el esquema largo y al final se juntan en 7 columnas (caben en una página apaisada)
-  const corta = (f) => [f[0], [[f[1] ? fmtFecha(f[1]) : '', f[2]].filter(Boolean).join(' · '), f[3]].filter(Boolean).join('\n'), f[4], [[f[5] ? fmtFecha(f[5]) : '', f[6]].filter(Boolean).join(' · '), f[7]].filter(Boolean).join('\n'), f[8], f[9], f[10]];
+  // pago del banco primero y, a su lado, la factura a la que pertenece
+  const corta = (f) => [f[0], [[f[5] ? fmtFecha(f[5]) : '', f[6]].filter(Boolean).join(' · '), f[7]].filter(Boolean).join('\n'), f[8], [[f[1] ? fmtFecha(f[1]) : '', f[2]].filter(Boolean).join(' · '), f[3]].filter(Boolean).join('\n'), f[4], f[9], f[10]];
   const grupos = { pagoSinFra: [], gastoSinPago: [], abonoSinCobro: [], parcial: [], ok: [], caja: [], comision: [], explicado: [], archivado: [] };
   for (const m of d.pagosSin.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) grupos.pagoSinFra.push([['FALTA FACTURA: pago del banco sin gasto', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || ''], 'amarillo']);
   for (const g of d.sinPago.slice().sort((a, b) => fechaGasto(a).localeCompare(fechaGasto(b)))) grupos.gastoSinPago.push([['FALTA PAGO: gasto sin pago en el banco', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), '', '', '', '', num(g.cantidad), g.comentarios || ''], 'rojo']);
@@ -219,7 +220,12 @@ export function hojaGastoPago(d) {
     grupos.ok.push([[x.situacion, x.g.fecha_factura || '', empresaG(x.g), x.g.concepto || '', num(x.g.cantidad), x.m.fecha, nombreCuentaDe(d, x.m), x.m.concepto || '', x.importe, x.pendienteGasto, ''], completo ? 'verde' : 'amarillo']);
   }
   for (const g of d.lista.filter((x) => esEfectivo(x) && num(x.cantidad) > 0)) grupos.caja.push([['Efectivo / caja (no pasa por el banco)', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), g.fecha_pago || '', '', '', '', '', g.comentarios || ''], 'gris']);
-  for (const m of d.comisiones.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) grupos.comision.push([['Comisión del banco (basta el extracto)', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || ''], 'gris']);
+  if (d.comisiones.length) {
+    const cs = d.comisiones.slice().sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const total = r2(cs.reduce((t, m) => t + Math.abs(num(m.importe)), 0));
+    const desglose = cs.map((m) => `${ddmm(m.fecha)} ${f2(Math.abs(num(m.importe)))}`).join(' · ');
+    grupos.comision.push([{ directo: ['Comisiones del banco (basta el extracto)', `${cs.length} comisiones: ${desglose}`, total, '', '', '', ''] }, 'gris']);
+  }
   for (const m of d.ignorados.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) grupos.explicado.push([['Sin factura, explicado', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || '(sin comentario)'], 'gris']);
   for (const g of d.lista.filter((x) => x.abono_cerrado)) grupos.archivado.push([['Archivado sin pago en el banco', g.fecha_factura || '', empresaG(g), g.concepto || '', num(g.cantidad), '', '', '', '', '', g.abono_cerrado_nota || '(sin comentario)'], 'gris']);
   // Control de que no se quede nada por el camino: cada gasto del envío y cada salida del banco del periodo tiene que haber salido en alguna fila de arriba
@@ -233,7 +239,7 @@ export function hojaGastoPago(d) {
   for (const m of d.movs.filter((x) => num(x.importe) < 0 && x.estado !== 'ignorado' && !usadosM.has(x.id)).sort((a, b) => a.fecha.localeCompare(b.fecha))) sinClasif.push([['REVISAR: salida del banco que no encaja en ninguna situación', '', '', '', '', m.fecha, nombreCuentaDe(d, m), m.concepto || '', Math.abs(num(m.importe)), '', m.notas || (m.estado === 'conciliado' ? 'Conciliado por otra vía (remesa, devolución…)' : '')], 'rojo']);
   grupos.sinClasificar = sinClasif;
   const filas = [cab], fondos = [null];
-  for (const k of ['pagoSinFra', 'gastoSinPago', 'abonoSinCobro', 'parcial', 'sinClasificar', 'ok', 'caja', 'comision', 'explicado', 'archivado']) for (const [f, fondo] of grupos[k]) { filas.push(corta(f)); fondos.push(fondo); }
+  for (const k of ['pagoSinFra', 'gastoSinPago', 'abonoSinCobro', 'parcial', 'sinClasificar', 'ok', 'caja', 'comision', 'explicado', 'archivado']) for (const [f, fondo] of grupos[k]) { filas.push(f.directo || corta(f)); fondos.push(fondo); }
   if (filas.length === 1) filas.push(['Sin gastos ni pagos en este periodo']);
   const nGastos = d.lista.filter((x) => num(x.cantidad) !== 0).length, nSal = d.movs.filter((x) => num(x.importe) < 0 && x.estado !== 'ignorado').length;
   const nGsin = sinClasif.filter((r) => /^REVISAR: gasto/.test(r[0][0])).length, nMsin = sinClasif.length - nGsin;
@@ -306,26 +312,40 @@ export function hojasPaquete(d, ctx) {
     ...d.ingresos.map((f) => [f.num_factura || '', f.num_recibo || '', f.fecha_operacion || '', f.fecha_pago || '', f.alumno || '', f.centro || '', f.descripcion || '', f.metodo_pago || '', num(f.importe), num(f.iva), num(f.total)])];
   ingresos.push([], ['', '', '', '', '', '', '', 'TOTAL', d.ingresos.reduce((s, f) => s + num(f.importe), 0), d.ingresos.reduce((s, f) => s + num(f.iva), 0), d.ingresos.reduce((s, f) => s + num(f.total), 0)]);
   const cobrado = r2(d.ingresos.filter((f) => f.fecha_pago).reduce((s, f) => s + num(f.total), 0));
-  const bancoIn = r2(d.movs.filter((m) => num(m.importe) > 0).reduce((s, m) => s + num(m.importe), 0));
+  const bancoIn = r2(d.movs.filter((m) => num(m.importe) > 0 && m.estado !== 'ignorado').reduce((s, m) => s + num(m.importe), 0));
   const enPeriodo = (f) => f && d.periodos.includes(f.slice(0, 7));
-  const pagadoGastos = r2(d.gSel.filter((g) => enPeriodo(g.fecha_pago)).reduce((s, g) => s + num(g.cantidad), 0));
-  const bancoOut = r2(-d.movs.filter((m) => num(m.importe) < 0).reduce((s, m) => s + num(m.importe), 0));
+  // pagado en el periodo: lo que salió del banco en esas fechas según los movimientos enlazados; si el gasto no está enlazado, por su fecha de pago
+  const pagadoEnPeriodo = (g) => {
+    const mios = d.enlaces.filter((e) => e.gasto_id === g.id);
+    if (!mios.length) return enPeriodo(g.fecha_pago) ? num(g.cantidad) : 0;
+    const signo = num(g.cantidad) < 0 ? -1 : 1;
+    return mios.reduce((t, e) => t + (enPeriodo(d.movsPorId.get(e.movimiento_id)?.fecha) ? signo * Math.abs(num(e.importe)) : 0), 0);
+  };
+  const pagadoGastos = r2(d.gSel.reduce((s, g) => s + pagadoEnPeriodo(g), 0));
+  const traspIn = r2(d.movs.filter((m) => num(m.importe) > 0 && m.estado === 'ignorado').reduce((s, m) => s + num(m.importe), 0));
+  const traspOut = r2(-d.movs.filter((m) => num(m.importe) < 0 && m.estado === 'ignorado').reduce((s, m) => s + num(m.importe), 0));
+  const nominas = r2(d.gSel.filter(esNomina).reduce((s, g) => s + num(g.cantidad), 0));
+  const bancoOut = r2(-d.movs.filter((m) => num(m.importe) < 0 && m.estado !== 'ignorado').reduce((s, m) => s + num(m.importe), 0));
   const facturasGasto = r2(d.gSel.reduce((s, g) => s + num(g.cantidad), 0));
   const balance = [['Concepto', 'Importe', 'Nota'],
     ['Cobrado según facturación (total de recibos pagados)', cobrado, ''],
-    ['Entradas en los bancos', bancoIn, 'Movimientos importados en Conciliación'],
+    ['Entradas en los bancos (sin traspasos entre cuentas)', bancoIn, 'Cobros reales. Los traspasos entre tus cuentas no cuentan'],
+    ...(traspIn ? [['   Traspasos recibidos de otras cuentas (no son ingresos)', traspIn, 'Marcados como ignorados en Conciliación']] : []),
     ['Diferencia cobrado - banco', r2(cobrado - bancoIn), 'Efectivo, TPV que entra otro mes, etc.'],
     ...[['tpv', 'Tarjeta', 'TPV'], ['transferencia', 'Transferencia', 'Transferencias']].flatMap(([t, met, nom]) => {
       const b = r2(d.movs.filter((m) => tipoCobro(m) === t && m.estado !== 'ignorado').reduce((s, m) => s + num(m.importe), 0));
       const c = r2(d.ingresos.filter((f) => f.fecha_pago && f.metodo_pago === met).reduce((s, f) => s + num(f.total), 0));
-      return [[`   ${nom}: cobrado en el banco`, b, 'Total del periodo (conciliado por total)'], [`   ${nom}: cobrado según CRM`, c, ''], [`   ${nom}: diferencia banco - CRM`, r2(b - c), Math.abs(b - c) < 0.005 ? 'Coincide' : 'Revisar']];
+      return [[`   ${nom}: cobrado en el banco`, b, 'Total del periodo (conciliado por total)'], [`   ${nom}: cobrado según CRM Franquicia`, c, ''], [`   ${nom}: diferencia banco - CRM Franquicia`, r2(b - c), Math.abs(b - c) < 0.005 ? 'Coincide' : 'Revisar']];
     }),
     [],
-    ['Gastos pagados en el periodo (según gastos)', pagadoGastos, ''],
-    ['Salidas en los bancos', bancoOut, ''],
-    ['Diferencia gastos - banco', r2(pagadoGastos - bancoOut), 'Pagos en efectivo, cargos sin factura, etc.'],
+    ['Gastos del periodo (por fecha de factura)', facturasGasto, `${d.gSel.length} facturas · lo que corresponde al periodo, se haya pagado ya o no`],
+    ['   de los cuales nóminas', nominas, ''],
+    ['Gastos pagados dentro del periodo', pagadoGastos, 'Según el pago conciliado en el banco (o la fecha de pago si no está enlazado)'],
+    ['   Facturas del periodo que se pagan después', r2(facturasGasto - pagadoGastos), 'Sin pago conciliado todavía o pagadas en otro mes'],
+    ['Salidas en los bancos (sin traspasos entre cuentas)', bancoOut, ''],
+    ...(traspOut ? [['   Traspasos enviados a otras cuentas (no son gastos)', traspOut, 'Marcados como ignorados en Conciliación']] : []),
+    ['Diferencia pagado según gastos - salidas del banco', r2(pagadoGastos - bancoOut), 'Pagos en efectivo, cargos sin factura, pagos de meses anteriores, etc.'],
     [],
-    ['Facturas de gasto del periodo (por fecha de factura)', facturasGasto, `${d.gSel.length} facturas`],
     ['Facturas de ingresos del periodo (total)', r2(d.ingresos.reduce((s, f) => s + num(f.total), 0)), `${d.ingresos.length} facturas`],
     ['Resultado (ingresos - gastos)', r2(d.ingresos.reduce((s, f) => s + num(f.total), 0) - facturasGasto), ''],
     [],
