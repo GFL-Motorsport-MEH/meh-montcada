@@ -214,7 +214,8 @@ Deno.serve(async (req) => {
       for (const t of trims) {
         let sub: any[];
         try { sub = await hijos(`root:/${ruta(...FACTURAS.split('/'), t)}:`); } catch (e) { carpetas.push({ trimestre: t, error: (e as Error).message }); continue; }
-        for (const c of sub.filter((x) => x.folder && esCarpetaGastos(x.name))) {
+        // con_maria (solo para BUSCAR si una factura ya está guardada): incluye también «Gastos Maria»; mover/enviar sigue sin tocarla
+        for (const c of sub.filter((x) => x.folder && (esCarpetaGastos(x.name) || (body.con_maria && /^Gastos/i.test(x.name))))) {
           const dentro = await hijos(`items/${encodeURIComponent(c.id)}`);
           carpetas.push({ trimestre: t, carpeta: c.name, carpeta_id: c.id, enviados: dentro.some((x) => x.folder && x.name === ENVIADOS), archivos: dentro.filter((x) => x.file).map((x) => ({ id: x.id, nombre: x.name, tamano: x.size })) });
         }
