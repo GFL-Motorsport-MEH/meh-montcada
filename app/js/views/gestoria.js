@@ -11,7 +11,7 @@ import { parsearN43, cuentaN43, esN43 } from '../n43.js';
 import { ponerClaves } from '../banco.js';
 import { ponerPopup } from '../popup-detalle.js';
 import * as od from '../onedrive.js';
-import { emparejarFacturas, trimestresDe } from '../facturas-enviadas.js';
+import { emparejarFacturas, trimestresDe, cruzarMarcas } from '../facturas-enviadas.js';
 import { faltaFactura, rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, esNomina, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
 
 export { rangoPeriodo, nombrePeriodo };
@@ -105,6 +105,7 @@ async function renderGestoria(cont, ctx) {
           h('div', { class: 'muted small' }, `${d.lista.length} gastos a enviar${d.gAnt.length ? ` (${d.gAnt.length} de meses anteriores aún sin enviar)` : ''} · ${fmtEUR2(d.lista.reduce((s, g) => s + num(g.cantidad), 0))} · ${d.ingresos.length} facturas de ingresos · ${d.enStorage.length} PDFs de facturas`),
           h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: incluirAnteriores, onchange: (e) => { incluirAnteriores = e.target.checked; pintar(); } }), 'Incluir gastos de meses anteriores (del mismo trimestre) que aún no se han enviado'),
           h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: incluirEnviados, onchange: (e) => { incluirEnviados = e.target.checked; pintar(); } }), `Incluir también los gastos que ya se enviaron antes${d.gEnviados.length ? ` (${d.gEnviados.length})` : ''}`),
+          avisoMarcasSueltas(d),
           h('label', { class: 'small campo-bloque' }, `Notas del envío (van en el ZIP${ps.length > 1 ? `; se guardan en ${nombrePeriodo(claveNota())}` : ''})`, notasEnvio()),
           h('div', { class: 'acciones' },
             h('button', { class: 'btn primary', onclick: () => descargarPaquete(d, criticos, faltan) }, 'Descargar paquete (ZIP)'),
@@ -112,6 +113,7 @@ async function renderGestoria(cont, ctx) {
               h('div', { class: 'ac-fila', style: 'gap:6px;flex-wrap:wrap;margin-top:6px' }, [['Resumen', 'Resumen gestoría'], ['Gastos', 'Gastos'], ['Ingresos', 'Ingresos'], ['Conciliacion', 'Conciliación bancaria'], ['Balance', 'Balance'], ['Banco', 'Banco (Excel, PDF, N43)'], ['Facturas', 'Facturas (ZIP)'], ['Leeme', 'LEEME']]
                 .map(([k, t]) => h('button', { class: 'btn small', type: 'button', onclick: () => descargarPaquete(d, criticos, faltan, k) }, t)))),
             editar ? h('button', { class: 'btn', onclick: () => marcarEnviado(d, faltan) }, nEnv === ps.length ? 'Volver a marcar como enviado' : 'Marcar como enviado') : null,
+            editar ? h('button', { class: 'btn', title: 'Solo mira (no cambia nada): cruza las marcas «enviado a gestoría» con la carpeta de enviados de OneDrive y avisa de lo que no cuadre', onclick: () => comprobarMarcasArchivos() }, 'Comprobar marcas y archivos') : null,
             editar && d.gEnviados.length ? h('button', { class: 'btn', title: 'Mueve las facturas de los gastos ya enviados a la carpeta «!Enviados FISCONTAL» de su carpeta de gastos en OneDrive (te enseña la lista antes de mover nada)', onclick: () => moverFacturasEnviadas() }, 'Mover facturas a !Enviados FISCONTAL') : null)),
         // ----- notas -----
         seccionNotas()),
@@ -402,6 +404,45 @@ async function renderGestoria(cont, ctx) {
     toast(errores.length ? `Paquete descargado, pero ${errores.length} archivos no se han podido añadir (mira LEEME.txt)` : 'Paquete descargado', errores.length ? 'error' : 'ok');
   }
 
+  // Doble seguridad 1: gastos marcados como enviados con una fecha que no es la de ningún envío hecho desde esta pantalla (marcados a mano o por otra vía)
+  function avisoMarcasSueltas(d) {
+    const sueltas = d.gEnviados.filter((g) => g.fiscontal_fecha && !envios.some((e) => e.fecha_envio === g.fiscontal_fecha));
+    if (!sueltas.length) return null;
+    return h('details', { class: 'sueltos' }, h('summary', { class: 'small falta' }, `${sueltas.length} gastos marcados como enviados fuera de un envío: revisa que de verdad se mandaron`),
+      h('ul', { class: 'small lista-viejos' }, sueltas.slice(0, 40).map((g) => h('li', {}, `${g.empresa || ''} ${g.factura_nr || ''} · ${fmtEUR2(num(g.cantidad))} · marcado el ${fmtFecha(g.fiscontal_fecha)}`))),
+      sueltas.length > 40 ? h('div', { class: 'muted small' }, `… y ${sueltas.length - 40} más`) : null);
+  }
+
+  // Doble seguridad 2: cruza la marca de cada gasto con la carpeta de enviados de OneDrive (solo lectura). Devuelve null si no se ha podido mirar.
+  async function cruceMarcasArchivos(d) {
+    const est = await od.estado();
+    if (!est.conectado) return null;
+    const gs = [...new Map([...d.lista, ...d.gEnviados].filter((g) => !esNomina(g)).map((g) => [g.id, g])).values()];
+    if (!gs.length) return { marcadaFuera: [], dentroSinMarca: [], dudosos: [] };
+    const carpetas = await od.listarFacturas(trimestresDe(gs), false, true);
+    if (!carpetas.some((c) => c.archivos)) return null;
+    return cruzarMarcas(gs, carpetas, (g) => ctx.state.centros.find((c) => c.id === g.centro_id)?.nombre || '');
+  }
+  const lgC = (g) => `${g.empresa || ''} ${g.factura_nr || ''}`.trim();
+  function listaCruce(c) {
+    return h('div', {},
+      c.dentroSinMarca.length ? h('div', {}, h('p', { class: 'falta' }, `Archivo YA en enviados pero el gasto NO está marcado como enviado (${c.dentroSinMarca.length}):`),
+        h('ul', { class: 'small' }, c.dentroSinMarca.map((x) => h('li', {}, `${x.archivo.nombre} ← ${x.gastos.map(lgC).join(' + ')}`)))) : null,
+      c.marcadaFuera.length ? h('div', {}, h('p', { class: 'falta' }, `Gasto marcado como enviado pero su archivo sigue FUERA de la carpeta de enviados (${c.marcadaFuera.length}):`),
+        h('ul', { class: 'small' }, c.marcadaFuera.map((x) => h('li', {}, `${x.archivo.carpeta} › ${x.archivo.nombre} ← ${x.gastos.map(lgC).join(' + ')}`)))) : null);
+  }
+  const hayCruce = (c) => !!c && (c.dentroSinMarca.length || c.marcadaFuera.length);
+  async function comprobarMarcasArchivos() {
+    try {
+      toast('Comprobando marcas y archivos en OneDrive…');
+      const c = await cruceMarcasArchivos(datos());
+      if (!c) { toast('No he podido mirar OneDrive (no está conectado o no encuentro las carpetas).', 'error'); return; }
+      await confirmar({ titulo: 'Comprobar marcas y archivos', ok: 'Cerrar', texto: h('div', {}, hayCruce(c) ? listaCruce(c) : h('p', {}, 'Todo cuadra: lo marcado como enviado está en la carpeta de enviados y lo que está en esa carpeta está marcado.'),
+        c.dudosos.length ? h('p', { class: 'muted small' }, `${c.dudosos.length} facturas no se han podido emparejar con seguridad y no se han comprobado.`) : null,
+        h('p', { class: 'muted small' }, 'Solo se miran las facturas que se emparejan con seguridad por nº de factura. Esta comprobación no cambia nada.')) });
+    } catch (ex) { toast(ex.message, 'error'); }
+  }
+
   // Mueve en OneDrive las facturas de los gastos enviados a «!Enviados FISCONTAL» (dentro de su carpeta «Gastos…» de cada trimestre).
   // Solo mueve lo que se empareja con seguridad por nº de factura y lo que el usuario deja marcado; lo dudoso solo se lista.
   async function moverFacturasEnviadas() {
@@ -435,8 +476,10 @@ async function renderGestoria(cont, ctx) {
     const sinFactura = d.lista.filter((g) => !enviado(g) && faltaFactura(g)); // lo que no tiene factura no se da por enviado: sigue pendiente
     const pend = d.lista.filter((g) => !enviado(g) && !faltaFactura(g));
     const nombre = nombreSeleccion(d.periodos);
-    const ok = await confirmar({ titulo: `Marcar ${nombre} como enviado`, ok: faltan.some((c) => c.critico) ? 'Marcar enviado aunque falten cosas' : 'Marcar enviado', peligro: faltan.some((c) => c.critico),
-      texto: h('div', {}, faltan.length ? h('div', {}, h('p', {}, 'Ojo, todavía hay avisos:'), h('ul', {}, faltan.map((c) => h('li', { class: c.critico ? 'falta' : '' }, c.texto)))) : h('p', {}, 'Está todo completo.'),
+    let cruce = null; try { cruce = await cruceMarcasArchivos(d); } catch { /* sin OneDrive: no bloquea */ }
+    const ok = await confirmar({ titulo: `Marcar ${nombre} como enviado`, ok: faltan.some((c) => c.critico) || hayCruce(cruce) ? 'Marcar enviado aunque no cuadre todo' : 'Marcar enviado', peligro: faltan.some((c) => c.critico) || hayCruce(cruce),
+      texto: h('div', {}, hayCruce(cruce) ? h('div', {}, h('p', {}, 'Ojo, las marcas y los archivos no cuadran. Revísalo antes de confirmar:'), listaCruce(cruce)) : null,
+        faltan.length ? h('div', {}, h('p', {}, 'Ojo, todavía hay avisos:'), h('ul', {}, faltan.map((c) => h('li', { class: c.critico ? 'falta' : '' }, c.texto)))) : h('p', {}, 'Está todo completo.'),
         h('p', {}, `Se marcarán ${pend.length} gastos como "enviados a gestoría" con fecha de hoy${d.periodos.length > 1 ? ` y ${d.periodos.length} meses como enviados` : ''}.`), sinFactura.length ? h('p', { class: 'falta' }, `${sinFactura.length} gastos sin factura NO se marcarán como enviados y volverán a salir en el próximo envío.`) : null) });
     if (!ok) return;
     try {

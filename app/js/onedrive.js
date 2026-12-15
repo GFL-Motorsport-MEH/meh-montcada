@@ -28,7 +28,7 @@ export async function subir(area, carpeta, file) {
   return 'od:' + det.id;
 }
 // Facturas de la gestoría (OneDrive\\MEH\\Gestoria\\Facturas & Nominas\\<AAAA nT>\\Gastos…): listar (solo lectura) y mover a «!Enviados FISCONTAL»
-export const listarFacturas = (trimestres, conMaria = false) => invocar({ accion: 'facturas_listar', trimestres, ...(conMaria ? { con_maria: true } : {}) }).then((r) => r.carpetas || []);
+export const listarFacturas = (trimestres, conMaria = false, conEnviados = false) => invocar({ accion: 'facturas_listar', trimestres, ...(conMaria ? { con_maria: true } : {}), ...(conEnviados ? { con_enviados: true } : {}) }).then((r) => r.carpetas || []);
 export const moverFacturas = (ids) => invocar({ accion: 'facturas_mover', items: ids.map((id) => ({ id })) }).then((r) => r.resultados || []);
 // Facturas de gastos: OneDrive\MEH\Gestoria\Facturas & Nominas\<AAAA nT>\<Gastos…>. carpeta = «AAAA nT/Gastos MIMAG». Devuelve «od:<id>».
 export async function subirFacturaOD(file, carpeta, nombre) {

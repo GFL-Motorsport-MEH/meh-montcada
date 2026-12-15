@@ -219,7 +219,10 @@ Deno.serve(async (req) => {
         // con_maria (solo para BUSCAR si una factura ya está guardada): incluye también «Gastos Maria»; mover/enviar sigue sin tocarla
         for (const c of sub.filter((x) => x.folder && (esCarpetaGastos(x.name) || (body.con_maria && /^Gastos/i.test(x.name))))) {
           const dentro = await hijos(`items/${encodeURIComponent(c.id)}`);
-          carpetas.push({ trimestre: t, carpeta: c.name, carpeta_id: c.id, enviados: dentro.some((x) => x.folder && esEnviados(x.name)), archivos: dentro.filter((x) => x.file).map((x) => ({ id: x.id, nombre: x.name, tamano: x.size })) });
+          const envF = dentro.find((x) => x.folder && esEnviados(x.name));
+          // con_enviados (solo lectura): también los archivos que YA están dentro de la carpeta de enviados, para cruzarlos con las marcas de la app
+          const enEnv = body.con_enviados && envF ? (await hijos(`items/${encodeURIComponent(envF.id)}`)).filter((x) => x.file).map((x) => ({ id: x.id, nombre: x.name, tamano: x.size })) : undefined;
+          carpetas.push({ trimestre: t, carpeta: c.name, carpeta_id: c.id, enviados: !!envF, archivos: dentro.filter((x) => x.file).map((x) => ({ id: x.id, nombre: x.name, tamano: x.size })), ...(enEnv ? { archivos_enviados: enEnv } : {}) });
         }
       }
       return json({ carpetas });
