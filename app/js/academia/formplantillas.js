@@ -1,5 +1,8 @@
 // Plantillas incluidas de serie (copiadas de los formularios de Google de la academia). Al crear un formulario nuevo se ofrecen
 // junto a las plantillas que el personal guarde en la base de datos. Son una COPIA: se pueden cambiar todo lo que se quiera.
+// Familias de formularios: ordenan y filtran la lista (columna familia de ac_formularios). Para añadir otra basta añadirla aquí.
+export const FAMILIAS = ['Camps', 'Fun Days', 'Encuestas', 'Gestión académica', 'Level test', 'Intensivos', 'Prematrículas'];
+
 const t = (id, etiqueta, o = {}) => ({ id, tipo: 'texto', etiqueta, ...o });
 const radio = (id, etiqueta, opciones, o = {}) => ({ id, tipo: 'radio', etiqueta, opciones, ...o });
 const info = (id, etiqueta, ayuda) => ({ id, tipo: 'info', etiqueta, ayuda });
@@ -8,7 +11,7 @@ const req = { requerido: true };
 
 // ---------------- Prematrículas ----------------
 const PREMATRICULAS = {
-  titulo: '¡Prematrículas abiertas curso 2026/2027!', tipo: 'generico', plantilla: false, activo: true,
+  titulo: '¡Prematrículas abiertas curso 2026/2027!', familia: 'Prematrículas', tipo: 'generico', plantilla: false, activo: true,
   descripcion: '¡No esperes más que las plazas vuelan! 🚀✨\n\nReserva ya la matrícula del curso que viene para que tus hijos no se pierdan el inglés que está revolucionando Montcada i Reixac. Tenemos clases para bebés, niños, adolescentes y adultos, ¡para toda la familia! 🌈',
   mensaje_final: '¡Gracias! Hemos recibido la prematrícula. Nos pondremos en contacto contigo lo más rápido posible para terminar de tramitar la reserva. Recuerda: la plaza no es oficial hasta que se realice el pago del material y confirmemos que el horario está disponible.',
   config: { cabecera: 'banner' },
@@ -44,7 +47,7 @@ const PREMATRICULAS = {
 // ---------------- Summer Camp ----------------
 const SEMANAS = ['Semana del 22 de junio al 26 de junio', 'Semana del 29 de junio al 3 de julio', 'Semana del 6 al 10 de julio', 'Semana del 13 al 17 de julio', 'Semana del 20 al 24 de julio', 'Semana del 27 al 31 de julio', 'Semana del 31 de agosto al 4 de septiembre'];
 const CAMPAMENTO = {
-  titulo: 'Summer Camp 2026', tipo: 'generico', plantilla: false, activo: true,
+  titulo: 'Summer Camp 2026', familia: 'Camps', tipo: 'generico', plantilla: false, activo: true,
   descripcion: 'Welcome to My English House Summer Camp! 🥰\n\nEste verano te traemos un súper casal en nuestro centro donde vuestros hijos aprenderán inglés a la vez que se divierten y disfrutan con nuestros increíbles talleres.',
   mensaje_final: '¡Gracias! Hemos recibido la solicitud. Te enviaremos todo lo necesario para la reserva de plaza. Recuerda: el pago se ha de efectuar antes del 15 de junio o la plaza quedará cancelada. ¡See you soon! 🚀',
   config: { cabecera: 'banner' },
@@ -73,7 +76,7 @@ const ESCALAS = {
   excel: ['Excelente', 'Muy buena', 'Buena', 'Regular', 'Mala'],
 };
 const ENCUESTA = {
-  titulo: 'Encuesta de satisfacción · Familias', tipo: 'generico', plantilla: false, activo: true,
+  titulo: 'Encuesta de satisfacción · Familias', familia: 'Encuestas', tipo: 'generico', plantilla: false, activo: true,
   descripcion: '¡Gracias por dedicar un ratito a ayudarnos a mejorar My English House! 💛\n\nTu opinión es muy valiosa para nosotros y nos ayuda a seguir creando experiencias educativas divertidas, motivadoras y llenas de aprendizaje. La encuesta es **anónima**, aunque si lo deseas puedes dejar tu nombre.',
   mensaje_final: '¡Muchas gracias por tu opinión! 💛 Let’s keep growing together! 🌟',
   config: { cabecera: 'logo' },
@@ -159,7 +162,7 @@ const LECTURA = [
   ['Bream wants to do the Race Across America ...', ['as another way to test his endurance', 'because his father finds it funny', 'since there will only be a few nutters involved']],
 ];
 const PRUEBA_NIVEL = {
-  titulo: 'B2 English Level Test', tipo: 'generico', plantilla: false, activo: true,
+  titulo: 'B2 English Level Test', familia: 'Level test', tipo: 'generico', plantilla: false, activo: true,
   descripcion: 'Completa las siguientes frases y preguntas con las respuestas correctas: solo hay una opción correcta por cada una. Más abajo encontrarás la segunda parte del test, que es comprensión lectora: lee el texto con atención y responde a las preguntas.',
   mensaje_final: '¡Gracias! Hemos recibido tu prueba. Nos pondremos en contacto contigo con el resultado.',
   config: { test: true, mostrar_nota: false },

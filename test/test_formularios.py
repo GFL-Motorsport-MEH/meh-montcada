@@ -124,6 +124,14 @@ try:
         check(page.locator(".fe-t").all_inner_texts()[:2] == ["¿Eres alumno?", "Correo de contacto"] and n_antes == 6, "la flecha ↑ sube un bloque")
         page.locator(".fe-bloque", has_text="¿Eres alumno?").locator(".fe-acc button[title=Bajar]").click(); page.wait_for_timeout(200)
         check(page.locator(".fe-t").all_inner_texts()[:2] == ["Correo de contacto", "¿Eres alumno?"], "la flecha ↓ lo devuelve a su sitio")
+        aj = page.locator(".fe-card").first
+        aj.locator(".field", has_text="Familia").locator("select").select_option("Camps")
+        aj.locator(".field", has_text="Año").locator("input").fill("2026")
+        aj.locator(".fe-chk", has_text="Avisarme por correo").locator("input").check()
+        aj.locator(".field", has_text="Enviar el aviso a").locator("input").fill("a@b.es; mal-correo")
+        page.get_by_role("button", name="Guardar formulario").click(); page.wait_for_timeout(500)
+        check(len([x for x in db("ac_formularios") if x["slug"] == "campamento-de-verano"]) == 0, "aviso por correo: un correo mal escrito impide guardar")
+        aj.locator(".field", has_text="Enviar el aviso a").locator("input").fill("a@b.es, C@D.es ; a@b.es")
         page.get_by_role("button", name="Guardar formulario").click(); page.wait_for_timeout(700)
         f = [x for x in db("ac_formularios") if x["slug"] == "campamento-de-verano"][0]
         ids = [c["id"] for c in f["campos"]]
@@ -131,9 +139,11 @@ try:
         esp = [c for c in f["campos"] if c["id"] == "especifica_los_dias"][0]
         check(esp["si"] == {"campo": "semanas", "op": "es", "valor": "DÍAS ESPORÁDICOS"}, "se guarda la condición")
         check([c["tipo"] for c in f["campos"]][-2:] == ["seccion", "info"] and f["campos"][-1]["ayuda"].startswith("[**Precio**]"), "secciones y textos informativos se guardan")
+        check(f["anio"] == 2026, "se guarda el año de la edición")
+        check(f["familia"] == "Camps" and f["aviso_correo"] is True and f["aviso_a"] == "a@b.es, c@d.es", "se guardan la familia y el aviso por correo (destinatarios limpios, sin repetir)")
 
         print("3. test con corrección y plantillas")
-        page.locator(".filters select").first.select_option(f["id"]); page.wait_for_timeout(200)
+        page.locator(".filters select").nth(2).select_option(f["id"]); page.wait_for_timeout(200)
         page.get_by_role("button", name="Duplicar").click(); page.wait_for_timeout(300)
         check(page.locator(".fe-card").first.locator(".field", has_text="Título").locator("input").first.input_value() == "Copia de Campamento de verano", "duplicar abre una copia con otro título")
         page.locator(".fe-card").first.locator(".fe-chk", has_text="plantilla").locator("input").check()

@@ -6,11 +6,40 @@ import { FORMULARIOS_URL } from '../config.js';
 import * as api from './api.js';
 import { campo, area, fecha, sel, drawer, cabecera, tabla, pill, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 import { abrirEditor, slugDe } from './formeditor.js';
-import { PLANTILLAS } from './formplantillas.js';
+import { PLANTILLAS, FAMILIAS } from './formplantillas.js';
 import { corrige, tieneCorrecta } from './formrender.js';
 
 const ABREV = { Lunes: 'Lun', Martes: 'Mar', 'Miércoles': 'Mié', Jueves: 'Jue', Viernes: 'Vie', 'Sábado': 'Sáb', Domingo: 'Dom' };
 const IDX = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
+const SIN_FAMILIA = '__sin';
+// copia para una nueva edición: mismo formulario, año siguiente (y el año del título si lo lleva); queda desactivado hasta revisarlo
+export function duplicarBase(f) {
+  const anio = f.anio ? f.anio + 1 : null;
+  const titulo = anio && f.titulo.includes(String(f.anio)) ? f.titulo.replaceAll(String(f.anio), String(anio)) : `Copia de ${f.titulo}`;
+  return { ...f, slug: '', titulo, anio, plantilla: false, activo: false };
+}
+// estadísticas por familia y año: ediciones, respuestas, estado y nota media (útil para comparar un año con otro)
+function estadisticas(forms, respPorForm, { familia }) {
+  const d = drawer({ titulo: `Estadísticas${FAMILIAS.includes(familia) ? ' · ' + familia : ''}`, ancho: 760 });
+  const grupos = new Map();
+  for (const f of forms.filter((x) => !x.plantilla)) {
+    const k = `${f.familia || 'Sin familia'}|${f.anio || ''}`;
+    const g = grupos.get(k) || { fam: f.familia || 'Sin familia', anio: f.anio || null, forms: 0, resp: 0, proc: 0, desc: 0, nuevas: 0, pts: 0, max: 0, tests: 0 };
+    g.forms++;
+    for (const r of respPorForm.get(f.id) || []) { g.resp++; if (r.estado === 'procesada') g.proc++; else if (r.estado === 'descartada') g.desc++; else g.nuevas++; if (r.puntuacion_max) { g.pts += r.puntuacion / r.puntuacion_max; g.tests++; } }
+    grupos.set(k, g);
+  }
+  const filas = [...grupos.values()].sort((a, b) => a.fam.localeCompare(b.fam) || (b.anio || 0) - (a.anio || 0));
+  const tot = (k) => filas.reduce((s, g) => s + g[k], 0);
+  d.cuerpo.append(h('p', { class: 'muted small' }, 'Cada fila suma todos los formularios de esa familia y año (las plantillas no cuentan). Respeta el filtro de familia y año de la lista.'),
+    tabla([
+      { t: 'Familia', v: (g) => g.fam }, { t: 'Año', v: (g) => g.anio || '—' }, { t: 'Formularios', v: (g) => g.forms },
+      { t: 'Respuestas', v: (g) => g.resp }, { t: 'Procesadas', v: (g) => g.proc }, { t: 'Sin procesar', v: (g) => g.nuevas }, { t: 'Descartadas', v: (g) => g.desc },
+      { t: 'Nota media', v: (g) => (g.tests ? `${Math.round((g.pts / g.tests) * 100)} %` : '—') },
+    ], filas, { vacio: 'Todavía no hay formularios con respuestas.' }),
+    h('p', { class: 'small' }, `Total: ${tot('forms')} formularios · ${tot('resp')} respuestas.`));
+  d.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar'));
+}
 export const urlFormulario = (f) => `${FORMULARIOS_URL}/${f.slug}`;
 
 // ---------- presentación de valores ----------
@@ -88,11 +117,11 @@ export async function renderFormularios(view, ctx) {
   const respPorForm = new Map(await Promise.all(forms.map(async (f) => [f.id, await api.formRespuestas(f.id)])));
   const nuevas = (f) => (respPorForm.get(f.id) || []).filter((r) => r.estado === 'nueva' && !r.visto_at).length;
   let actual = forms.find((f) => f.id === sessionStorage.getItem('ac_form_sel')) || forms.find((f) => nuevas(f)) || forms[0];
-  const st = { estado: 'nueva' };
+  const st = { estado: 'nueva', familia: sessionStorage.getItem('ac_form_fam') || '', anio: sessionStorage.getItem('ac_form_anio') || '' };
   const cont = h('div');
 
   function pintar() {
-    if (!actual) { clear(cont, h('p', { class: 'muted' }, 'Crea el primer formulario con «+ Nuevo formulario».')); return; }
+    if (!actual) { clear(cont, h('p', { class: 'muted' }, forms.length ? 'No hay formularios en esta familia. Elige otra o crea uno con «+ Nuevo formulario».' : 'Crea el primer formulario con «+ Nuevo formulario».')); return; }
     const resp = (respPorForm.get(actual.id) || []).filter((r) => !st.estado || r.estado === st.estado).sort((a, b) => b.created_at.localeCompare(a.created_at));
     const esQuiz = actual.campos.some(tieneCorrecta);
     const mostrados = actual.campos.filter((c) => !['acepto', 'info', 'imagen', 'seccion'].includes(c.tipo)).slice(0, esQuiz ? 3 : 5);
@@ -103,17 +132,32 @@ export async function renderFormularios(view, ctx) {
       { t: 'Estado', v: (r) => (r.estado === 'nueva' && !r.visto_at ? pill('sin abrir', 'warn') : pill(r.estado, r.estado === 'procesada' ? 'ok' : r.estado === 'descartada' ? 'off' : 'warn')) },
     ], resp, { onClick: (r) => { abrir(r, { form: actual, alumnos, profes, curso, recargar, editor }); marcarVista(r, { ctx, repintar: () => { pintar(); actualizarEtiquetas(); } }); }, vacio: 'No hay respuestas con este filtro.' }));
   }
-  const selForm = sel(forms.map((f) => [f.id, `${f.titulo}${nuevas(f) ? ` (${nuevas(f)} sin abrir)` : ''}${f.plantilla ? ' · plantilla' : (f.activo ? '' : ' · desactivado')}`]), actual?.id, { onchange: (e) => { actual = forms.find((f) => f.id === e.target.value); sessionStorage.setItem('ac_form_sel', actual.id); pintar(); } });
+  const etiqueta = (f) => `${f.titulo}${f.anio && !f.titulo.includes(String(f.anio)) ? ` · ${f.anio}` : ''}${nuevas(f) ? ` (${nuevas(f)} sin abrir)` : ''}${f.plantilla ? ' · plantilla' : (f.activo ? '' : ' · desactivado')}`;
+  const enFamilia = (f) => (!st.familia || (st.familia === SIN_FAMILIA ? !f.familia : f.familia === st.familia)) && (!st.anio || (st.anio === SIN_FAMILIA ? !f.anio : String(f.anio) === st.anio));
+  const selForm = h('select', { onchange: (e) => { actual = forms.find((f) => f.id === e.target.value); if (actual) sessionStorage.setItem('ac_form_sel', actual.id); pintar(); } });
+  // el desplegable de formularios solo lleva los de la familia elegida (con un aviso si hay respuestas sin abrir)
+  const llenarForm = () => {
+    const vis = forms.filter(enFamilia);
+    if (!vis.some((f) => f.id === actual?.id)) actual = vis.find((f) => nuevas(f)) || vis[0] || null;
+    selForm.replaceChildren(...(vis.length ? vis.map((f) => h('option', { value: f.id, selected: f.id === actual?.id }, etiqueta(f))) : [h('option', { value: '' }, 'No hay formularios en esta familia')]));
+  };
+  const cuentaFam = (fam) => forms.filter((f) => (fam === SIN_FAMILIA ? !f.familia : f.familia === fam)).length;
+  const selFamilia = sel([['', `Todas las familias (${forms.length})`], ...FAMILIAS.map((x) => [x, `${x} (${cuentaFam(x)})`]), ...(forms.some((f) => !f.familia) ? [[SIN_FAMILIA, `Sin familia (${cuentaFam(SIN_FAMILIA)})`]] : [])], st.familia, { onchange: (e) => { st.familia = e.target.value; sessionStorage.setItem('ac_form_fam', st.familia); llenarForm(); pintar(); } });
+  const anios = [...new Set(forms.map((f) => f.anio).filter(Boolean))].sort((a, b) => b - a);
+  const cuentaAnio = (a) => forms.filter((f) => (a === SIN_FAMILIA ? !f.anio : String(f.anio) === String(a))).length;
+  const selAnio = sel([['', 'Todos los años'], ...anios.map((a) => [String(a), `${a} (${cuentaAnio(a)})`]), ...(forms.some((f) => !f.anio) && anios.length ? [[SIN_FAMILIA, `Sin año (${cuentaAnio(SIN_FAMILIA)})`]] : [])], st.anio, { onchange: (e) => { st.anio = e.target.value; sessionStorage.setItem('ac_form_anio', st.anio); llenarForm(); pintar(); } });
   const selEstado = sel([['', 'Todas'], ['nueva', 'Nuevas'], ['procesada', 'Procesadas'], ['descartada', 'Descartadas']], st.estado, { onchange: (e) => { st.estado = e.target.value; pintar(); } });
-  const actualizarEtiquetas = () => forms.forEach((f, i) => { const o = selForm.options[i]; if (o) o.textContent = `${f.titulo}${nuevas(f) ? ` (${nuevas(f)} sin abrir)` : ''}${f.plantilla ? ' · plantilla' : (f.activo ? '' : ' · desactivado')}`; });
+  const actualizarEtiquetas = () => llenarForm();
+  llenarForm();
   const copiar = async () => { if (!actual) return; if (actual.plantilla) { toast('Es una plantilla: no tiene enlace público. Crea un formulario a partir de ella.', 'error'); return; } const u = urlFormulario(actual); try { await navigator.clipboard.writeText(u); toast('Enlace copiado: ' + u); } catch { window.prompt('Copia este enlace:', u); } };
   clear(view, cabecera('Formularios', 'Lo que rellenan las familias en la web de formularios, para revisar y procesar',
-    editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver }) }, '+ Nuevo formulario') : null,
+    editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: FAMILIAS.includes(st.familia) ? st.familia : '' }) }, '+ Nuevo formulario') : null,
     editor ? h('button', { class: 'btn small', type: 'button', onclick: () => actual && abrirEditor(document.getElementById('view') || view, { existente: actual, base: actual, ctx, volver }) }, 'Editar formulario') : null,
-    editor ? h('button', { class: 'btn small', type: 'button', onclick: () => actual && abrirEditor(document.getElementById('view') || view, { existente: null, base: { ...actual, slug: '', titulo: `Copia de ${actual.titulo}`, plantilla: false, activo: false }, ctx, volver }) }, 'Duplicar') : null,
+    editor ? h('button', { class: 'btn small', type: 'button', onclick: () => actual && abrirEditor(document.getElementById('view') || view, { existente: null, base: duplicarBase(actual), ctx, volver }) }, 'Duplicar') : null,
+    h('button', { class: 'btn small', type: 'button', onclick: () => estadisticas(forms.filter(enFamilia), respPorForm, { familia: st.familia }) }, 'Estadísticas'),
     editor ? h('button', { class: 'btn small', type: 'button', onclick: () => actual && importar(actual, { respuestas: respPorForm.get(actual.id) || [], recargar }) }, 'Importar de Google') : null,
     h('button', { class: 'btn primary small', type: 'button', onclick: copiar }, 'Copiar enlace para familias')),
-    h('div', { class: 'filters filters-2' }, selForm, selEstado), cont);
+    h('div', { class: 'filters filters-4', style: 'grid-template-columns:1fr 1fr 2fr 1fr' }, selFamilia, selAnio, selForm, selEstado), cont);
   pintar();
 }
 
@@ -152,17 +196,20 @@ function abrir(r, { form, alumnos, profes, curso, recargar, editor }) {
 }
 
 // ---------- crear / editar la definición: editor visual (formeditor.js) ----------
-const EN_BLANCO = { titulo: '', slug: '', tipo: 'generico', activo: true, plantilla: false, campos: [] };
+const EN_BLANCO = { titulo: '', slug: '', familia: '', tipo: 'generico', activo: true, plantilla: false, campos: [] };
 const resumenPlantilla = (p) => `${p.campos.filter((c) => !['info', 'imagen', 'seccion'].includes(c.tipo)).length} preguntas${p.campos.some((c) => c.tipo === 'seccion') ? ' · varias páginas' : ''}${p.campos.some(tieneCorrecta) ? ' · con corrección' : ''}`;
-function nuevoDesdePlantilla(view, plantillas, { ctx, volver }) {
+function nuevoDesdePlantilla(view, plantillas, { ctx, volver, familia }) {
   const d = drawer({ titulo: 'Nuevo formulario', ancho: 560 });
-  const tarjeta = (titulo, sub, base) => h('button', { class: 'fe-plantilla', type: 'button', onclick: () => { d.cerrar(); abrirEditor(document.getElementById('view') || view, { existente: null, base, ctx, volver }); } }, h('strong', {}, titulo), h('span', { class: 'small muted' }, sub));
-  d.cuerpo.append(h('p', { class: 'muted small' }, 'Empieza desde cero o copia una plantilla (Prematrículas, Campamentos, Encuesta, Prueba de nivel…). Podrás cambiarlo todo.'),
-    tarjeta('Formulario en blanco', 'Sin preguntas', EN_BLANCO),
-    h('h3', { style: 'font-size:14px;margin:8px 0 0' }, 'Plantillas de la academia'),
-    ...PLANTILLAS.map(({ clave, ...p }) => tarjeta(p.titulo, resumenPlantilla(p), p)),
-    plantillas.length ? h('h3', { style: 'font-size:14px;margin:8px 0 0' }, 'Tus plantillas') : null,
-    ...plantillas.map((p) => tarjeta(p.titulo, resumenPlantilla(p), { ...p, slug: '', plantilla: false, id: undefined, activo: true })));
+  const tarjeta = (titulo, sub, base) => h('button', { class: 'fe-plantilla', type: 'button', onclick: () => { d.cerrar(); abrirEditor(document.getElementById('view') || view, { existente: null, base: { ...base, familia: base.familia || familia || '' }, ctx, volver }); } }, h('strong', {}, titulo), h('span', { class: 'small muted' }, sub));
+  // plantillas de la academia y las guardadas, agrupadas por familia (las de la familia elegida en la lista, primero)
+  const todas = [...PLANTILLAS.map(({ clave, ...p }) => ({ ...p, _propia: false })), ...plantillas.map((p) => ({ ...p, slug: '', plantilla: false, id: undefined, activo: true, _propia: true }))];
+  const orden = [...(familia ? [familia] : []), ...FAMILIAS.filter((x) => x !== familia), ''];
+  d.cuerpo.append(h('p', { class: 'muted small' }, 'Empieza desde cero o copia una plantilla (Prematrículas, Camps, Encuesta, Prueba de nivel…). Podrás cambiarlo todo, también la familia.'),
+    tarjeta('Formulario en blanco', familia ? `Sin preguntas · familia ${familia}` : 'Sin preguntas', EN_BLANCO),
+    ...orden.flatMap((fam) => {
+      const g = todas.filter((p) => (p.familia || '') === fam); if (!g.length) return [];
+      return [h('h3', { style: 'font-size:14px;margin:8px 0 0' }, fam || 'Otras plantillas'), ...g.map((p) => tarjeta(p.titulo, `${resumenPlantilla(p)}${p._propia ? ' · tuya' : ''}`, p))];
+    }));
   d.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cancelar'));
 }
 
