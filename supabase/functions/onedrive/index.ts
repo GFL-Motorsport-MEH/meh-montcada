@@ -26,7 +26,9 @@ const AREAS: Record<string, [string, string]> = { portal: ['perm_edita_todo', 'a
 // de qué tabla/columna se lee el identificador del archivo («od:<id>») al pedir un enlace
 // carpeta de facturas de la gestoría (en el OneDrive de la persona, fuera de la carpeta de la web): solo se lista y se mueve DENTRO de ella
 const FACTURAS = 'MEH/Gestoria/Facturas & Nominas';
-const ENVIADOS = '!Enviados FISCONTAL';
+const ENVIADOS = '!Enviados FISCONTAL'; // nombre con el que se crea SOLO si no existe ya una carpeta equivalente
+// carpeta ya existente de enviados, con el nombre que le haya puesto la persona: «!Enviado Fiscontal», «!Enviadas FISCONTAL», «!Enviados FISCONTAL»…
+const esEnviados = (n: string) => /^!?\s*enviad[oa]s?\s+fiscontal\s*$/i.test(n);
 const esCarpetaGastos = (n: string) => /^Gastos/i.test(n) && !/maria/i.test(n); // «Gastos Maria» (no desgravables) no se toca
 const TABLAS: Record<string, string> = { ac_portal_docs: 'ruta', gastos: 'link_factura', ac_alumno_docs: 'ruta' };
 // fichas de inscripción de los alumnos: carpeta que ya existe en el OneDrive de la persona (solo se lista)
@@ -217,7 +219,7 @@ Deno.serve(async (req) => {
         // con_maria (solo para BUSCAR si una factura ya está guardada): incluye también «Gastos Maria»; mover/enviar sigue sin tocarla
         for (const c of sub.filter((x) => x.folder && (esCarpetaGastos(x.name) || (body.con_maria && /^Gastos/i.test(x.name))))) {
           const dentro = await hijos(`items/${encodeURIComponent(c.id)}`);
-          carpetas.push({ trimestre: t, carpeta: c.name, carpeta_id: c.id, enviados: dentro.some((x) => x.folder && x.name === ENVIADOS), archivos: dentro.filter((x) => x.file).map((x) => ({ id: x.id, nombre: x.name, tamano: x.size })) });
+          carpetas.push({ trimestre: t, carpeta: c.name, carpeta_id: c.id, enviados: dentro.some((x) => x.folder && esEnviados(x.name)), archivos: dentro.filter((x) => x.file).map((x) => ({ id: x.id, nombre: x.name, tamano: x.size })) });
         }
       }
       return json({ carpetas });
@@ -254,7 +256,7 @@ Deno.serve(async (req) => {
           let destino = enviadosDe.get(pr.id);
           if (!destino) {
             const lista = await (await graph(`/me/drive/items/${encodeURIComponent(pr.id)}/children?$top=200&$select=id,name,folder`)).json();
-            destino = (lista.value || []).find((x: any) => x.folder && x.name === ENVIADOS)?.id;
+            destino = (lista.value || []).find((x: any) => x.folder && esEnviados(x.name))?.id; // reutiliza la que ya existe; solo crea una si no hay ninguna
             if (!destino) destino = (await (await graph(`/me/drive/items/${encodeURIComponent(pr.id)}/children`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ENVIADOS, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }) })).json()).id;
             enviadosDe.set(pr.id, destino!);
           }
