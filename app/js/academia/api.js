@@ -189,6 +189,12 @@ export const seguimientos = () => memo('segs', async () => {
   const por = new Map(us.map((u) => [u.id, u]));
   return (await delCentro(filas)).map((x) => ({ ...x, responsable: por.get(x.responsable_id) ? { id: x.responsable_id, nombre: por.get(x.responsable_id).nombre } : null }));
 });
+// «Seguimiento general» del alumno: el hilo donde caen las anotaciones que no son de un seguimiento concreto (p. ej. las tutorías hechas)
+export const TITULO_GENERAL = 'Seguimiento general';
+export async function hiloGeneral(alumno_id) {
+  const hilo = (await seguimientos()).find((x) => x.alumno_id === alumno_id && x.titulo === TITULO_GENERAL);
+  return hilo || ins('ac_seguimientos', { alumno_id, titulo: TITULO_GENERAL });
+}
 export const prestamos = () => memo('prestamos', async () => delCentro(await all('ac_prestamos', '*, alumno:ac_alumnos(id,apellidos,nombre)')));
 export const bibItems = () => memo('bibitems', () => all('ac_biblioteca_items'));
 export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio)', (q) => q.eq('curso_id', curso))));

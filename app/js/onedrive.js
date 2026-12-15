@@ -28,7 +28,7 @@ export async function subir(area, carpeta, file) {
   return 'od:' + det.id;
 }
 // Facturas de la gestoría (OneDrive\\MEH\\Gestoria\\Facturas & Nominas\\<AAAA nT>\\Gastos…): listar (solo lectura) y mover a «!Enviados FISCONTAL»
-export const listarFacturas = (trimestres) => invocar({ accion: 'facturas_listar', trimestres }).then((r) => r.carpetas || []);
+export const listarFacturas = (trimestres, conMaria = false, conEnviados = false) => invocar({ accion: 'facturas_listar', trimestres, ...(conMaria ? { con_maria: true } : {}), ...(conEnviados ? { con_enviados: true } : {}) }).then((r) => r.carpetas || []);
 export const moverFacturas = (ids) => invocar({ accion: 'facturas_mover', items: ids.map((id) => ({ id })) }).then((r) => r.resultados || []);
 // Facturas de gastos: OneDrive\MEH\Gestoria\Facturas & Nominas\<AAAA nT>\<Gastos…>. carpeta = «AAAA nT/Gastos MIMAG». Devuelve «od:<id>».
 export async function subirFacturaOD(file, carpeta, nombre) {
@@ -43,7 +43,7 @@ export async function subirFacturaOD(file, carpeta, nombre) {
 export const renombrarFacturaOD = (item, nombre) => invocar({ accion: 'renombrar_factura', item, nombre }).then((r) => r.nombre);
 // ¿Está ya este archivo en OneDrive (guardado a mano por el usuario)? Se busca en las carpetas de gastos del trimestre por nombre (y tamaño si coincide).
 export async function buscarFacturaOD(file, trimestre) {
-  const carpetas = await listarFacturas([trimestre]);
+  const carpetas = await listarFacturas([trimestre], true); // también «Gastos Maria»: si ya la guardaste ahí, se enlaza en vez de subir otra copia
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9.]+/g, '');
   const todos = carpetas.filter((c) => c.archivos).flatMap((c) => c.archivos.map((a) => ({ ...a, carpeta: c.carpeta })));
   const mismo = todos.filter((a) => norm(a.nombre) === norm(file.name));

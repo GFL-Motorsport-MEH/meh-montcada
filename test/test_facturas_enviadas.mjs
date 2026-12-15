@@ -1,6 +1,6 @@
 // node test/test_facturas_enviadas.mjs — emparejado de facturas de OneDrive con los gastos enviados (nombres reales de «2026 3T»)
 import assert from 'node:assert/strict';
-import { emparejarAlmacenadas, nombreOriginalApp, emparejarFacturas, esperaFactura, trimestresDe, trimestreDeFecha } from '../app/js/facturas-enviadas.js';
+import { cruzarMarcas, emparejarAlmacenadas, nombreOriginalApp, emparejarFacturas, esperaFactura, trimestresDe, trimestreDeFecha } from '../app/js/facturas-enviadas.js';
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
 const g = (id, empresa, factura_nr, fecha_factura, extra = {}) => ({ id, empresa, factura_nr, fecha_factura, cantidad: 10, link_factura: 'https://drive.google.com/file/d/x', ...extra });
@@ -47,4 +47,23 @@ const ra = emparejarAlmacenadas([
 ], carpetas);
 eq(ra.seguros.map((x) => [x.archivo.id, x.gastos[0].id, x.motivo]).sort(), [['a1', 's2', 'nº de factura'], ['a9', 's1', 'mismo nombre de archivo']], 'se reenlaza por nombre y por nº de factura');
 eq(ra.sinArchivo.map((x) => x.id), ['s3'], 'la que no está en OneDrive queda aparte');
+// doble seguridad: marca «enviado» frente a dónde está el archivo
+const cm = [
+  { trimestre: '2026 4T', carpeta: 'Gastos MIMAG Montcada', carpeta_id: 'cM4', enviados: true,
+    archivos: [f('x1', 'Hidrogea_01112026A100096687.pdf'), f('x2', 'MEH_Royalty_factura_26_1527.pdf')],
+    archivos_enviados: [f('y1', 'SUIMPRESION-A07675-POSTALES.pdf'), f('y2', 'WEIMIAO-024187-MATERIAL.pdf'), f('y3', 'Fenie_2026110999999.pdf')] },
+  { trimestre: '2026 3T', carpeta: 'Gastos MIMAG Montcada', carpeta_id: 'cM3', enviados: false, archivos: [f('z1', 'SERCOTEL-MONB10071825-VISITA.pdf')] },
+];
+const marca = { fiscontal: 'True', fiscontal_fecha: '2026-12-10' };
+const cr = cruzarMarcas([
+  g(21, 'SuImpresion.com', 'FAC2026A07675', '2026-11-25', { fiscontal: 'False', link_factura: 'od:y1' }),                  // archivo en enviados, gasto SIN marca -> aviso
+  g(22, 'Wei Miao SL', '2026024187', '2026-11-09', marca),                                           // archivo en enviados y marcado -> bien
+  g(23, 'My English House', '26/1527', '2026-11-09', marca),                                          // marcado pero archivo FUERA de enviados -> aviso
+  g(24, 'Hidrogea', '01112026A100096687', '2026-11-16', { fiscontal: 'False' }),                      // sin marca y fuera -> bien
+  g(25, 'Fenie', '2026110999999', '2026-11-10', marca),                                              // marcado y dentro -> bien
+  g(26, 'Sercotel Montcada', 'MONB10071825', '2026-08-27', marca),                                    // marcado, archivo fuera pero esa carpeta no tiene «enviados» -> no se avisa
+], cm, centro);
+eq(cr.dentroSinMarca.map((x) => [x.archivo.id, x.gastos.map((q) => q.id)]), [['y1', [21]]], 'archivo en enviados con gasto sin marcar');
+eq(cr.marcadaFuera.map((x) => [x.archivo.id, x.gastos.map((q) => q.id)]), [['x2', [23]]], 'gasto marcado con el archivo fuera de enviados');
+eq(cruzarMarcas([g(22, 'Wei Miao SL', '2026024187', '2026-11-09', marca)], cm, centro), { marcadaFuera: [], dentroSinMarca: [], dudosos: [] }, 'todo cuadra: sin avisos');
 console.log(`facturas enviadas: ${n} comprobaciones OK`);

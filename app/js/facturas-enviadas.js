@@ -1,7 +1,7 @@
 // Emparejar los gastos que se envían a la gestoría con sus facturas en OneDrive (carpetas «AAAA nT / Gastos MIMAG…») para moverlas a «!Enviados FISCONTAL».
 // Lógica pura (sin DOM ni red) para poder probarla en node.
 import { num, normalizar } from './ui.js';
-import { fechaGasto } from './gestoria-datos.js';
+import { fechaGasto, enviado } from './gestoria-datos.js';
 
 export const trimestreDeFecha = (iso) => `${iso.slice(0, 4)} ${Math.ceil(Number(iso.slice(5, 7)) / 3)}T`;
 const alnum = (s) => normalizar(String(s || '')).replace(/[^a-z0-9]+/g, '');
@@ -18,7 +18,7 @@ const carpetaDeCentro = (nombreCentro) => (/alcantarilla/i.test(nombreCentro || 
 // Trimestres de carpeta que hay que mirar para estos gastos (por fecha de factura; si la factura es de otro trimestre, también el del pago)
 export function trimestresDe(gastos) {
   const t = new Set();
-  for (const g of gastos) { const f = fechaGasto(g); if (f) t.add(trimestreDeFecha(f)); if (g.fecha_pago) t.add(trimestreDeFecha(g.fecha_pago)); }
+  for (const g of gastos) { const f = fechaGasto(g); if (f) t.add(trimestreDeFecha(f)); if (g.fecha_pago) t.add(trimestreDeFecha(g.fecha_pago)); if (g.fecha_factura) t.add(trimestreDeFecha(g.fecha_factura)); }
   return [...t].sort();
 }
 
@@ -36,7 +36,7 @@ export function emparejarFacturas(gastos, carpetas, centroDe = () => '') {
     if (od) { const a = archivos.find((x) => x.id === od); if (a) { addSeguro(seguros, a, g, 'enlace exacto'); continue; } }
     if (!esperaFactura(g)) { sinEsperar.push(g); continue; }
     const nr = alnum(g.factura_nr), f = fechaGasto(g);
-    const trims = new Set([f && trimestreDeFecha(f), g.fecha_pago && trimestreDeFecha(g.fecha_pago)].filter(Boolean));
+    const trims = new Set([f && trimestreDeFecha(f), g.fecha_pago && trimestreDeFecha(g.fecha_pago), g.fecha_factura && trimestreDeFecha(g.fecha_factura)].filter(Boolean));
     const reCarpeta = carpetaDeCentro(centroDe(g));
     let cand = archivos.filter((a) => trims.has(a.trimestre) && reCarpeta.test(a.carpeta) && contiene(a.clave, nr));
     if (!cand.length) cand = archivos.filter((a) => trims.has(a.trimestre) && contiene(a.clave, nr)); // factura puesta en la carpeta del otro centro
@@ -69,7 +69,7 @@ export function emparejarAlmacenadas(gastos, carpetas, centroDe = () => '') {
   const porNombre = new Map(), resto = [], dudosos = [];
   for (const g of gastos) {
     const nom = alnum(nombreOriginalApp(g.link_factura)), f = fechaGasto(g);
-    const trims = new Set([f && trimestreDeFecha(f), g.fecha_pago && trimestreDeFecha(g.fecha_pago)].filter(Boolean));
+    const trims = new Set([f && trimestreDeFecha(f), g.fecha_pago && trimestreDeFecha(g.fecha_pago), g.fecha_factura && trimestreDeFecha(g.fecha_factura)].filter(Boolean));
     const cand = nom.length >= 6 ? archivos.filter((a) => trims.has(a.trimestre) && a.clave === nom) : [];
     if (cand.length === 1) { const e = porNombre.get(cand[0].id) || { archivo: cand[0], gastos: [], motivo: 'mismo nombre de archivo' }; e.gastos.push(g); porNombre.set(cand[0].id, e); }
     else if (cand.length > 1) dudosos.push({ gasto: g, archivos: cand, motivo: 'Hay varios archivos con ese nombre' });
@@ -77,4 +77,20 @@ export function emparejarAlmacenadas(gastos, carpetas, centroDe = () => '') {
   }
   const r = emparejarFacturas(resto, carpetas, centroDe);
   return { seguros: [...porNombre.values(), ...r.seguros], dudosos: [...dudosos, ...r.dudosos], sinArchivo: [...r.sinArchivo, ...r.sinEsperar] };
+}
+
+// Doble seguridad: cruza la MARCA «enviado a gestoría» de cada gasto con DÓNDE está su archivo (dentro o fuera de «!Enviado Fiscontal»).
+// carpetas: respuesta de facturas_listar con con_enviados. Solo cuenta lo que se empareja con seguridad (mismas reglas que al mover).
+//  - marcadaFuera: gasto marcado como enviado cuyo archivo sigue FUERA de la carpeta de enviados (solo en carpetas que ya tienen carpeta de enviados)
+//  - dentroSinMarca: archivo que YA está en la carpeta de enviados pero algún gasto suyo NO está marcado como enviado
+export function cruzarMarcas(gastos, carpetas, centroDe = () => '') {
+  const todas = carpetas.filter((c) => c.archivos).map((c) => ({ ...c, archivos: [...c.archivos.map((a) => ({ ...a, enEnviados: false })), ...(c.archivos_enviados || []).map((a) => ({ ...a, enEnviados: true }))] }));
+  const conCarpeta = new Set(todas.filter((c) => c.enviados).map((c) => c.carpeta_id));
+  const r = emparejarFacturas(gastos, todas, centroDe);
+  const marcadaFuera = [], dentroSinMarca = [];
+  for (const { archivo, gastos: gs } of r.seguros) {
+    if (archivo.enEnviados) { const sin = gs.filter((g) => !enviado(g)); if (sin.length) dentroSinMarca.push({ archivo, gastos: sin }); }
+    else if (conCarpeta.has(archivo.carpeta_id)) { const si = gs.filter((g) => enviado(g)); if (si.length) marcadaFuera.push({ archivo, gastos: si }); }
+  }
+  return { marcadaFuera, dentroSinMarca, dudosos: r.dudosos };
 }

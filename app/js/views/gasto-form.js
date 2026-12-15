@@ -207,6 +207,8 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
       fiscontal_fecha: cFiscontal.checked ? (esVerdad(g.fiscontal) && g.fiscontal_fecha ? g.fiscontal_fecha : hoyISO()) : null,
       efectivo_parcial: Math.max(0, parseFloat(fEfectivo.value) || 0), check_banca: cBanca.checked, sin_factura: cSinFactura.checked,
     };
+    if (!nuevo && esVerdad(g.fiscontal) && !cFiscontal.checked
+      && !(await confirmar({ titulo: 'Quitar «enviada a gestoría»', texto: `«${g.empresa || ''} ${g.factura_nr || ''}» consta como enviada${g.fiscontal_fecha ? ' el ' + fmtFecha(g.fiscontal_fecha) : ''}. Si quitas la marca volverá a salir como pendiente de enviar. ¿Seguro?`, ok: 'Quitar marca', peligro: true }))) return;
     btnGuardar.disabled = true; btnGuardar.textContent = 'Guardando…';
     try {
       const guardado = nuevo ? await crearGasto(datos) : await actualizarGasto(g.id, datos);

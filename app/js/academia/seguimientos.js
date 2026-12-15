@@ -6,7 +6,7 @@ import * as api from './api.js';
 import { campo, txt, area, fecha, sel, drawer, pill, numero, nombreAlumno, guardarBoton, buscadorAlumno } from './kit.js';
 
 export const UNIDADES = [['dias', 'días'], ['semanas', 'semanas'], ['meses', 'meses']];
-export const TIPOS_COMENTARIO = ['nota', 'llamada', 'familia', 'incidencia', 'progreso'];
+export const TIPOS_COMENTARIO = ['nota', 'llamada', 'familia', 'incidencia', 'pago', 'progreso', 'tutoría'];
 
 // «2026-12-10» + 2 semanas → «2026-12-24» (los meses se ajustan al último día si hace falta: 31 ene + 1 mes = 28 feb)
 export function sumarPeriodo(iso, n, unidad) {

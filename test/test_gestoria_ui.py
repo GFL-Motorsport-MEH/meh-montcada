@@ -73,6 +73,11 @@ try:
         dlg.get_by_role("button", name="Mover los marcados").click()
         page.wait_for_timeout(500)
         movs = page.evaluate("window.__mock.calls.filter(c => c.body && c.body.accion === 'facturas_mover')")
+        print("1c. doble seguridad: comprobar marcas y archivos (solo lectura)")
+        page.get_by_role("button", name="Comprobar marcas y archivos").click()
+        dlg = page.get_by_role("alertdialog"); expect(dlg).to_contain_text("Esta comprobación no cambia nada", timeout=8000)
+        check(page.evaluate("window.__mock.calls.some(c => c.body && c.body.accion === 'facturas_listar' && c.body.con_enviados === true)"), "pide también lo que ya está en la carpeta de enviados")
+        dlg.get_by_role("button", name="Cerrar").click()
         check(len(movs) == 1 and movs[0]["body"]["items"] == [{"id": "od-prev"}], f"solo se mueve la factura segura: {movs}")
 
         print("2. pop-up del icono !")

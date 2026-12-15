@@ -280,9 +280,9 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
   d.cuerpo.append(...[bannerLectura, secDatos, secResp, secInsc].filter(Boolean));
   if (!nuevo) {
     const sec = (t, ...c) => h('div', { class: 'form-section ac-sec-completa' }, h('h3', {}, t), h('div', { class: 'full' }, ...c));
-    const cont = { grupos: h('div'), cuotas: h('div'), notas: h('div'), tut: h('div'), baja: h('div'), fam: h('div'), docs: h('div'), segs: h('div') };
-    d.cuerpo.append(...[sec('Familia (hermanos y familiares)', cont.fam), sec('Baja', cont.baja), sec('Documentos (fichas de inscripción, autorizaciones…)', cont.docs), sec('Grupos del curso', cont.grupos), verPagos ? sec('Cuotas del curso', cont.cuotas) : null, sec('Seguimientos (con comentarios por fechas y periodicidad)', cont.segs), sec('Anotaciones sueltas', cont.notas), sec('Tutorías', cont.tut)].filter(Boolean));
-    pintarFamilia(cont.fam); pintarDocsAlumno(cont.docs, alumno, ctx, curso); pintarBajas(cont.baja); pintarGrupos(cont.grupos); if (verPagos) pintarCuotas(cont.cuotas); pintarNotas(cont.notas); pintarSeguimientosAlumno(cont.segs, alumno, ctx, () => pintarNotas(cont.notas)); pintarTutorias(cont.tut);
+    const cont = { grupos: h('div'), cuotas: h('div'), tut: h('div'), baja: h('div'), fam: h('div'), docs: h('div'), segs: h('div') };
+    d.cuerpo.append(...[sec('Familia (hermanos y familiares)', cont.fam), sec('Baja', cont.baja), sec('Documentos (fichas de inscripción, autorizaciones…)', cont.docs), sec('Grupos del curso', cont.grupos), verPagos ? sec('Cuotas del curso', cont.cuotas) : null, sec('Seguimiento (comentarios por fechas y periodicidad)', cont.segs), sec('Tutorías', cont.tut)].filter(Boolean));
+    pintarFamilia(cont.fam); pintarDocsAlumno(cont.docs, alumno, ctx, curso); pintarBajas(cont.baja); pintarGrupos(cont.grupos); if (verPagos) pintarCuotas(cont.cuotas); pintarSeguimientosAlumno(cont.segs, alumno, ctx); pintarTutorias(cont.tut);
   }
 
   function pintarFamilia(el) {
@@ -347,21 +347,6 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
       { t: 'Estado', v: (c) => pill(c.estado, c.estado === 'pagado' ? 'ok' : c.estado === 'devuelto' ? 'warn' : 'off') },
       { t: 'Pagado el', v: (c) => (c.fecha_pago ? fmtFecha(c.fecha_pago) : '') },
     ], cs.sort((x, y) => ord(x) - ord(y))) : h('div', { class: 'muted small' }, 'Aún no hay cuotas generadas. Se crean desde la pestaña Pagos.'));
-  }
-
-  async function pintarNotas(el) {
-    const lista = (await api.anotaciones(alumno.id)).filter((n) => !n.seguimiento_id);
-    const tipo = sel(['nota', 'llamada', 'familia', 'incidencia', 'pago', 'progreso', 'tutoría'], 'nota');
-    const t = h('textarea', { rows: 2, placeholder: 'Escribe una anotación…', style: 'width:100%' });
-    const add = guardarBoton('Añadir', async () => {
-      if (!t.value.trim()) return;
-      try { await api.ins('ac_anotaciones', { alumno_id: alumno.id, tipo: tipo.value, texto: t.value.trim() }); t.value = ''; await pintarNotas(el); } catch (ex) { toast(ex.message, 'error'); }
-    });
-    clear(el, editaAl ? h('div', { class: 'ac-nueva-nota' }, t, h('div', { class: 'ac-fila' }, tipo, add)) : null,
-      lista.sort((x, y) => (y.fecha + y.created_at).localeCompare(x.fecha + x.created_at)).map((n) => h('div', { class: 'ac-nota' },
-        h('div', { class: 'small muted' }, `${fmtFecha(n.fecha)} · `, pill(n.tipo), n.profesora ? ` · ${n.profesora.nombre}` : ''), h('div', {}, n.texto),
-        editaAl ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { if (await confirmar({ titulo: 'Borrar anotación', texto: '¿Seguro?', ok: 'Borrar', peligro: true })) { await api.del('ac_anotaciones', n.id); await pintarNotas(el); } } }, 'Borrar') : null)),
-      lista.length ? null : h('div', { class: 'muted small' }, 'Sin anotaciones.'));
   }
 
   async function pintarTutorias(el) {

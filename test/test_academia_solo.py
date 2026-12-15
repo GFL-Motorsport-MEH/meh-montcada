@@ -17,7 +17,7 @@ GRUPOS = {
     "tutorias": BASE + ["10", "10b"],
     "tareas": BASE + ["11"],
     "importar": BASE + ["12", "12b", "12b2", "12c", "12c2", "12d", "12e"],
-    "seguimiento": BASE + ["12c3"],
+    "seguimiento": BASE + ["10", "12c3"],
     "trabajadores": BASE + ["12f"],
 }
 fuente = ORIGEN.read_text(encoding="utf-8")
