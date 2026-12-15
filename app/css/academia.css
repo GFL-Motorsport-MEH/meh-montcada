@@ -579,3 +579,14 @@ table.ac-tabla-bajas td:nth-child(n+3):nth-child(-n+6) { padding-top: 11px; }
 table.ac-tabla-bajas .ac-comentario-baja:not(:focus) { border-color: transparent; background: transparent; }
 table.ac-tabla-bajas .ac-comentario-baja:hover:not(:focus) { border-color: var(--border); }
 table.ac-tabla-bajas select.sel-color { max-width: 100%; }
+
+/* lista de días marcados resumida: una línea por mes */
+.ac-ano-lista.compacta { padding: 8px 10px; }
+.ac-ano-lista.compacta .sub-titulo { margin: 0 0 4px; font-size: 13px; }
+.ac-mes-fila { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.35; }
+.ac-mes-n { flex: 0 0 52px; font-weight: 600; text-transform: capitalize; color: var(--text-muted); }
+.ac-mes-c { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.ac-chip { white-space: nowrap; }
+.ac-chip .ac-punto { width: 7px; height: 7px; margin-right: 3px; }
+.ac-chip.clic { cursor: pointer; }
+.ac-chip.clic:hover { text-decoration: underline; }
