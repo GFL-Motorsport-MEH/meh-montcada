@@ -225,7 +225,16 @@ try:
         fila_bea.locator("input[type=number]").fill("25"); fila_bea.locator("input[type=number]").dispatch_event("change"); page.wait_for_timeout(400)
         r2 = [x for x in db("ac_formulario_respuestas") if x["id"] == "h2"][0]
         check(r2["extra"].get("metodo") == "Efectivo" and r2["extra"].get("importe") == 25 and "Cobrado 45" in page.locator(".fm-resumen").inner_text(), "método de pago e importe se guardan en la respuesta")
-        page.get_by_role("button", name="Columnas").click(); page.wait_for_timeout(300)
+        page.get_by_role("button", name="Qué columnas ver").click(); page.wait_for_timeout(300)
+        page.locator(".drawer").get_by_role("button", name="Ninguna").click()
+        page.locator(".drawer").get_by_role("button", name="Aplicar").click(); page.wait_for_timeout(500)
+        fd = [x for x in db("ac_formularios") if x["id"] == "fd1"][0]
+        check(fd["config"].get("lista") == [] and page.locator("table thead th", has_text="Nombre alumno").count() == 0, "«Qué columnas ver»: se pueden ocultar las preguntas y se guarda en el formulario")
+        page.get_by_role("button", name="Qué columnas ver").click(); page.wait_for_timeout(300)
+        page.locator(".drawer label", has_text="Nombre alumno").locator("input").check()
+        page.locator(".drawer").get_by_role("button", name="Aplicar").click(); page.wait_for_timeout(500)
+        check(page.locator("table thead th", has_text="Nombre alumno").count() == 1, "«Qué columnas ver»: la pregunta elegida vuelve a salir")
+        page.get_by_role("button", name="Columnas propias").click(); page.wait_for_timeout(300)
         page.locator(".drawer").get_by_role("button", name="+ Texto").click()
         page.locator(".drawer .fm-col").last.locator("input[type=text]").first.fill("Talla camiseta")
         page.locator(".drawer").get_by_role("button", name="Guardar columnas").click(); page.wait_for_timeout(600)

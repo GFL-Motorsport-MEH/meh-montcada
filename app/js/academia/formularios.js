@@ -224,7 +224,10 @@ export async function renderFormularios(vista, ctx) {
       pintarResumen();
       const resp = (respPorForm.get(f.id) || []).filter((r) => !st.estado || r.estado === st.estado).sort((a, b) => b.created_at.localeCompare(a.created_at));
       const esQuiz = f.campos.some(tieneCorrecta);
-      const mostrados = f.campos.filter((c) => !['acepto', 'info', 'imagen', 'seccion'].includes(c.tipo)).slice(0, esQuiz ? 3 : (cols.length > 3 ? 4 : 5));
+      // columnas de respuestas a la vista: las elegidas para este formulario (config.lista) o, si no se eligió, las primeras
+      const preguntas = f.campos.filter((c) => !['info', 'imagen', 'seccion'].includes(c.tipo));
+      const lista = Array.isArray(f.config?.lista) ? f.config.lista : null;
+      const mostrados = lista ? preguntas.filter((c) => lista.includes(c.id)) : preguntas.filter((c) => c.tipo !== 'acepto').slice(0, esQuiz ? 3 : (cols.length > 3 ? 4 : 5));
       clear(cont, tabla([
         { t: 'Recibida', v: (r) => fmtFecha(r.created_at.slice(0, 10)) },
         ...mostrados.map((c) => ({ t: (c.etiqueta || '').replace(/[:?¿]/g, '').slice(0, 28), v: (r) => textoValor(c, r.datos?.[c.id]) })),
@@ -239,7 +242,8 @@ export async function renderFormularios(vista, ctx) {
     clear(view, cabecera(f.titulo, [f.familia, f.anio, f.plantilla ? 'plantilla' : (f.activo ? 'activo' : 'desactivado')].filter(Boolean).join(' · '),
       (() => { const pl = forms.find((x) => x.id === f.plantilla_id && x.plantilla); return h('button', { class: 'btn small', type: 'button', onclick: () => abrirForm(st.ver === 'agrupado' && pl ? pl : null) }, st.ver === 'agrupado' && pl ? `← ${pl.titulo}` : '← Formularios'); })(),
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: f, base: f, ctx, volver }) }, 'Editar formulario') : null,
-      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => editarColumnas(f, { recargar }) }, 'Columnas') : null,
+      h('button', { class: 'btn small', type: 'button', onclick: () => elegirVisibles(f, { editor, alCambiar: pintar }) }, 'Qué columnas ver'),
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => editarColumnas(f, { recargar }) }, 'Columnas propias') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: null, base: duplicarBase(f), ctx, volver }) }, f.plantilla ? 'Crear formulario con esta plantilla' : 'Duplicar') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => importar(f, { respuestas: respPorForm.get(f.id) || [], recargar }) }, 'Importar de Google') : null,
       f.plantilla ? null : h('button', { class: 'btn primary small', type: 'button', onclick: copiar }, 'Copiar enlace para familias')),
@@ -270,6 +274,27 @@ export async function renderFormularios(vista, ctx) {
       ], eds, { onClick: (x) => abrirForm(x), claseFila: (x) => (nuevas(x) ? 'fm-nueva' : ''), vacio: 'Todavía no hay ediciones de esta plantilla. Crea una con «+ Nueva edición».' }));
   }
   pintarTodo();
+}
+
+// ---------- elegir qué respuestas del formulario se ven como columnas en la lista (se guarda en el formulario: lo ve todo el equipo) ----------
+function elegirVisibles(form, { editor, alCambiar }) {
+  const d = drawer({ titulo: `Qué columnas ver · ${form.titulo}`, ancho: 520 });
+  const preguntas = form.campos.filter((c) => !['info', 'imagen', 'seccion'].includes(c.tipo));
+  const actual = Array.isArray(form.config?.lista) ? form.config.lista : null;
+  const marcadas = new Set(actual || preguntas.filter((c) => c.tipo !== 'acepto').slice(0, 5).map((c) => c.id));
+  const cajas = preguntas.map((c) => h('label', { class: 'check full', style: 'display:flex;gap:6px;align-items:flex-start;padding:3px 0' },
+    h('input', { type: 'checkbox', checked: marcadas.has(c.id), 'data-id': c.id }), h('span', {}, c.etiqueta || c.id)));
+  const todas = (v) => () => cajas.forEach((l) => { l.querySelector('input').checked = v; });
+  d.cuerpo.append(h('p', { class: 'small muted' }, 'Marca las preguntas que quieres ver como columnas en la lista de respuestas (salen en el orden del formulario). Las columnas propias (pagos, notas…) se ven siempre.'),
+    h('div', { class: 'section-actions' }, h('button', { class: 'btn small ghost', type: 'button', onclick: todas(true) }, 'Todas'), h('button', { class: 'btn small ghost', type: 'button', onclick: todas(false) }, 'Ninguna')),
+    h('div', { class: 'form-section' }, cajas));
+  d.pie.append(actual ? h('button', { class: 'btn ghost', type: 'button', onclick: () => guardar(null) }, 'Volver a las de por defecto') : h('span'), guardarBoton('Aplicar', () => guardar(cajas.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => i.dataset.id))));
+  async function guardar(lista) {
+    const config = { ...(form.config || {}) }; if (lista) config.lista = lista; else delete config.lista;
+    form.config = config; d.cerrar(); alCambiar();
+    if (!editor) return; // sin permiso de edición solo cambia la vista en esta pantalla
+    try { await api.upd('ac_formularios', form.id, { config }); toast('Columnas guardadas para este formulario'); } catch (ex) { toast(ex.message, 'error'); }
+  }
 }
 
 // ---------- editar las columnas propias de un formulario ----------
