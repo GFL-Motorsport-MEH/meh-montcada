@@ -342,7 +342,7 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
   const guardar = guardarBoton('Guardar formulario', async () => {
     const err = validar(); if (err) { toast(err, 'error'); return; }
     const config = {}; for (const [k, v] of Object.entries(def.config)) if (v !== undefined && v !== '' && v !== false) config[k] = v;
-    const fila = { titulo: def.titulo.trim(), descripcion: def.descripcion.trim() || null, mensaje_final: def.mensaje_final.trim() || null, activo: def.activo, plantilla: def.plantilla, familia: def.familia || null, anio: def.anio ? Number(def.anio) : null, aviso_correo: !!def.aviso_correo, aviso_a: def.aviso_correo ? correosAviso(def.aviso_a).ok.join(', ') : null, imagen_cabecera: def.imagen_cabecera || null, config, campos: def.campos.map(limpiar) };
+    const fila = { titulo: def.titulo.trim(), descripcion: def.descripcion.trim() || null, mensaje_final: def.mensaje_final.trim() || null, activo: def.activo, plantilla: def.plantilla, familia: def.familia || null, columnas: def.columnas || [], anio: def.anio ? Number(def.anio) : null, aviso_correo: !!def.aviso_correo, aviso_a: def.aviso_correo ? correosAviso(def.aviso_a).ok.join(', ') : null, imagen_cabecera: def.imagen_cabecera || null, config, campos: def.campos.map(limpiar) };
     try {
       if (existente) await api.upd('ac_formularios', existente.id, fila);
       else { const nuevo = await api.ins('ac_formularios', { ...fila, slug: def.slug, tipo: def.tipo }); sessionStorage.setItem('ac_form_sel', nuevo.id); }

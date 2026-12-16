@@ -122,7 +122,7 @@ const comparar = (a, b) => {
 const ES_ESTADO = /estado|situaci[oó]n|^tipo$|nivel|servicio|m[eé]todo|modo|banco|centro|categor[ií]a|^pagad|^pago$|^cobr|^cuota$/i;
 const hashCorto = (t) => { let x = 5381; for (const c of t) x = ((x << 5) + x + c.charCodeAt(0)) >>> 0; return x.toString(36); };
 
-export function tabla(cols, filas, { onClick, vacio = 'Sin datos todavía.', clase = '', ordenable = true } = {}) {
+export function tabla(cols, filas, { onClick, vacio = 'Sin datos todavía.', clase = '', ordenable = true, claseFila } = {}) {
   if (!filas.length) return h('div', { class: 'card empty' }, vacio);
   const clave = cols.map((c) => c.t).join('|');
   const claveLS = 'tabla.' + hashCorto(clave);
@@ -188,7 +188,7 @@ export function tabla(cols, filas, { onClick, vacio = 'Sin datos todavía.', cla
     ths.forEach((th, j) => { th.querySelector('.ac-orden').textContent = om.flecha(est.pila, j); });
     nota.textContent = util && (activos.length || est.pila.length) ? `${idx.length} de ${filas.length} filas${activos.length ? ' · filtradas' : ''}` : '';
     aviso.actualizar();
-    clear(tbody, idx.length ? idx.map((i) => { const f = filas[i]; return h('tr', { class: onClick ? 'clickable' : '', onclick: onClick ? () => onClick(f) : null }, cols.map((c) => h('td', { class: c.num ? 'num' : '' }, c.v(f)))); })
+    clear(tbody, idx.length ? idx.map((i) => { const f = filas[i]; return h('tr', { class: ((onClick ? 'clickable ' : '') + (claseFila ? claseFila(f) || '' : '')).trim(), onclick: onClick ? () => onClick(f) : null }, cols.map((c) => h('td', { class: c.num ? 'num' : '' }, c.v(f)))); })
       : h('tr', {}, h('td', { colspan: cols.length, class: 'empty' }, 'Ningún dato coincide con los filtros de la tabla.')));
   }
   pinta();

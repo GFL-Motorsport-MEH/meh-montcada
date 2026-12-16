@@ -14,6 +14,8 @@ const IDX = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes:
 const SIN_FAMILIA = '__sin';
 // copia para una nueva edición: mismo formulario, año siguiente (y el año del título si lo lleva); queda desactivado hasta revisarlo
 export function duplicarBase(f) {
+  // desde una plantilla: mismo título y columnas, sin año (se pone al guardar la edición)
+  if (f.plantilla) return { ...f, slug: '', plantilla: false, activo: false, anio: null, id: undefined };
   const anio = f.anio ? f.anio + 1 : null;
   const titulo = anio && f.titulo.includes(String(f.anio)) ? f.titulo.replaceAll(String(f.anio), String(anio)) : `Copia de ${f.titulo}`;
   return { ...f, slug: '', titulo, anio, plantilla: false, activo: false };
@@ -105,8 +107,38 @@ const panelGenerico = (r, { alumnos }) => {
     procesar: async () => ({ alumno_id: F.al.getAlumno()?.id || null, notas: F.notas.value.trim() || null }), boton: 'Marcar como procesada' };
 };
 
-// ---------- vista ----------
-export async function renderFormularios(view, ctx) {
+// ---------- columnas propias de las respuestas (no salen en el formulario público) ----------
+// columnas: [{ id, etiqueta, tipo: texto|importe|casilla|opciones, opciones?, color? (casilla), pago? (casilla que marca «pagado»), defecto? (importe) }]
+export const COLORES = { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo', gris: 'Gris', azul: 'Azul' };
+const valorExtra = (r, c) => { const v = r.extra?.[c.id]; return v === undefined || v === null || v === '' ? (c.tipo === 'importe' && c.defecto != null ? Number(c.defecto) : (c.tipo === 'casilla' ? false : '')) : v; };
+const num = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const euros = (n) => n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: n % 1 ? 2 : 0 });
+// color de la fila: la última casilla marcada que tenga color manda (así «Problema» o «No viene» pesan más que «Confirmado» o «Pagado»);
+// si el formulario usa colores o pagos y no hay ninguna marcada, la fila queda pendiente (amarillo)
+export function colorFila(form, r) {
+  const cols = form.columnas || [];
+  const cas = cols.filter((c) => c.tipo === 'casilla' && (c.color || c.pago));
+  if (!cas.length) return '';
+  for (const c of [...cas].reverse()) if (c.color && valorExtra(r, c) === true) return c.color;
+  const pago = cas.find((c) => c.pago);
+  if (pago && valorExtra(r, pago) === true) return pago.color || 'verde';
+  return 'amarillo';
+}
+// importes de un formulario: previsto (todas las respuestas no descartadas) y cobrado (las que tienen la casilla de pago marcada)
+export function totalesPago(form, resp) {
+  const imp = (form.columnas || []).find((c) => c.tipo === 'importe'); if (!imp) return null;
+  const pago = (form.columnas || []).find((c) => c.tipo === 'casilla' && c.pago);
+  const vivas = resp.filter((r) => r.estado !== 'descartada');
+  const previsto = vivas.reduce((t, r) => t + num(valorExtra(r, imp)), 0);
+  const cobrado = pago ? vivas.filter((r) => valorExtra(r, pago) === true).reduce((t, r) => t + num(valorExtra(r, imp)), 0) : null;
+  const pagados = pago ? vivas.filter((r) => valorExtra(r, pago) === true).length : null;
+  return { previsto, cobrado, pagados, total: vivas.length };
+}
+
+// ---------- vista: cuadrícula de formularios -> respuestas del que se abra ----------
+export async function renderFormularios(vista, ctx) {
+  // se pinta dentro de un contenedor propio: la app puede mover el contenido de «vista» a la página y así los repintados siguen viéndose
+  const view = h('div'); clear(vista, view);
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const [forms, alumnos, profes] = await Promise.all([api.formularios(), api.alumnos(), api.profesoras()]);
@@ -116,49 +148,131 @@ export async function renderFormularios(view, ctx) {
   if (!forms.length && !editor) { clear(view, cabecera('Formularios', 'Aún no hay formularios.')); return; }
   const respPorForm = new Map(await Promise.all(forms.map(async (f) => [f.id, await api.formRespuestas(f.id)])));
   const nuevas = (f) => (respPorForm.get(f.id) || []).filter((r) => r.estado === 'nueva' && !r.visto_at).length;
-  let actual = forms.find((f) => f.id === sessionStorage.getItem('ac_form_sel')) || forms.find((f) => nuevas(f)) || forms[0];
-  const st = { estado: 'nueva', familia: sessionStorage.getItem('ac_form_fam') || '', anio: sessionStorage.getItem('ac_form_anio') || '' };
-  const cont = h('div');
+  const st = { estado: sessionStorage.getItem('ac_form_estado') ?? 'nueva', familia: sessionStorage.getItem('ac_form_fam') || '', anio: sessionStorage.getItem('ac_form_anio') || '', ver: sessionStorage.getItem('ac_form_ver') || 'todos' };
+  let actual = forms.find((f) => f.id === sessionStorage.getItem('ac_form_abierto')) || null; // null = cuadrícula
+  const abrirForm = (f) => { actual = f; if (f) sessionStorage.setItem('ac_form_abierto', f.id); else sessionStorage.removeItem('ac_form_abierto'); pintarTodo(); };
 
-  function pintar() {
-    if (!actual) { clear(cont, h('p', { class: 'muted' }, forms.length ? 'No hay formularios en esta familia. Elige otra o crea uno con «+ Nuevo formulario».' : 'Crea el primer formulario con «+ Nuevo formulario».')); return; }
-    const resp = (respPorForm.get(actual.id) || []).filter((r) => !st.estado || r.estado === st.estado).sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const esQuiz = actual.campos.some(tieneCorrecta);
-    const mostrados = actual.campos.filter((c) => !['acepto', 'info', 'imagen', 'seccion'].includes(c.tipo)).slice(0, esQuiz ? 3 : 5);
-    clear(cont, tabla([
-      { t: 'Recibida', v: (r) => fmtFecha(r.created_at.slice(0, 10)) },
-      ...mostrados.map((c) => ({ t: (c.etiqueta || '').replace(/[:?¿]/g, '').slice(0, 28), v: (r) => textoValor(c, r.datos?.[c.id]) })),
-      ...(esQuiz ? [{ t: 'Nota', v: (r) => (r.puntuacion_max ? `${r.puntuacion} / ${r.puntuacion_max}` : '—') }] : []),
-      { t: 'Estado', v: (r) => (r.estado === 'nueva' && !r.visto_at ? pill('sin abrir', 'warn') : pill(r.estado, r.estado === 'procesada' ? 'ok' : r.estado === 'descartada' ? 'off' : 'warn')) },
-    ], resp, { onClick: (r) => { abrir(r, { form: actual, alumnos, profes, curso, recargar, editor }); marcarVista(r, { ctx, repintar: () => { pintar(); actualizarEtiquetas(); } }); }, vacio: 'No hay respuestas con este filtro.' }));
+  const enFiltros = (f) => (!st.familia || (st.familia === SIN_FAMILIA ? !f.familia : f.familia === st.familia)) && (!st.anio || (st.anio === SIN_FAMILIA ? !f.anio : String(f.anio) === st.anio))
+    && (st.ver === 'todos' || (st.ver === 'plantillas' ? f.plantilla : !f.plantilla));
+  const guardaSt = (k, ses) => (e) => { st[k] = e.target.value; sessionStorage.setItem(ses, st[k]); pintarTodo(); };
+
+  function pintarTodo() { if (actual) pintarRespuestas(); else pintarRejilla(); }
+
+  // --- cuadrícula ---
+  function pintarRejilla() {
+    const cuentaFam = (fam) => forms.filter((f) => (fam === SIN_FAMILIA ? !f.familia : f.familia === fam)).length;
+    const anios = [...new Set(forms.map((f) => f.anio).filter(Boolean))].sort((a, b) => b - a);
+    const cuentaAnio = (a) => forms.filter((f) => (a === SIN_FAMILIA ? !f.anio : String(f.anio) === String(a))).length;
+    const selFamilia = sel([['', `Todas las familias (${forms.length})`], ...FAMILIAS.map((x) => [x, `${x} (${cuentaFam(x)})`]), ...(forms.some((f) => !f.familia) ? [[SIN_FAMILIA, `Sin familia (${cuentaFam(SIN_FAMILIA)})`]] : [])], st.familia, { onchange: guardaSt('familia', 'ac_form_fam'), 'aria-label': 'Familia' });
+    const selAnio = sel([['', 'Todos los años'], ...anios.map((a) => [String(a), `${a} (${cuentaAnio(a)})`]), ...(forms.some((f) => !f.anio) && anios.length ? [[SIN_FAMILIA, `Sin año (${cuentaAnio(SIN_FAMILIA)})`]] : [])], st.anio, { onchange: guardaSt('anio', 'ac_form_anio'), 'aria-label': 'Año' });
+    const selVer = sel([['todos', 'Formularios y plantillas'], ['formularios', 'Solo formularios'], ['plantillas', 'Solo plantillas']], st.ver, { onchange: guardaSt('ver', 'ac_form_ver'), 'aria-label': 'Qué ver' });
+    const vis = forms.filter(enFiltros).sort((a, b) => (!!a.plantilla - !!b.plantilla) || (nuevas(b) - nuevas(a)) || (b.anio || 0) - (a.anio || 0) || a.titulo.localeCompare(b.titulo));
+    const tarjeta = (f) => {
+      const resp = respPorForm.get(f.id) || []; const n = nuevas(f); const tp = totalesPago(f, resp);
+      return h('button', { class: 'fm-card' + (f.plantilla ? ' plantilla' : '') + (n ? ' hay-nuevas' : ''), type: 'button', 'data-form': f.slug, onclick: () => abrirForm(f) },
+        h('div', { class: 'fm-card-top' }, h('span', { class: 'fm-fam' }, [f.familia || 'Sin familia', f.anio].filter(Boolean).join(' · ')),
+          f.plantilla ? h('span', { class: 'pill' }, 'Plantilla') : (f.activo ? h('span', { class: 'pill ok' }, 'Activo') : h('span', { class: 'pill off' }, 'Desactivado'))),
+        h('strong', { class: 'fm-tit' }, f.titulo),
+        h('div', { class: 'fm-badges' },
+          h('span', { class: 'fm-b nuevas' + (n ? ' on' : ''), title: 'Respuestas nuevas sin abrir' }, '🔔 ', String(n)),
+          h('span', { class: 'fm-b', title: 'Respuestas en total' }, '📝 ', String(resp.length)),
+          tp ? h('span', { class: 'fm-b pago', title: tp.cobrado === null ? 'Importe previsto' : `Cobrado ${euros(tp.cobrado)} de ${euros(tp.previsto)} (${tp.pagados} de ${tp.total} pagados)` }, '💶 ', tp.cobrado === null ? euros(tp.previsto) : euros(tp.cobrado)) : null));
+    };
+    clear(view, cabecera('Formularios', 'Pulsa un formulario para ver sus respuestas',
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: FAMILIAS.includes(st.familia) ? st.familia : '' }) }, '+ Nuevo formulario') : null,
+      h('button', { class: 'btn small', type: 'button', onclick: () => estadisticas(forms.filter(enFiltros), respPorForm, { familia: st.familia }) }, 'Estadísticas')),
+      h('div', { class: 'filters filters-3' }, selFamilia, selAnio, selVer),
+      vis.length ? h('div', { class: 'fm-rejilla' }, vis.map(tarjeta)) : h('p', { class: 'muted' }, forms.length ? 'No hay formularios con estos filtros.' : 'Crea el primer formulario con «+ Nuevo formulario».'));
   }
-  const etiqueta = (f) => `${f.titulo}${f.anio && !f.titulo.includes(String(f.anio)) ? ` · ${f.anio}` : ''}${nuevas(f) ? ` (${nuevas(f)} sin abrir)` : ''}${f.plantilla ? ' · plantilla' : (f.activo ? '' : ' · desactivado')}`;
-  const enFamilia = (f) => (!st.familia || (st.familia === SIN_FAMILIA ? !f.familia : f.familia === st.familia)) && (!st.anio || (st.anio === SIN_FAMILIA ? !f.anio : String(f.anio) === st.anio));
-  const selForm = h('select', { onchange: (e) => { actual = forms.find((f) => f.id === e.target.value); if (actual) sessionStorage.setItem('ac_form_sel', actual.id); pintar(); } });
-  // el desplegable de formularios solo lleva los de la familia elegida (con un aviso si hay respuestas sin abrir)
-  const llenarForm = () => {
-    const vis = forms.filter(enFamilia);
-    if (!vis.some((f) => f.id === actual?.id)) actual = vis.find((f) => nuevas(f)) || vis[0] || null;
-    selForm.replaceChildren(...(vis.length ? vis.map((f) => h('option', { value: f.id, selected: f.id === actual?.id }, etiqueta(f))) : [h('option', { value: '' }, 'No hay formularios en esta familia')]));
-  };
-  const cuentaFam = (fam) => forms.filter((f) => (fam === SIN_FAMILIA ? !f.familia : f.familia === fam)).length;
-  const selFamilia = sel([['', `Todas las familias (${forms.length})`], ...FAMILIAS.map((x) => [x, `${x} (${cuentaFam(x)})`]), ...(forms.some((f) => !f.familia) ? [[SIN_FAMILIA, `Sin familia (${cuentaFam(SIN_FAMILIA)})`]] : [])], st.familia, { onchange: (e) => { st.familia = e.target.value; sessionStorage.setItem('ac_form_fam', st.familia); llenarForm(); pintar(); } });
-  const anios = [...new Set(forms.map((f) => f.anio).filter(Boolean))].sort((a, b) => b - a);
-  const cuentaAnio = (a) => forms.filter((f) => (a === SIN_FAMILIA ? !f.anio : String(f.anio) === String(a))).length;
-  const selAnio = sel([['', 'Todos los años'], ...anios.map((a) => [String(a), `${a} (${cuentaAnio(a)})`]), ...(forms.some((f) => !f.anio) && anios.length ? [[SIN_FAMILIA, `Sin año (${cuentaAnio(SIN_FAMILIA)})`]] : [])], st.anio, { onchange: (e) => { st.anio = e.target.value; sessionStorage.setItem('ac_form_anio', st.anio); llenarForm(); pintar(); } });
-  const selEstado = sel([['', 'Todas'], ['nueva', 'Nuevas'], ['procesada', 'Procesadas'], ['descartada', 'Descartadas']], st.estado, { onchange: (e) => { st.estado = e.target.value; pintar(); } });
-  const actualizarEtiquetas = () => llenarForm();
-  llenarForm();
-  const copiar = async () => { if (!actual) return; if (actual.plantilla) { toast('Es una plantilla: no tiene enlace público. Crea un formulario a partir de ella.', 'error'); return; } const u = urlFormulario(actual); try { await navigator.clipboard.writeText(u); toast('Enlace copiado: ' + u); } catch { window.prompt('Copia este enlace:', u); } };
-  clear(view, cabecera('Formularios', 'Lo que rellenan las familias en la web de formularios, para revisar y procesar',
-    editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: FAMILIAS.includes(st.familia) ? st.familia : '' }) }, '+ Nuevo formulario') : null,
-    editor ? h('button', { class: 'btn small', type: 'button', onclick: () => actual && abrirEditor(document.getElementById('view') || view, { existente: actual, base: actual, ctx, volver }) }, 'Editar formulario') : null,
-    editor ? h('button', { class: 'btn small', type: 'button', onclick: () => actual && abrirEditor(document.getElementById('view') || view, { existente: null, base: duplicarBase(actual), ctx, volver }) }, 'Duplicar') : null,
-    h('button', { class: 'btn small', type: 'button', onclick: () => estadisticas(forms.filter(enFamilia), respPorForm, { familia: st.familia }) }, 'Estadísticas'),
-    editor ? h('button', { class: 'btn small', type: 'button', onclick: () => actual && importar(actual, { respuestas: respPorForm.get(actual.id) || [], recargar }) }, 'Importar de Google') : null,
-    h('button', { class: 'btn primary small', type: 'button', onclick: copiar }, 'Copiar enlace para familias')),
-    h('div', { class: 'filters filters-4', style: 'grid-template-columns:1fr 1fr 2fr 1fr' }, selFamilia, selAnio, selForm, selEstado), cont);
+
+  // --- respuestas de un formulario ---
+  function pintarRespuestas() {
+    const f = actual; const cont = h('div'); const resumen = h('div', { class: 'fm-resumen' });
+    const cols = f.columnas || [];
+    const pintarResumen = () => {
+      const resp = respPorForm.get(f.id) || []; const tp = totalesPago(f, resp);
+      const marcas = cols.filter((c) => c.tipo === 'casilla').map((c) => `${c.etiqueta}: ${resp.filter((r) => r.estado !== 'descartada' && valorExtra(r, c) === true).length}`);
+      clear(resumen, h('span', {}, `📝 ${resp.length} respuestas`), nuevas(f) ? h('span', {}, `🔔 ${nuevas(f)} sin abrir`) : null,
+        tp ? h('span', {}, `💶 Previsto ${euros(tp.previsto)}`, tp.cobrado !== null ? ` · Cobrado ${euros(tp.cobrado)} · Pendiente ${euros(tp.previsto - tp.cobrado)}` : '') : null,
+        marcas.length ? h('span', { class: 'muted' }, marcas.join(' · ')) : null);
+    };
+    const guardarExtra = async (r, c, v, tr) => {
+      const antes = r.extra || {}; r.extra = { ...antes, [c.id]: v };
+      try { await api.upd('ac_formulario_respuestas', r.id, { extra: r.extra }); } catch (ex) { r.extra = antes; toast(ex.message, 'error'); }
+      if (tr) { tr.classList.remove(...Object.keys(COLORES).map((k) => 'fm-' + k)); const k = colorFila(f, r); if (k) tr.classList.add('fm-' + k); }
+      pintarResumen();
+    };
+    const celdaExtra = (c) => (r) => {
+      const v = valorExtra(r, c); const parar = (e) => e.stopPropagation(); const fila = (e) => e.target.closest('tr');
+      if (!editor) return c.tipo === 'casilla' ? (v ? '✔' : '') : c.tipo === 'importe' ? (v === '' ? '' : euros(num(v))) : String(v);
+      if (c.tipo === 'casilla') return h('input', { type: 'checkbox', checked: v === true, 'aria-label': c.etiqueta, onclick: parar, onchange: (e) => guardarExtra(r, c, e.target.checked, fila(e)) });
+      if (c.tipo === 'importe') return h('input', { type: 'number', step: '0.01', class: 'fm-in num', value: v === '' ? '' : v, 'aria-label': c.etiqueta, onclick: parar, onchange: (e) => guardarExtra(r, c, e.target.value === '' ? null : num(e.target.value), fila(e)) });
+      if (c.tipo === 'opciones') return h('select', { class: 'fm-in', 'aria-label': c.etiqueta, onclick: parar, onchange: (e) => guardarExtra(r, c, e.target.value || null, fila(e)) }, h('option', { value: '' }, '—'), [...new Set([...(c.opciones || []), ...(v ? [v] : [])])].map((o) => h('option', { value: o, selected: o === v }, o)));
+      return h('input', { type: 'text', class: 'fm-in', value: v, 'aria-label': c.etiqueta, onclick: parar, onchange: (e) => guardarExtra(r, c, e.target.value.trim() || null, fila(e)) });
+    };
+    function pintar() {
+      pintarResumen();
+      const resp = (respPorForm.get(f.id) || []).filter((r) => !st.estado || r.estado === st.estado).sort((a, b) => b.created_at.localeCompare(a.created_at));
+      const esQuiz = f.campos.some(tieneCorrecta);
+      const mostrados = f.campos.filter((c) => !['acepto', 'info', 'imagen', 'seccion'].includes(c.tipo)).slice(0, esQuiz ? 3 : (cols.length > 3 ? 4 : 5));
+      clear(cont, tabla([
+        { t: 'Recibida', v: (r) => fmtFecha(r.created_at.slice(0, 10)) },
+        ...mostrados.map((c) => ({ t: (c.etiqueta || '').replace(/[:?¿]/g, '').slice(0, 28), v: (r) => textoValor(c, r.datos?.[c.id]) })),
+        ...(esQuiz ? [{ t: 'Nota', v: (r) => (r.puntuacion_max ? `${r.puntuacion} / ${r.puntuacion_max}` : '—') }] : []),
+        ...cols.map((c) => ({ t: c.etiqueta, num: c.tipo === 'importe', v: celdaExtra(c), s: (r) => { const v = valorExtra(r, c); return c.tipo === 'casilla' ? (v ? 'Sí' : 'No') : String(v ?? ''); } })),
+        { t: 'Estado', v: (r) => (r.estado === 'nueva' && !r.visto_at ? pill('sin abrir', 'warn') : pill(r.estado, r.estado === 'procesada' ? 'ok' : r.estado === 'descartada' ? 'off' : 'warn')) },
+      ], resp, { claseFila: (r) => { const k = colorFila(f, r); return k ? 'fm-' + k : ''; },
+        onClick: (r) => { abrir(r, { form: f, alumnos, profes, curso, recargar, editor }); marcarVista(r, { ctx, repintar: pintar }); }, vacio: 'No hay respuestas con este filtro.' }));
+    }
+    const selEstado = sel([['', 'Todas'], ['nueva', 'Nuevas'], ['procesada', 'Procesadas'], ['descartada', 'Descartadas']], st.estado, { onchange: (e) => { st.estado = e.target.value; sessionStorage.setItem('ac_form_estado', st.estado); pintar(); }, 'aria-label': 'Estado' });
+    const copiar = async () => { if (f.plantilla) { toast('Es una plantilla: no tiene enlace público. Crea un formulario a partir de ella.', 'error'); return; } const u = urlFormulario(f); try { await navigator.clipboard.writeText(u); toast('Enlace copiado: ' + u); } catch { window.prompt('Copia este enlace:', u); } };
+    clear(view, cabecera(f.titulo, [f.familia, f.anio, f.plantilla ? 'plantilla' : (f.activo ? 'activo' : 'desactivado')].filter(Boolean).join(' · '),
+      h('button', { class: 'btn small', type: 'button', onclick: () => abrirForm(null) }, '← Formularios'),
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: f, base: f, ctx, volver }) }, 'Editar formulario') : null,
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => editarColumnas(f, { recargar }) }, 'Columnas') : null,
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: null, base: duplicarBase(f), ctx, volver }) }, f.plantilla ? 'Crear formulario con esta plantilla' : 'Duplicar') : null,
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => importar(f, { respuestas: respPorForm.get(f.id) || [], recargar }) }, 'Importar de Google') : null,
+      f.plantilla ? null : h('button', { class: 'btn primary small', type: 'button', onclick: copiar }, 'Copiar enlace para familias')),
+      h('div', { class: 'filters filters-2', style: 'grid-template-columns:auto 1fr;align-items:center' }, selEstado, resumen), cont);
+    pintar();
+  }
+  pintarTodo();
+}
+
+// ---------- editar las columnas propias de un formulario ----------
+function editarColumnas(form, { recargar }) {
+  const d = drawer({ titulo: `Columnas de «${form.titulo}»`, ancho: 640 });
+  let cols = (form.columnas || []).map((c) => ({ ...c }));
+  const caja = h('div');
+  const TIPOS = [['texto', 'Texto (info adicional)'], ['importe', 'Importe (€)'], ['casilla', 'Casilla (sí / no)'], ['opciones', 'Lista de opciones']];
+  const idDe = (t) => { const b = normalizar(t).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || 'col'; let id = b, n = 2; while (cols.some((c) => c.id === id)) id = `${b}_${n++}`; return id; };
+  function pintar() {
+    clear(caja, cols.length ? cols.map((c, i) => {
+      const fila = h('div', { class: 'form-section fm-col' },
+        campo('Nombre', h('input', { type: 'text', value: c.etiqueta, oninput: (e) => { c.etiqueta = e.target.value; } })),
+        campo('Tipo', sel(TIPOS, c.tipo, { onchange: (e) => { c.tipo = e.target.value; pintar(); } })),
+        c.tipo === 'opciones' ? campo('Opciones (separadas por comas)', h('input', { type: 'text', value: (c.opciones || []).join(', '), oninput: (e) => { c.opciones = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); } }), { full: true }) : null,
+        c.tipo === 'importe' ? campo('Importe por defecto (opcional)', h('input', { type: 'number', step: '0.01', value: c.defecto ?? '', oninput: (e) => { c.defecto = e.target.value === '' ? undefined : Number(e.target.value); } })) : null,
+        c.tipo === 'casilla' ? campo('Color de la fila al marcarla', sel([['', 'Sin color'], ...Object.entries(COLORES)], c.color || '', { onchange: (e) => { c.color = e.target.value || undefined; } })) : null,
+        c.tipo === 'casilla' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!c.pago, onchange: (e) => { cols.forEach((x) => { if (x !== c) delete x.pago; }); c.pago = e.target.checked || undefined; pintar(); } }), ' Es la casilla de «pagado» (cuenta para el total cobrado)') : null,
+        h('div', { class: 'section-actions full' },
+          h('button', { class: 'btn small ghost', type: 'button', disabled: i === 0 || null, onclick: () => { [cols[i - 1], cols[i]] = [cols[i], cols[i - 1]]; pintar(); } }, '↑'),
+          h('button', { class: 'btn small ghost', type: 'button', disabled: i === cols.length - 1 || null, onclick: () => { [cols[i + 1], cols[i]] = [cols[i], cols[i + 1]]; pintar(); } }, '↓'),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { cols.splice(i, 1); pintar(); } }, 'Quitar')));
+      return fila;
+    }) : h('p', { class: 'muted small' }, 'Sin columnas propias.'));
+  }
+  d.cuerpo.append(h('p', { class: 'small muted' }, 'Columnas para tu control que no salen en el formulario público: notas, importe a pagar, método de pago, casillas «Pagado», «Confirmado»… Se rellenan directamente en la lista de respuestas. La última casilla marcada con color pinta la fila; si hay colores o pagos y no hay ninguna marcada, la fila sale en amarillo (pendiente). Quitar una columna no borra lo que se había apuntado.'),
+    caja, h('div', { class: 'section-actions' },
+      h('button', { class: 'btn small', type: 'button', onclick: () => { cols.push({ id: idDe('Notas'), etiqueta: 'Notas', tipo: 'texto' }); pintar(); } }, '+ Texto'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { cols.push({ id: idDe('Importe'), etiqueta: 'Importe', tipo: 'importe' }); pintar(); } }, '+ Importe'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { cols.push({ id: idDe('Pagado'), etiqueta: 'Pagado', tipo: 'casilla', ...(cols.some((c) => c.pago) ? {} : { pago: true, color: 'verde' }) }); pintar(); } }, '+ Casilla'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { cols.push({ id: idDe('Método de pago'), etiqueta: 'Método de pago', tipo: 'opciones', opciones: ['Tarjeta', 'Efectivo', 'Transferencia', 'Bizum'] }); pintar(); } }, '+ Lista')));
   pintar();
+  d.pie.append(h('span'), guardarBoton('Guardar columnas', async () => {
+    if (cols.some((c) => !c.etiqueta.trim())) { toast('Todas las columnas necesitan un nombre.', 'error'); return; }
+    try { await api.upd('ac_formularios', form.id, { columnas: cols.map((c) => ({ ...c, etiqueta: c.etiqueta.trim() })) }); toast('Columnas guardadas'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); }
+  }));
 }
 
 // la primera vez que alguien con permiso de edición abre una respuesta nueva se marca como vista (quita el aviso de arriba)
@@ -196,7 +310,7 @@ function abrir(r, { form, alumnos, profes, curso, recargar, editor }) {
 }
 
 // ---------- crear / editar la definición: editor visual (formeditor.js) ----------
-const EN_BLANCO = { titulo: '', slug: '', familia: '', tipo: 'generico', activo: true, plantilla: false, campos: [] };
+const EN_BLANCO = { titulo: '', slug: '', familia: '', tipo: 'generico', activo: true, plantilla: false, campos: [], columnas: [] };
 const resumenPlantilla = (p) => `${p.campos.filter((c) => !['info', 'imagen', 'seccion'].includes(c.tipo)).length} preguntas${p.campos.some((c) => c.tipo === 'seccion') ? ' · varias páginas' : ''}${p.campos.some(tieneCorrecta) ? ' · con corrección' : ''}`;
 function nuevoDesdePlantilla(view, plantillas, { ctx, volver, familia }) {
   const d = drawer({ titulo: 'Nuevo formulario', ancho: 560 });
@@ -208,7 +322,7 @@ function nuevoDesdePlantilla(view, plantillas, { ctx, volver, familia }) {
     tarjeta('Formulario en blanco', familia ? `Sin preguntas · familia ${familia}` : 'Sin preguntas', EN_BLANCO),
     ...orden.flatMap((fam) => {
       const g = todas.filter((p) => (p.familia || '') === fam); if (!g.length) return [];
-      return [h('h3', { style: 'font-size:14px;margin:8px 0 0' }, fam || 'Otras plantillas'), ...g.map((p) => tarjeta(p.titulo, `${resumenPlantilla(p)}${p._propia ? ' · tuya' : ''}`, p))];
+      return [h('h3', { style: 'font-size:14px;margin:8px 0 0' }, fam || 'Otras plantillas'), ...g.map((p) => tarjeta(p.titulo, `${resumenPlantilla(p)}`, p))];
     }));
   d.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cancelar'));
 }
