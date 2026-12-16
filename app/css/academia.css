@@ -619,3 +619,51 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-tabla tr.fm-nueva td { font-weight: 600; }
 .ac-tabla tr.fm-nueva td:first-child { box-shadow: inset 4px 0 0 #e0a21b; }
 .ac-tabla tr.fm-nueva:not([class*="fm-verde"]):not([class*="fm-amarillo"]):not([class*="fm-rojo"]):not([class*="fm-gris"]):not([class*="fm-azul"]) td { background: rgba(224,162,27,.12); }
+/* ---------- Horarios como el Excel (dic-2026) ---------- */
+.ac-cas { display: grid; grid-template-columns: repeat(var(--cols), minmax(230px, 1fr)); gap: 0 8px; overflow-x: auto; }
+.ac-cas-cab, .ac-cas-fila { display: contents; }
+.ac-cas-dia { position: sticky; top: 0; z-index: 2; text-align: center; font-weight: 700; padding: 5px; background: #fff2cc; color: #3b3000; border: 1px solid #e6d9a8; border-radius: 6px 6px 0 0; }
+.ac-cas-turno { grid-column: 1 / -1; margin: 12px 0 6px; padding: 4px 10px; background: #cccccc; color: #222; border-radius: 4px; }
+.ac-cas .ac-fr-bloque { display: flex; flex-direction: column; gap: 8px; padding: 4px; margin: 0; border: 1px dashed transparent; border-radius: 6px; min-height: 40px; background: none; }
+.ac-cas .ac-fr-bloque.drop { border-color: var(--good); background: color-mix(in oklab, var(--good) 12%, var(--surface)); }
+.ac-cas .ac-fr-card { background: var(--surface); border-top-width: 5px; padding: 0; overflow: hidden; }
+.ac-cas .ac-fr-cab { background: #fff2cc; color: #3b3000; padding: 4px 6px; flex-wrap: wrap; }
+.ac-cas .ac-fr-meta { padding: 3px 6px; margin: 0; align-items: center; }
+.ac-cas .ac-fr-alu { padding: 2px 6px 2px 28px; }
+.ac-fr-alu li.vacio { list-style: decimal; min-height: 1.35em; margin-left: 0; color: var(--text-muted); }
+.ac-fr-alu li.ac-cap-fin { border-bottom: 3px solid #e03131; }
+.ac-amarillo { background: #ffff00 !important; color: #222; }
+.ac-fr-alu li.ac-amarillo.ed, .ac-espera-f.ed { cursor: pointer; }
+.ac-fr-card.cerrado { opacity: .55; }
+.ac-fr-mas { margin: 2px 6px; }
+.ac-niv { padding: 0 6px; border-radius: 8px; color: #fff; font-weight: 600; text-shadow: 0 0 2px rgba(0,0,0,.35); }
+.ac-espera { background: #ffff9e; border-top: 1px solid #e6d200; padding: 2px 6px 4px; color: #222; }
+.ac-espera-cab, .ac-espera-f { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) auto; white-space: nowrap; gap: 4px; align-items: center; }
+.ac-espera-cab { font-weight: 600; background: #ffff00; margin: 0 -6px 2px; padding: 1px 6px; }
+.ac-espera-f { border-bottom: 1px dotted #d8c400; padding: 1px 0; }
+.ac-espera-f span { overflow: hidden; text-overflow: ellipsis; }
+.ac-espera-f::after { content: ''; }
+.ac-espera-f.hit, .ac-fr-a.hit { font-weight: 700; outline: 2px solid var(--warning); }
+.ac-cal-hora { grid-column: 1; }
+.ac-cal-hora.media, .ac-cal-vacio.media { border-top-style: dotted; }
+.ac-cal-niv { display: inline-flex; align-items: center; gap: 3px; }
+.ac-cal-niv i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.ac-cal-ses.cerrado { opacity: .5; }
+.ac-cal-bloq { background: repeating-linear-gradient(45deg, #3d3d3d, #3d3d3d 6px, #4a4a4a 6px, #4a4a4a 12px); color: #ddd; font-size: 10px; padding: 1px 3px; border-radius: 3px; overflow: hidden; z-index: 0; }
+.ac-cal-bloq.ed { cursor: pointer; }
+.ac-cal-card.ancha { grid-column: 1 / -1; }
+.ac-cal-card.ac-parrilla .ac-cal { grid-auto-rows: 4px; }
+.ac-cal-card .sub-titulo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ac-aulas-cont { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin: 10px 0; }
+.ac-cal-card.excel { padding: 6px; }
+.ac-cal-card.excel .sub-titulo { background: #f3f3f3; margin: -6px -6px 6px; padding: 5px 8px; text-transform: uppercase; letter-spacing: .03em; }
+.ac-cal-card.excel .ac-cal-vacio { border-left: 1px solid var(--border); }
+.ac-cal-card.excel .ac-cal-ses { border: 1px solid color-mix(in oklab, var(--c) 70%, #000); border-left-width: 1px; background: color-mix(in oklab, var(--c) 30%, var(--surface)); text-align: center; align-items: center; justify-content: center; }
+.ac-cal-card.sin-aula { margin-top: 10px; }
+.ac-ocup { padding: 8px; }
+.ac-ocup-t { min-width: 0; }
+.ac-ocup-t th:first-child { width: 60px; }
+.ac-ocup-c { text-align: center; font-weight: 600; }
+.ac-ocup-c.ok { background: color-mix(in oklab, var(--good) 25%, var(--surface)); }
+.ac-ocup-c.justo { background: color-mix(in oklab, var(--warning) 35%, var(--surface)); }
+.ac-ocup-c.mal { background: color-mix(in oklab, var(--critical) 35%, var(--surface)); }

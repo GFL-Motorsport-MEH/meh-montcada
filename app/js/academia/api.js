@@ -94,6 +94,7 @@ const CLAVES = {
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|tutorias|anot|rec|rpag|ag)/,
   al_actividades: /^alact$/,
+  ac_grupo_pendientes: /^grupos/, ac_profesora_bloqueos: /^bloqueos$/,
   al_teens_grupos: /^teens$/, al_teens_alumnos: /^teens$/, al_teens_notas: /^teens$/, al_teens_config: /^teens$/,
 };
 // tablas cuyas filas se parchean en la propia caché sin volver a descargar nada (la fila ya viene completa de la escritura)
@@ -152,13 +153,14 @@ export const alumnos = () => memo('alumnos', () => all('ac_alumnos', '*, respons
 export const vinculos = () => memo('vinculos', async () => delCentro(await all('ac_vinculos')));
 export const profesoras = () => memo('profesoras', () => all('ac_profesoras').then((l) => l.sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre))));
 export const aulas = () => memo('aulas', () => all('ac_aulas').then((l) => l.sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre))));
-export const grupos = (curso) => memo('grupos' + curso, () => all('ac_grupos', '*, sesiones:ac_sesiones(*), miembros:ac_alumno_grupo(id,alumno_id,fecha_alta,fecha_baja)', (q) => q.eq('curso_id', curso)));
+export const grupos = (curso) => memo('grupos' + curso, () => all('ac_grupos', '*, sesiones:ac_sesiones(*), miembros:ac_alumno_grupo(id,alumno_id,fecha_alta,fecha_baja,dias), pendientes:ac_grupo_pendientes(*)', (q) => q.eq('curso_id', curso)));
 export const gruposDeAlumnos = (curso) => memo('ag' + curso, async () => {
   const gs = await grupos(curso);
   const m = new Map();
   for (const g of gs) for (const x of g.miembros) if (!x.fecha_baja) (m.get(x.alumno_id) || m.set(x.alumno_id, []).get(x.alumno_id)).push(g);
   return m;
 });
+export const bloqueos = () => memo('bloqueos', () => all('ac_profesora_bloqueos'));
 export const calendarioDias = (curso) => memo('cal' + curso, () => all('ac_calendario_marcas', '*', (q) => q.eq('curso_id', curso)));
 export const inscripciones = (curso) => memo('ins' + curso, async () => delCentro(await all('ac_inscripciones', '*', (q) => q.eq('curso_id', curso))));
 export const cuotas = (curso) => memo('cuo' + curso, async () => delCentro(await all('ac_cuotas', '*', (q) => q.eq('curso_id', curso))));

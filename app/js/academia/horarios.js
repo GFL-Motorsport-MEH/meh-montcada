@@ -1,12 +1,15 @@
 // Horarios: cómo se reparte la semana. Cuatro vistas del mismo horario, todas editables arrastrando:
-//  · Por franjas  — como el Excel: cada franja (día + hora) con los grupos que la ocupan, su ficha arriba y los alumnos debajo.
-//  · Parrilla semanal — días × horas con un chip por grupo; al pasar el ratón por encima se ve la ficha y los alumnos.
-//  · Por profesora / Uso de aulas — una rejilla de tiempo por profesora o por aula, con avisos de solape y horas semanales.
+//  · Por franjas  — en cascada como el Excel: columnas Lunes · Miércoles · Martes · Jueves · Viernes y filas por franja horaria;
+//    cada grupo con su ficha arriba, sus alumnos (los de ese día) numerados hasta su capacidad (línea roja), los apuntados a mano
+//    en amarillo y debajo la lista de espera (zona amarilla: nombre, teléfono, nuevo/cambio).
+//  · Parrilla semanal — todas las sesiones en una rejilla de tiempo, rellenas de inicio a fin para ver los solapes.
+//  · Por profesora — una rejilla por profesora (con sus horas no disponibles en gris oscuro).
+//  · Uso de aulas — una rejilla por aula como en el Excel, la ocupación de cada media hora y los grupos sin aula para arrastrarlos.
 // Clic en una sesión = editarla; arrastrar = moverla (a otro día/hora o, en las rejillas, a otra profesora/aula).
 import { leerV, guardarV, crearAviso, busqueda } from '../vista.js';
 import { h, clear, cargando, toast, confirmar } from '../ui.js';
 import * as api from './api.js';
-import { campo, sel, drawer, cabecera, hhmm, DIAS, DIAS_CORTO, colorGrupo, colorNivel, nombreAlumno, pill, guardarBoton, refrescar } from './kit.js';
+import { campo, sel, drawer, cabecera, hhmm, DIAS, DIAS_CORTO, colorGrupo, colorNivel, nivelNum, nombreAlumno, pill, guardarBoton, refrescar } from './kit.js';
 import { abrirGrupo, sesionesTexto } from './grupos.js';
 
 const aMin = (t) => { const [a, b] = hhmm(t).split(':').map(Number); return a * 60 + b; };
@@ -14,6 +17,15 @@ const aHora = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m 
 const horasTxt = (min) => `${(min / 60).toLocaleString('es-ES', { maximumFractionDigits: 1 })} h`;
 const TODOS = '*'; // «recurso» de las vistas que no separan por profesora ni aula
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const PASO = 5; // las rejillas van de 5 en 5 minutos (hay clases a las 16:05, 18:05, 19:10…)
+const PX = 4; // alto de cada tramo de 5 minutos
+const ORDEN_DIAS = [1, 3, 2, 4, 5, 6]; // como el Excel: L y X juntos, M y J juntos, luego V
+// colores de nivel: L1–L5 como en el resto de la app; A1–C2 (Teens y Adults) con su propio color
+const COLOR_MCER = { A1: '#66d9e8', A2: '#15aabf', B1: '#f59f00', B2: '#e8590c', C1: '#c2255c', C2: '#862e9c' };
+const mcer = (n) => (/\b([ABC][12])\b/i.exec(String(n || '')) || [])[1]?.toUpperCase() || null;
+export const colorDeNivel = (g) => colorNivel(g.nivel) || COLOR_MCER[mcer(g.nivel)] || colorGrupo(g);
+export const nivelCorto = (n) => (nivelNum(n) ? `L${nivelNum(n)}` : mcer(n) || (/bab/i.test(n || '') ? 'Babies' : (n || '')));
+const hojaDe = (g) => { const t = norm(`${g.modalidad} ${g.nombre}`); return t.includes('extra') || /^level /.test(t) ? 'extra' : /teen|adult/.test(t) ? 'ta' : 'kids'; };
 
 // estado que se recuerda al cambiar de pestaña
 let vista = 'franjas';
@@ -21,10 +33,12 @@ let color = 'nivel';
 let diaSel = 0;
 let profSel = '';
 let busca = '';
-let todasHoras = false;
+let hoja = 'kids';
+let verCerrados = false;
+let modoBloq = false;
 let yaCargadoH = false;
-// lo elegido (vista, colores, día, profesora, búsqueda) se recuerda al refrescar la página
-const guardaH = () => guardarV('horarios', { vista, color, diaSel, profSel, busca, todasHoras });
+// lo elegido (vista, colores, día, profesora, búsqueda, hoja) se recuerda al refrescar la página
+const guardaH = () => guardarV('horarios', { vista, color, diaSel, profSel, busca, hoja, verCerrados });
 function cargaH() {
   const g = leerV('horarios', {}) || {};
   if (['franjas', 'parrilla', 'profesora', 'aula'].includes(g.vista)) vista = g.vista;
@@ -32,7 +46,8 @@ function cargaH() {
   if (Number.isInteger(g.diaSel) && g.diaSel >= 0 && g.diaSel <= 6) diaSel = g.diaSel;
   if (typeof g.profSel === 'string') profSel = g.profSel;
   if (typeof g.busca === 'string') busca = g.busca;
-  if (typeof g.todasHoras === 'boolean') todasHoras = g.todasHoras;
+  if (['kids', 'ta', 'extra', 'todos'].includes(g.hoja)) hoja = g.hoja;
+  if (typeof g.verCerrados === 'boolean') verCerrados = g.verCerrados;
 }
 
 // ---------- ventana flotante con la ficha del grupo (al pasar el ratón) ----------
@@ -61,20 +76,27 @@ export async function renderHorarios(view, ctx) {
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const editor = ctx.edita('ac_calendario');
-  const [todosGrupos, profes, aulas, alumnos, ls] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas()]);
+  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => [])]);
   if (profSel && !profes.some((p) => p.id === profSel)) profSel = '';
   const propio = !ctx.ve('ac_calendario');
   const yo = propio ? ctx.miProfesora(profes) : null;
   const grupos = todosGrupos;
+  const bloqueos = bloqueosTodos.filter((b) => !b.curso_id || b.curso_id === curso.id);
   const pPor = new Map(profes.map((p) => [p.id, p])); const aPor = new Map(aulas.map((a) => [a.id, a]));
   const aluPor = new Map(alumnos.map((a) => [a.id, a]));
   const activos = (g) => g.miembros.filter((m) => !m.fecha_baja);
-  const alumnosDe = (g) => activos(g).map((m) => aluPor.get(m.alumno_id)).filter(Boolean).sort((a, b) => nombreAlumno(a).localeCompare(nombreAlumno(b), 'es'));
+  const ordenNombre = (a, b) => a.n.localeCompare(b.n, 'es');
+  // alumnos de un grupo (todos o solo los que vienen el día d), con el nombre tal y como está en la base de datos
+  const alumnosDe = (g, d) => activos(g).filter((m) => !d || !m.dias?.length || m.dias.includes(d)).map((m) => ({ m, a: aluPor.get(m.alumno_id) })).filter((x) => x.a).map((x) => ({ ...x, n: nombreAlumno(x.a) })).sort(ordenNombre);
+  const nombrePend = (p) => (p.alumno_id && aluPor.get(p.alumno_id) ? nombreAlumno(aluPor.get(p.alumno_id)) : p.nombre || '—');
+  const pendientesDe = (g, tipo, d) => (g.pendientes || []).filter((p) => p.tipo === tipo && (!d || !p.dias?.length || p.dias.includes(d))).sort((a, b) => a.orden - b.orden || nombrePend(a).localeCompare(nombrePend(b), 'es'));
   // quien solo ve «lo suyo» no ve los alumnos de grupos ajenos (la base de datos no se los da)
   const veMiembros = (g) => !propio || (yo && (g.profesora_id === yo.id || g.sesiones.some((s) => s.profesora_id === yo.id)));
-  const sesiones = grupos.filter((g) => g.activo).flatMap((g) => g.sesiones.map((s) => ({ g, s, prof: s.profesora_id || g.profesora_id || null, aula: s.aula_id || g.aula_id || null, ini: aMin(s.hora_inicio), fin: aMin(s.hora_fin) })));
+  const aSes = (g, s) => ({ g, s, prof: s.profesora_id || g.profesora_id || null, aula: s.aula_id || g.aula_id || null, ini: aMin(s.hora_inicio), fin: aMin(s.hora_fin) });
+  const sesiones = grupos.filter((g) => g.activo).flatMap((g) => g.sesiones.map((s) => aSes(g, s)));
+  const cerradas = grupos.filter((g) => !g.activo).flatMap((g) => g.sesiones.map((s) => aSes(g, s)));
   const recargar = () => { refrescar(); };
-  const cont = h('div', { class: 'ac-cal-cont' });
+  const cont = h('div');
   const aviso = h('div');
   const barra = h('div', { class: 'ac-barra' });
   const avisoH = crearAviso({
@@ -82,28 +104,31 @@ export async function renderHorarios(view, ctx) {
     limpiar: () => { profSel = ''; busca = ''; diaSel = 0; pintar(); },
   });
   const modo = () => (vista === 'aula' ? 'aula' : 'profesora');
-  const colorDe = (x) => (color === 'profesora' ? pPor.get(x.prof)?.color || '#8c8a81' : color === 'nivel' ? colorNivel(x.g.nivel) || colorGrupo(x.g) : colorGrupo(x.g));
+  const colorDe = (x) => (color === 'profesora' ? pPor.get(x.prof)?.color || '#8c8a81' : color === 'nivel' ? colorDeNivel(x.g) : colorGrupo(x.g));
+  const etiqueta = (g) => [g.modalidad, nivelCorto(g.nivel)].filter(Boolean).join(' ');
 
   const seg = h('div', { class: 'segmented', role: 'tablist' }, [['franjas', 'Por franjas'], ['parrilla', 'Parrilla semanal'], ['profesora', 'Por profesora'], ['aula', 'Uso de aulas']].map(([k, l]) =>
     h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); pintar(); } }, l)));
 
   // ---------- ficha que sale al pasar el ratón ----------
   function ficha(x) {
-    const g = x.g; const al = veMiembros(g) ? alumnosDe(g) : null;
+    const g = x.g; const al = veMiembros(g) ? alumnosDe(g, x.s.dia) : null; const altas = pendientesDe(g, 'alta', x.s.dia); const esp = pendientesDe(g, 'espera', x.s.dia);
     return [
-      h('div', { class: 'ac-pop-cab', style: `--c:${colorGrupo(g)}` }, h('strong', {}, g.nombre), h('span', { class: 'small muted' }, [g.modalidad, g.nivel].filter(Boolean).join(' · '))),
+      h('div', { class: 'ac-pop-cab', style: `--c:${colorDeNivel(g)}` }, h('strong', {}, g.nombre), h('span', { class: 'small muted' }, [g.modalidad, g.nivel].filter(Boolean).join(' · '))),
       h('div', { class: 'ac-pop-meta small' },
         h('div', {}, `${DIAS[x.s.dia]} ${hhmm(x.s.hora_inicio)}–${hhmm(x.s.hora_fin)}`),
         h('div', {}, `Profesora: ${pPor.get(x.prof)?.nombre || 'sin asignar'} · Aula: ${aPor.get(x.aula)?.nombre || 'sin asignar'}`),
         g.anios_nacimiento ? h('div', {}, `Nacidos: ${g.anios_nacimiento}`) : null,
         h('div', { class: 'muted' }, `Semana: ${sesionesTexto(g)}`)),
-      al ? h('div', { class: 'ac-pop-al' }, h('div', { class: 'small muted' }, `${al.length}/${g.capacidad} alumnos`), h('ol', { class: al.length > 10 ? 'dos' : '' }, al.map((a) => h('li', {}, nombreAlumno(a))))) : h('div', { class: 'small muted' }, 'Los alumnos de este grupo no son tuyos.'),
+      al ? h('div', { class: 'ac-pop-al' }, h('div', { class: 'small muted' }, `${al.length + altas.length}/${g.capacidad ?? '—'} alumnos este día`),
+        h('ol', { class: al.length + altas.length > 10 ? 'dos' : '' }, al.map((a) => h('li', {}, a.n)), altas.map((p) => h('li', { class: 'ac-amarillo' }, nombrePend(p)))),
+        esp.length ? h('div', { class: 'small' }, h('strong', {}, 'Lista de espera: '), esp.map(nombrePend).join(', ')) : null) : h('div', { class: 'small muted' }, 'Los alumnos de este grupo no son tuyos.'),
     ];
   }
 
   // ---------- mover una sesión ----------
   async function mover(id, dia, ini, recurso, fin) {
-    const x = sesiones.find((q) => q.s.id === id); if (!x) return;
+    const x = [...sesiones, ...cerradas].find((q) => q.s.id === id); if (!x) return;
     const parche = { dia, hora_inicio: aHora(ini), hora_fin: aHora(fin ?? ini + (x.fin - x.ini)) };
     if (recurso && recurso !== TODOS) {
       if (modo() === 'profesora') parche.profesora_id = recurso === (x.g.profesora_id || null) ? null : recurso;
@@ -111,79 +136,123 @@ export async function renderHorarios(view, ctx) {
     }
     try { await api.upd('ac_sesiones', id, parche); toast('Sesión movida'); recargar(); } catch (ex) { toast('No se ha movido: ' + ex.message, 'error'); }
   }
+  let agarre = 0; // minutos entre el inicio de la sesión y el punto por el que se ha cogido (para soltarla donde se ve)
   const arrastrable = (el, x) => {
     if (!editor) return;
     el.setAttribute('draggable', 'true');
-    el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', x.s.id); e.dataTransfer.effectAllowed = 'move'; el.classList.add('arrastrando'); });
+    el.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('text/plain', x.s.id); e.dataTransfer.effectAllowed = 'move'; el.classList.add('arrastrando');
+      agarre = el.classList.contains('ac-cal-ses') ? Math.max(0, Math.round((e.clientY - el.getBoundingClientRect().top) / PX) * PASO) : 0;
+    });
     el.addEventListener('dragend', () => el.classList.remove('arrastrando'));
   };
   const soltable = (el, alSoltar) => {
     if (!editor) return;
     el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop'); });
     el.addEventListener('dragleave', () => el.classList.remove('drop'));
-    el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drop'); const id = e.dataTransfer.getData('text/plain'); if (id) alSoltar(id); });
+    el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drop'); const id = e.dataTransfer.getData('text/plain'); if (id) alSoltar(id, e); });
   };
 
-  // ---------- 1) por franjas (como el Excel) ----------
+  // ---------- 1) por franjas, en cascada como el Excel ----------
   function franjas() {
     const q = norm(busca);
-    const visibles = sesiones.filter((x) => (!diaSel || x.s.dia === diaSel) && (!profSel || x.prof === profSel)
-      && (!q || norm(x.g.nombre).includes(q) || (veMiembros(x.g) && alumnosDe(x.g).some((a) => norm(nombreAlumno(a)).includes(q)))));
-    if (!visibles.length) return h('div', { class: 'card empty' }, sesiones.length ? 'Ninguna sesión coincide con el filtro.' : 'Todavía no hay sesiones. Crea grupos con sus sesiones en «Grupos».');
-    const mapa = new Map();
-    for (const x of visibles) { const k = `${x.s.dia}|${x.ini}|${x.fin}`; if (!mapa.has(k)) mapa.set(k, { dia: x.s.dia, ini: x.ini, fin: x.fin, xs: [] }); mapa.get(k).xs.push(x); }
-    const bloques = [...mapa.values()].sort((a, b) => a.dia - b.dia || a.ini - b.ini || a.fin - b.fin);
-    const dias = [...new Set(bloques.map((b) => b.dia))];
-    return h('div', { class: 'ac-fr' }, dias.map((d) => h('section', { class: 'ac-fr-dia' }, h('h3', { class: 'ac-fr-dia-t' }, DIAS[d]),
-      bloques.filter((b) => b.dia === d).map((b) => {
-        const bloque = h('div', { class: 'ac-fr-bloque' },
-          h('div', { class: 'ac-fr-hora' }, h('strong', {}, `${aHora(b.ini)} – ${aHora(b.fin)}`), h('span', { class: 'small muted' }, `${b.xs.length} grupo${b.xs.length === 1 ? '' : 's'}`)),
-          h('div', { class: 'ac-fr-grupos' }, b.xs.sort((x, y) => x.g.nombre.localeCompare(y.g.nombre, 'es', { numeric: true })).map((x) => tarjeta(x, q))));
-        soltable(bloque, (id) => mover(id, b.dia, b.ini, TODOS, b.fin));
-        return bloque;
-      }))));
+    const base = verCerrados ? [...sesiones, ...cerradas] : sesiones;
+    const visibles = base.filter((x) => (hoja === 'todos' || hojaDe(x.g) === hoja) && (!diaSel || x.s.dia === diaSel) && (!profSel || x.prof === profSel)
+      && (!q || norm(x.g.nombre).includes(q) || (veMiembros(x.g) && alumnosDe(x.g).some((a) => norm(a.n).includes(q))) || (x.g.pendientes || []).some((p) => norm(nombrePend(p)).includes(q))));
+    if (!visibles.length) return h('div', { class: 'card empty' }, base.length ? 'Ninguna sesión coincide con el filtro.' : 'Todavía no hay sesiones. Crea grupos con sus sesiones en «Grupos».');
+    const dias = diaSel ? [diaSel] : ORDEN_DIAS.filter((d) => d <= 5 || visibles.some((x) => x.s.dia === d));
+    const turnos = [...new Set(visibles.map((x) => x.ini))].sort((a, b) => a - b);
+    const out = h('div', { class: 'ac-cas', style: `--cols:${dias.length}` },
+      h('div', { class: 'ac-cas-cab' }, dias.map((d) => h('div', { class: 'ac-cas-dia' }, DIAS[d]))));
+    turnos.forEach((t, i) => {
+      const xs = visibles.filter((x) => x.ini === t);
+      const fin = Math.max(...xs.map((x) => x.fin));
+      out.append(h('div', { class: 'ac-cas-turno' }, h('strong', {}, `${aHora(t)} – ${aHora(fin)}`), h('span', { class: 'small' }, ` · ${['Primer', 'Segundo', 'Tercer', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo'][i] || `${i + 1}.º`} turno · ${new Set(xs.map((x) => x.g.id)).size} grupo(s)`)));
+      const fila = h('div', { class: 'ac-cas-fila' });
+      for (const d of dias) {
+        const celda = h('div', { class: 'ac-fr-bloque', 'data-dia': d, 'data-min': t },
+          xs.filter((x) => x.s.dia === d).sort((a, b) => a.g.nombre.localeCompare(b.g.nombre, 'es', { numeric: true })).map((x) => tarjeta(x, q)));
+        soltable(celda, (id) => { const x = [...sesiones, ...cerradas].find((y) => y.s.id === id); if (x) mover(id, d, t, TODOS); });
+        fila.append(celda);
+      }
+      out.append(fila);
+    });
+    return out;
   }
   function tarjeta(x, q) {
-    const g = x.g; const ve = veMiembros(g); const al = ve ? alumnosDe(g) : [];
-    const p = pPor.get(x.prof); const n = ve ? activos(g).length : null;
-    const el = h('article', { class: 'ac-fr-card', style: `--c:${colorDe(x)}` },
+    const g = x.g; const d = x.s.dia; const ve = veMiembros(g);
+    const al = ve ? alumnosDe(g, d) : []; const altas = pendientesDe(g, 'alta', d); const esp = pendientesDe(g, 'espera', d);
+    const p = pPor.get(x.prof); const n = al.length + altas.length; const cap = Number(g.capacidad) || 0;
+    const hit = (s) => (q && norm(s).includes(q) ? ' hit' : '');
+    const filas = [];
+    al.forEach((a) => filas.push(h('li', { class: 'ac-fr-a' + hit(a.n), title: a.m.dias?.length ? `Solo ${a.m.dias.map((k) => DIAS[k]).join(' y ')}` : '' }, a.n, a.m.dias?.length ? h('small', { class: 'muted' }, ` (${a.m.dias.map((k) => DIAS_CORTO[k]).join('-')})`) : null)));
+    altas.forEach((pe) => filas.push(h('li', { class: 'ac-fr-a ac-amarillo' + hit(nombrePend(pe)) + (editor ? ' ed' : ''), title: 'Apuntado a mano: falta terminar la inscripción', onclick: editor ? () => abrirPendiente(g, pe) : null }, nombrePend(pe))));
+    for (let k = n; k < cap; k++) filas.push(h('li', { class: 'vacio' }, ''));
+    if (cap && filas.length >= cap) filas[cap - 1].classList.add('ac-cap-fin'); // línea roja: hasta aquí caben
+    const el = h('article', { class: 'ac-fr-card' + (g.activo ? '' : ' cerrado'), style: `--c:${colorDe(x)}` },
       h('header', { class: 'ac-fr-cab' }, h('strong', { class: 'ac-fr-nombre', title: 'Abrir la ficha del grupo', onclick: () => abrirFicha(g) }, g.nombre),
-        n === null ? null : pill(`${n}/${g.capacidad}`, n > g.capacidad ? 'warn' : n === g.capacidad ? 'ok' : 'off'),
+        h('span', { class: 'small' }, `${DIAS[d]} ${aHora(x.ini)}-${aHora(x.fin)}`),
         editor ? h('button', { class: 'btn small ghost ac-fr-ed', type: 'button', title: 'Editar esta sesión (hora, profesora, aula)', onclick: (e) => { e.stopPropagation(); abrirSesion(x); } }, '✎') : null),
       h('div', { class: 'ac-fr-meta small' },
         h('span', {}, p ? h('span', {}, h('span', { class: 'ac-punto', style: `background:${p.color}` }), p.nombre) : h('span', { class: 'muted' }, 'sin profesora')),
-        aPor.get(x.aula) ? h('span', {}, `Aula ${aPor.get(x.aula).nombre}`) : null,
-        g.nivel ? h('span', {}, `Nivel ${g.nivel}`) : null, g.anios_nacimiento ? h('span', {}, g.anios_nacimiento) : null),
-      ve ? h('ol', { class: 'ac-fr-alu' }, al.length ? al.map((a) => h('li', { class: q && norm(nombreAlumno(a)).includes(q) ? 'hit' : '' }, nombreAlumno(a))) : h('li', { class: 'muted vacio' }, 'Sin alumnos')) : h('div', { class: 'small muted' }, 'Alumnos no visibles'));
+        g.anios_nacimiento ? h('span', {}, g.anios_nacimiento) : null,
+        g.nivel ? h('span', { class: 'ac-niv', style: `background:${colorDeNivel(g)}` }, nivelCorto(g.nivel)) : null,
+        aPor.get(x.aula) ? h('span', {}, aPor.get(x.aula).nombre) : null,
+        ve ? pill(`${n}/${cap || '—'}`, cap && n > cap ? 'warn' : cap && n === cap ? 'ok' : 'off') : null,
+        g.activo ? null : h('span', { class: 'pill off' }, 'no abierto')),
+      ve ? h('ol', { class: 'ac-fr-alu' }, filas.length ? filas : h('li', { class: 'muted vacio' }, 'Sin alumnos')) : h('div', { class: 'small muted' }, 'Alumnos no visibles'),
+      editor && ve ? h('button', { class: 'btn small ghost ac-fr-mas', type: 'button', title: 'Apuntar a mano a un alumno nuevo mientras trae la ficha (sale en amarillo)', onclick: () => abrirPendiente(g, null, 'alta', d) }, '+ Alumno') : null,
+      ve ? h('div', { class: 'ac-espera' },
+        h('div', { class: 'ac-espera-cab small' }, h('span', {}, 'Lista de espera'), h('span', {}, 'Tel.'), h('span', {}, 'Nuevo/cambio'),
+          editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Añadir a la lista de espera', onclick: () => abrirPendiente(g, null, 'espera', d) }, '+') : null),
+        esp.map((pe) => h('div', { class: 'ac-espera-f small' + hit(nombrePend(pe)) + (editor ? ' ed' : ''), onclick: editor ? () => abrirPendiente(g, pe) : null },
+          h('span', {}, nombrePend(pe)), h('span', {}, pe.telefono || ''), h('span', {}, pe.nota || '')))) : null);
     arrastrable(el, x);
     return el;
   }
   const abrirFicha = (g) => { ocultarPop(); abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar }); };
 
-  // ---------- 2) parrilla semanal (chips) ----------
-  function parrilla() {
-    const lista = sesiones.filter((x) => !profSel || x.prof === profSel);
-    const inicios = new Set(lista.map((x) => x.ini));
-    if (todasHoras) for (let m = 8 * 60; m <= 21 * 60; m += 30) inicios.add(m);
-    if (!inicios.size) return h('div', { class: 'card empty' }, 'Añade sesiones a los grupos para ver la parrilla.');
-    const dias = [1, 2, 3, 4, 5, 6];
-    const filas = [...inicios].sort((a, b) => a - b);
-    const chip = (x) => {
-      const el = h('span', { class: 'ac-chip' + (editor ? ' ed' : ''), style: `--c:${colorDe(x)}`, onclick: () => abrirSesion(x) }, x.g.nombre, x.fin - x.ini !== 60 ? h('small', {}, ` ${x.fin - x.ini}'`) : null);
-      arrastrable(el, x); conInfo(el, () => ficha(x));
-      return el;
+  // ---------- alumno apuntado a mano / lista de espera ----------
+  function abrirPendiente(g, p, tipo0 = 'espera', dia0) {
+    const diasG = [...new Set(g.sesiones.map((s) => s.dia))].sort((a, b) => a - b);
+    const d = drawer({ titulo: p ? nombrePend(p) : tipo0 === 'alta' ? `Apuntar a mano · ${g.nombre}` : `Lista de espera · ${g.nombre}`, ancho: 480 });
+    const dias0 = p ? (p.dias?.length ? p.dias : diasG) : diasG;
+    const F = {
+      tipo: sel([['alta', 'Apuntado a mano en el grupo (amarillo)'], ['espera', 'Lista de espera']], p?.tipo || tipo0),
+      alumno: sel(alumnos.filter((a) => a.estado !== 'BAJA' || a.id === p?.alumno_id).map((a) => [a.id, nombreAlumno(a)]).sort((a, b) => a[1].localeCompare(b[1], 'es')), p?.alumno_id || '', { vacio: '— Todavía sin ficha —' }),
+      nombre: h('input', { type: 'text', value: p?.nombre || '', placeholder: 'Nombre y apellidos' }),
+      tel: h('input', { type: 'text', value: p?.telefono || '' }),
+      nota: h('input', { type: 'text', value: p?.nota || '', placeholder: 'Nuevo, cambio, 2.º día…' }),
+      dias: diasG.map((k) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', value: k, checked: dias0.includes(k) }), ` ${DIAS[k]}`)),
     };
-    const celda = (m, d) => {
-      const td = h('td', { class: 'ac-pcelda', 'data-dia': d, 'data-min': m }, lista.filter((x) => x.s.dia === d && x.ini === m).sort((a, b) => a.g.nombre.localeCompare(b.g.nombre, 'es', { numeric: true })).map(chip));
-      soltable(td, (id) => mover(id, d, m, TODOS));
-      return td;
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Dónde', F.tipo, { full: true }), campo('Alumno (si ya tiene ficha)', F.alumno, { full: true }), campo('Nombre', F.nombre, { full: true }),
+      campo('Teléfono', F.tel), campo('Nuevo/cambio', F.nota), diasG.length > 1 ? campo('Días', h('div', { class: 'ac-fila' }, F.dias), { full: true }) : null),
+      h('p', { class: 'small muted' }, 'Los apuntados a mano cuentan en el grupo y salen en amarillo hasta que se termina la inscripción. Cuando el alumno ya tenga su ficha, elígelo arriba y pulsa «Pasar al grupo».'));
+    if (dia0 && !p && diasG.length > 1) F.dias.forEach((l) => { l.querySelector('input').checked = true; });
+    const valores = () => {
+      const dias = F.dias.filter((l) => l.querySelector('input').checked).map((l) => Number(l.querySelector('input').value));
+      return { tipo: F.tipo.value, alumno_id: F.alumno.value || null, nombre: F.nombre.value.trim() || null, telefono: F.tel.value.trim() || null, nota: F.nota.value.trim() || null, dias: !dias.length || dias.length === diasG.length ? null : dias };
     };
-    return h('div', { class: 'table-wrap card-tabla' }, h('table', { class: 'data ac-parrilla' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Hora'), dias.map((d) => h('th', {}, DIAS[d])))),
-      h('tbody', {}, filas.map((m) => h('tr', {}, h('th', {}, aHora(m)), dias.map((d) => celda(m, d)))))));
+    const guardar = guardarBoton('Guardar', async () => {
+      const v = valores();
+      if (!v.alumno_id && !v.nombre) { toast('Escribe el nombre o elige el alumno.', 'error'); return; }
+      try { p ? await api.upd('ac_grupo_pendientes', p.id, v) : await api.ins('ac_grupo_pendientes', { grupo_id: g.id, orden: (g.pendientes || []).length + 1, ...v }); toast('Guardado'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+    });
+    const pasar = p ? h('button', { class: 'btn', type: 'button', title: 'Lo apunta como alumno del grupo y lo quita de aquí', onclick: async () => {
+      const v = valores();
+      if (!v.alumno_id) { toast('Primero elige el alumno (su ficha) en el desplegable.', 'error'); return; }
+      try {
+        const ya = g.miembros.find((m) => m.alumno_id === v.alumno_id);
+        if (ya) await api.upd('ac_alumno_grupo', ya.id, { fecha_baja: null, dias: v.dias });
+        else await api.ins('ac_alumno_grupo', { alumno_id: v.alumno_id, grupo_id: g.id, fecha_alta: new Date().toISOString().slice(0, 10), dias: v.dias });
+        await api.del('ac_grupo_pendientes', p.id); toast('Pasado al grupo'); d.cerrar(); recargar();
+      } catch (ex) { toast('No se ha podido: ' + ex.message, 'error'); }
+    } }, 'Pasar al grupo') : null;
+    const quitar = p ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmar({ titulo: 'Quitar', texto: nombrePend(p), ok: 'Quitar', peligro: true })) { try { await api.del('ac_grupo_pendientes', p.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } } }, 'Quitar') : h('span');
+    d.pie.append(quitar, h('div', { class: 'ac-fila' }, pasar, guardar));
   }
 
-  // ---------- 3) rejillas de tiempo (por profesora / por aula) ----------
+  // ---------- 2-4) rejillas de tiempo, rellenas de inicio a fin ----------
   function solapes(lista) {
     const out = new Set();
     for (let i = 0; i < lista.length; i++) for (let j = i + 1; j < lista.length; j++) { const a = lista[i], b = lista[j]; if (a.s.dia === b.s.dia && a.ini < b.fin && b.ini < a.fin) { out.add(a); out.add(b); } }
@@ -202,64 +271,124 @@ export async function renderHorarios(view, ctx) {
     }
     return info;
   }
-  function rejilla(titulo, lista, recurso, extra) {
-    if (!lista.length && !(editor && recurso)) return null;
-    const min = Math.min(14 * 60, ...lista.map((x) => Math.floor(x.ini / 30) * 30)); const max = Math.max(21 * 60, ...lista.map((x) => Math.ceil(x.fin / 30) * 30));
-    const filas = (max - min) / 30; const choque = solapes(lista); const car = carriles(lista);
-    const dias = lista.some((x) => x.s.dia === 6) ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
-    const g = h('div', { class: 'ac-cal', style: `grid-template-columns: 42px repeat(${dias.length}, minmax(0, 1fr)); grid-template-rows: 24px repeat(${filas}, 20px)` }, h('div', { class: 'ac-cal-h' }),
-      dias.map((d, i) => h('div', { class: 'ac-cal-h', style: `grid-column:${i + 2}` }, DIAS[d])));
-    for (let r = 0; r < filas; r++) {
-      const m = min + r * 30;
-      g.append(h('div', { class: 'ac-cal-hora', style: `grid-row:${r + 2}` }, m % 60 === 0 ? aHora(m) : ''));
+  const fila = (m, min) => Math.round((m - min) / PASO) + 2;
+  function rejilla(titulo, lista, recurso, { extra, bloq = [], prof = null, clase = '', rango } = {}) {
+    if (!lista.length && !(editor && recurso) && !bloq.length) return null;
+    const todos = [...lista.map((x) => [x.ini, x.fin]), ...bloq.map((b) => [aMin(b.hora_inicio), aMin(b.hora_fin)])];
+    const min = rango ? rango[0] : Math.min(14 * 60, ...todos.map(([a]) => Math.floor(a / 30) * 30)); const max = rango ? rango[1] : Math.max(21 * 60, ...todos.map(([, b]) => Math.ceil(b / 30) * 30));
+    const filas = (max - min) / PASO; const choque = solapes(lista); const car = carriles(lista);
+    const fueraHora = new Set(lista.filter((x) => bloq.some((b) => b.dia === x.s.dia && aMin(b.hora_inicio) < x.fin && x.ini < aMin(b.hora_fin))));
+    const dias = lista.some((x) => x.s.dia === 6) || bloq.some((b) => b.dia === 6) ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+    const g = h('div', { class: 'ac-cal', style: `grid-template-columns: 42px repeat(${dias.length}, minmax(0, 1fr)); grid-template-rows: 24px repeat(${filas}, ${PX}px)` }, h('div', { class: 'ac-cal-h' }),
+      dias.map((d, i) => h('div', { class: 'ac-cal-h', style: `grid-column:${i + 2}` }, clase.includes('excel') && !clase.includes('sin-aula') ? DIAS_CORTO[d] : DIAS[d])));
+    for (let m = min; m < max; m += 30) {
+      const r = fila(m, min);
+      g.append(h('div', { class: 'ac-cal-hora' + (m % 60 ? ' media' : ''), style: `grid-row:${r} / span 6` }, m % 60 === 0 ? aHora(m) : ''));
       dias.forEach((d, i) => {
-        const c = h('div', { class: 'ac-cal-vacio' + (editor ? ' ed' : ''), style: `grid-column:${i + 2}; grid-row:${r + 2}`, 'data-dia': d, 'data-min': m, onclick: editor ? () => abrirSesion(null, { dia: d, ini: m, recurso }) : null });
-        if (recurso !== null) soltable(c, (id) => mover(id, d, m, recurso));
+        const c = h('div', { class: 'ac-cal-vacio' + (m % 60 ? ' media' : '') + (editor ? ' ed' : ''), style: `grid-column:${i + 2}; grid-row:${r} / span 6`, 'data-dia': d, 'data-min': m,
+          onclick: editor ? () => (modoBloq && prof ? abrirBloqueo(prof, null, { dia: d, ini: m }) : abrirSesion(null, { dia: d, ini: m, recurso })) : null });
+        if (recurso !== null) soltable(c, (id, e) => { const off = Math.round((e.offsetY || 0) / PX) * PASO - agarre; mover(id, d, Math.max(min, Math.round((m + off) / PASO) * PASO), recurso); });
         g.append(c);
       });
     }
+    for (const b of bloq) {
+      const i = dias.indexOf(b.dia); if (i < 0) continue;
+      g.append(h('div', { class: 'ac-cal-bloq' + (editor ? ' ed' : ''), title: `No disponible ${hhmm(b.hora_inicio)}–${hhmm(b.hora_fin)}${b.nota ? ` · ${b.nota}` : ''}`,
+        style: `grid-column:${i + 2}; grid-row:${fila(aMin(b.hora_inicio), min)} / ${fila(aMin(b.hora_fin), min)}`, onclick: editor && prof ? (e) => { e.stopPropagation(); abrirBloqueo(prof, b); } : null }, b.nota || 'No disponible'));
+    }
     for (const x of lista) {
       const i = dias.indexOf(x.s.dia); if (i < 0) continue;
-      const el = h('div', { class: 'ac-cal-ses' + (choque.has(x) ? ' choque' : '') + (editor ? ' ed' : ''),
-        style: `grid-column:${i + 2}; grid-row:${(x.ini - min) / 30 + 2} / ${(x.fin - min) / 30 + 2}; --c:${colorDe(x)}; justify-self:start; width:calc(${100 / car.get(x).n}% - 2px); margin-left:${(100 / car.get(x).n) * car.get(x).lane}%`,
+      const c = car.get(x);
+      const el = h('div', { class: 'ac-cal-ses' + (choque.has(x) || fueraHora.has(x) ? ' choque' : '') + (editor ? ' ed' : '') + (x.g.activo ? '' : ' cerrado'),
+        style: `grid-column:${i + 2}; grid-row:${fila(x.ini, min)} / ${fila(x.fin, min)}; --c:${colorDe(x)}; justify-self:start; width:calc(${100 / c.n}% - 2px); margin-left:${(100 / c.n) * c.lane}%`,
+        title: fueraHora.has(x) ? 'Esta clase cae en horas no disponibles de la profesora' : '',
         onclick: (e) => { e.stopPropagation(); abrirSesion(x, { recurso }); } },
-      h('strong', {}, x.g.nombre), h('span', {}, modo() === 'profesora' ? (aPor.get(x.aula)?.nombre || '') : (pPor.get(x.prof)?.nombre || '')));
+      h('strong', {}, x.g.nombre),
+      h('span', { class: 'ac-cal-niv' }, h('i', { style: `background:${colorDeNivel(x.g)}` }), [nivelCorto(x.g.nivel), `${aHora(x.ini)}-${aHora(x.fin)}`].filter(Boolean).join(' · ')),
+      h('span', {}, recurso === TODOS ? [pPor.get(x.prof)?.nombre, aPor.get(x.aula)?.nombre].filter(Boolean).join(' · ') : modo() === 'profesora' ? (aPor.get(x.aula)?.nombre || '') : (pPor.get(x.prof)?.nombre || '')));
       arrastrable(el, x); conInfo(el, () => ficha(x));
       g.append(el);
     }
     const total = lista.reduce((a, x) => a + (x.fin - x.ini), 0);
-    return h('div', { class: 'card ac-cal-card' }, h('h3', { class: 'sub-titulo' }, titulo, h('span', { class: 'ac-horas small' }, extra ? extra(total) : horasTxt(total)),
-      choque.size ? h('span', { class: 'pill warn', style: 'margin-left:8px' }, `${Math.max(1, choque.size / 2 | 0)} solape(s)`) : null), g);
+    return h('div', { class: 'card ac-cal-card ' + clase }, h('h3', { class: 'sub-titulo' }, titulo, h('span', { class: 'ac-horas small' }, extra ? extra(total) : horasTxt(total)),
+      choque.size ? h('span', { class: 'pill warn', style: 'margin-left:8px' }, `${Math.max(1, choque.size / 2 | 0)} solape(s)`) : null,
+      fueraHora.size ? h('span', { class: 'pill warn', style: 'margin-left:8px' }, `${fueraHora.size} en horas no disponibles`) : null,
+      editor && prof ? h('button', { class: 'btn small ghost', type: 'button', style: 'margin-left:auto', title: 'Marcar horas en que no está disponible (salen en gris oscuro)', onclick: () => abrirBloqueo(prof, null, {}) }, '+ No disponible') : null), g);
   }
-  function rejillas() {
+
+  function parrilla() {
+    const lista = sesiones.filter((x) => !profSel || x.prof === profSel);
+    if (!lista.length) return h('div', { class: 'card empty' }, 'Añade sesiones a los grupos para ver la parrilla.');
+    return rejilla('Semana completa', lista, TODOS, { clase: 'ancha ac-parrilla', extra: () => `${new Set(lista.map((x) => x.g.id)).size} grupos` });
+  }
+
+  function porProfesora() {
     const tarjetas = []; let hayChoque = false;
-    if (modo() === 'profesora') {
-      for (const p of profes.filter((x) => x.activa)) {
-        const l = sesiones.filter((x) => x.prof === p.id);
-        const r = rejilla(p.nombre, l, p.id, (m) => (p.horas_semana ? `${horasTxt(m)} / ${p.horas_semana.toLocaleString?.('es-ES') ?? p.horas_semana} h` : horasTxt(m)));
-        if (r) tarjetas.push(r); if (solapes(l).size) hayChoque = true;
-      }
-      const sin = sesiones.filter((x) => !x.prof); const r = rejilla('Sin profesora asignada', sin, null); if (r) tarjetas.push(r);
-    } else {
-      for (const a of aulas.filter((x) => x.activa)) { const l = sesiones.filter((x) => x.aula === a.id); const r = rejilla(a.nombre, l, a.id); if (r) tarjetas.push(r); if (solapes(l).size) hayChoque = true; }
-      const sin = sesiones.filter((x) => !x.aula); const r = rejilla('Sin aula asignada', sin, null); if (r) tarjetas.push(r);
+    for (const p of profes.filter((x) => x.activa)) {
+      const l = sesiones.filter((x) => x.prof === p.id); const bl = bloqueos.filter((b) => b.profesora_id === p.id);
+      const r = rejilla(p.nombre, l, p.id, { bloq: bl, prof: p, extra: (m) => (p.horas_semana ? `${horasTxt(m)} / ${p.horas_semana.toLocaleString?.('es-ES') ?? p.horas_semana} h` : horasTxt(m)) });
+      if (r) tarjetas.push(r); if (solapes(l).size) hayChoque = true;
     }
-    clear(aviso, hayChoque ? h('div', { class: 'banner warn' }, `Hay sesiones solapadas (marcadas en rojo): ${modo() === 'profesora' ? 'una profesora con dos clases a la vez' : 'dos grupos en la misma aula a la vez'}.`) : null);
-    return tarjetas.length ? tarjetas : h('div', { class: 'card empty' }, 'Todavía no hay profesoras, aulas ni sesiones. Créalas en «Grupos».');
+    const sin = sesiones.filter((x) => !x.prof || !pPor.get(x.prof)?.activa); const r = rejilla('Sin profesora asignada', sin, null); if (r) tarjetas.push(r);
+    clear(aviso, hayChoque ? h('div', { class: 'banner warn' }, 'Hay sesiones solapadas (marcadas en rojo): una profesora con dos clases a la vez.') : null);
+    return tarjetas.length ? h('div', { class: 'ac-cal-cont' }, tarjetas) : h('div', { class: 'card empty' }, 'Todavía no hay profesoras ni sesiones. Créalas en «Grupos».');
+  }
+
+  // ---------- uso de aulas (como el Excel) ----------
+  function usoAulas() {
+    const act = aulas.filter((a) => a.activa);
+    const todos = sesiones.map((x) => [x.ini, x.fin]);
+    const rango = [Math.min(10 * 60, ...todos.map(([a]) => Math.floor(a / 30) * 30)), Math.max(21 * 60, ...todos.map(([, b]) => Math.ceil(b / 30) * 30))];
+    // ocupación: cuántos grupos hay a la vez en cada media hora frente al número de aulas
+    const dias = [1, 2, 3, 4, 5];
+    const cuenta = (d, m) => sesiones.filter((x) => x.s.dia === d && x.ini < m + 30 && m < x.fin);
+    const ocup = h('div', { class: 'card ac-ocup' }, h('h3', { class: 'sub-titulo' }, 'Ocupación', h('span', { class: 'small muted' }, ` grupos a la vez / ${act.length} aulas · verde: caben más · ámbar: justo · rojo: no caben`)),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'data ac-ocup-t' }, h('thead', {}, h('tr', {}, h('th', {}, ''), dias.map((d) => h('th', {}, DIAS[d])))),
+        h('tbody', {}, (() => { const out = []; for (let m = rango[0]; m < rango[1]; m += 30) {
+          const fs = dias.map((d) => cuenta(d, m)); if (!fs.some((l) => l.length)) continue;
+          out.push(h('tr', {}, h('th', {}, `${aHora(m)}`), fs.map((l) => { const n = l.length; const cls = !n ? '' : n < act.length ? 'ok' : n === act.length ? 'justo' : 'mal';
+            const td = h('td', { class: 'ac-ocup-c ' + cls }, n ? `${n}/${act.length}` : ''); if (n) conInfo(td, () => [h('strong', {}, `${n} grupo(s) a la vez`), h('ul', { class: 'small' }, l.map((x) => h('li', {}, `${x.g.nombre} · ${aPor.get(x.aula)?.nombre || 'sin aula'}`)))]); return td; })));
+        } return out; })()))));
+    const tarjetas = act.map((a) => rejilla(a.nombre, sesiones.filter((x) => x.aula === a.id), a.id, { clase: 'excel', rango, extra: (m) => horasTxt(m) }));
+    const sin = sesiones.filter((x) => !x.aula || !aPor.get(x.aula)?.activa);
+    const rs = rejilla('Sin aula (Kids en rotación y el resto por asignar)', sin, null, { clase: 'excel sin-aula', rango });
+    return [h('p', { class: 'small muted' }, 'Arrastra un grupo de «Sin aula» a un aula para probar si cabe; clic en un grupo para cambiar su aula. Los Kids rotan por las aulas: de momento no se asignan.'),
+      ocup, act.length ? h('div', { class: 'ac-aulas-cont' }, tarjetas.filter(Boolean)) : h('div', { class: 'card empty' }, 'No hay aulas: créalas en «Grupos» › «Profesoras y aulas».'), rs];
+  }
+
+  // ---------- horas no disponibles de una profesora ----------
+  function abrirBloqueo(p, b, { dia, ini } = {}) {
+    const d = drawer({ titulo: `${p.nombre} · no disponible`, ancho: 420 });
+    const i0 = b ? hhmm(b.hora_inicio) : aHora(ini ?? 15 * 60); const f0 = b ? hhmm(b.hora_fin) : aHora((ini ?? 15 * 60) + 60);
+    const F = { dia: sel(DIAS.slice(1, 7).map((n, k) => [String(k + 1), n]), String(b ? b.dia : dia ?? 1)), ini: h('input', { type: 'time', value: i0, step: 300 }), fin: h('input', { type: 'time', value: f0, step: 300 }),
+      nota: h('input', { type: 'text', value: b?.nota || '', placeholder: 'Motivo (opcional)' }), siempre: h('input', { type: 'checkbox', checked: b ? !b.curso_id : false }) };
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Día', F.dia), campo('Desde', F.ini), campo('Hasta', F.fin), campo('Motivo', F.nota, { full: true }),
+      h('label', { class: 'check small' }, F.siempre, ' Todos los cursos (si no, solo este curso)')));
+    const guardar = guardarBoton('Guardar', async () => {
+      if (!F.ini.value || !F.fin.value || F.fin.value <= F.ini.value) { toast('El fin debe ser posterior al inicio.', 'error'); return; }
+      const fila_ = { profesora_id: p.id, dia: Number(F.dia.value), hora_inicio: F.ini.value, hora_fin: F.fin.value, nota: F.nota.value.trim() || null, curso_id: F.siempre.checked ? null : curso.id };
+      try { b ? await api.upd('ac_profesora_bloqueos', b.id, fila_) : await api.ins('ac_profesora_bloqueos', fila_); toast('Guardado'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+    });
+    const borrar = b ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { try { await api.del('ac_profesora_bloqueos', b.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Quitar') : h('span');
+    d.pie.append(borrar, guardar);
   }
 
   // ---------- barra de filtros según la vista ----------
   function pintarBarra() {
-    const selProf = sel([['', 'Todas las profesoras'], ...profes.filter((p) => p.activa).map((p) => [p.id, p.nombre])].map(([v, n]) => [v, n]), profSel, { onchange: (e) => { profSel = e.target.value; pintar(); } });
+    const selProf = sel([['', 'Todas las profesoras'], ...profes.filter((p) => p.activa).map((p) => [p.id, p.nombre])], profSel, { onchange: (e) => { profSel = e.target.value; pintar(); } });
     const selColor = sel([['nivel', 'Color: nivel'], ['modalidad', 'Color: modalidad'], ['profesora', 'Color: profesora']], color, { onchange: (e) => { color = e.target.value; pintar(); } });
-    const leyenda = h('div', { class: 'ac-leyenda small muted' }, [['Babies', '#5aa469'], ['Kids', '#d9b72e'], ['Teens', '#e08a3c'], ['Adults', '#d76f9a'], ['1 to 1', '#4f7cff']].map(([n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), n)));
+    const leyenda = color === 'nivel'
+      ? h('div', { class: 'ac-leyenda small muted' }, [['L1', colorNivel(1)], ['L2', colorNivel(2)], ['L3', colorNivel(3)], ['L4', colorNivel(4)], ['L5', colorNivel(5)], ...Object.entries(COLOR_MCER)].map(([n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), n)))
+      : h('div', { class: 'ac-leyenda small muted' }, [['Babies', '#5aa469'], ['Kids', '#d9b72e'], ['Teens', '#e08a3c'], ['Adults', '#d76f9a'], ['Extraescolar', '#8c6bc8']].map(([n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), n)));
     if (vista === 'franjas') {
-      const dias = h('div', { class: 'segmented' }, [[0, 'Todos'], ...[1, 2, 3, 4, 5, 6].map((d) => [d, DIAS_CORTO[d]])].map(([d, l]) => h('button', { class: 'seg-btn', type: 'button', title: d ? DIAS[d] : 'Todos los días', 'aria-pressed': String(diaSel === d), 'aria-selected': String(diaSel === d), onclick: () => { diaSel = d; pintar(); } }, l)));
+      const hojas = h('div', { class: 'segmented' }, [['kids', 'Kids'], ['ta', 'Teens & Adults'], ['extra', 'Extraescolares'], ['todos', 'Todo']].map(([k, l]) => h('button', { class: 'seg-btn', type: 'button', 'aria-pressed': String(hoja === k), 'aria-selected': String(hoja === k), onclick: () => { hoja = k; pintar(); } }, l)));
+      const dias = h('div', { class: 'segmented' }, [[0, 'Todos'], ...[1, 3, 2, 4, 5].map((d) => [d, DIAS_CORTO[d]])].map(([d, l]) => h('button', { class: 'seg-btn', type: 'button', title: d ? DIAS[d] : 'Todos los días', 'aria-pressed': String(diaSel === d), 'aria-selected': String(diaSel === d), onclick: () => { diaSel = d; pintar(); } }, l)));
       const buscador = h('input', { type: 'search', placeholder: 'Buscar grupo o alumno…', value: busca, 'aria-label': 'Buscar grupo o alumno', oninput: (e) => { busca = e.target.value; clearTimeout(buscador._t); buscador._t = setTimeout(() => { guardaH(); avisoH.actualizar(); clear(cont, franjas()); }, 150); } });
-      clear(barra, dias, selProf, selColor, buscador, leyenda);
-    } else if (vista === 'parrilla') {
-      clear(barra, selProf, selColor, h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: todasHoras, onchange: (e) => { todasHoras = e.target.checked; pintar(); } }), ' Mostrar todas las horas (para soltar en un hueco)'), leyenda);
-    } else clear(barra, selColor, leyenda);
+      const cerr = h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: verCerrados, onchange: (e) => { verCerrados = e.target.checked; pintar(); } }), ' Ver grupos no abiertos');
+      clear(barra, hojas, dias, selProf, selColor, buscador, cerr, leyenda);
+    } else if (vista === 'parrilla') clear(barra, selProf, selColor, leyenda);
+    else if (vista === 'profesora') clear(barra, selColor, editor ? h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: modoBloq, onchange: (e) => { modoBloq = e.target.checked; } }), ' Clic en un hueco = marcar «no disponible»') : null, h('span', { class: 'small muted' }, h('span', { class: 'ac-punto', style: 'background:#3d3d3d' }), ' no disponible'), leyenda);
+    else clear(barra, selColor, leyenda);
   }
 
   function pintar() {
@@ -269,8 +398,8 @@ export async function renderHorarios(view, ctx) {
     pintarBarra();
     if (vista === 'franjas') clear(cont, franjas());
     else if (vista === 'parrilla') clear(cont, parrilla());
-    else clear(cont, rejillas());
-    cont.classList.toggle('ac-cal-cont', vista === 'profesora' || vista === 'aula');
+    else if (vista === 'profesora') clear(cont, porProfesora());
+    else clear(cont, usoAulas());
   }
 
   // ---------- ficha de una sesión ----------
@@ -283,7 +412,7 @@ export async function renderHorarios(view, ctx) {
     const prof0 = x ? x.prof : modo() === 'profesora' ? rec : null; const aula0 = x ? x.aula : modo() === 'aula' ? rec : null;
     const F = {
       grupo: sel(grupos.filter((g) => g.activo || g.id === x?.g.id).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true })).map((g) => [g.id, g.nombre]), x?.g.id, { vacio: x ? undefined : 'Elige grupo…', disabled: !!x }),
-      dia: sel(DIAS.slice(1, 7).map((n, k) => [String(k + 1), n]), String(x ? x.s.dia : dia ?? 1)), ini: h('input', { type: 'time', value: x ? hhmm(x.s.hora_inicio) : aHora(ini ?? 17 * 60) }), fin: h('input', { type: 'time', value: x ? hhmm(x.s.hora_fin) : aHora((ini ?? 17 * 60) + 60) }),
+      dia: sel(DIAS.slice(1, 7).map((n, k) => [String(k + 1), n]), String(x ? x.s.dia : dia ?? 1)), ini: h('input', { type: 'time', step: 300, value: x ? hhmm(x.s.hora_inicio) : aHora(ini ?? 17 * 60) }), fin: h('input', { type: 'time', step: 300, value: x ? hhmm(x.s.hora_fin) : aHora((ini ?? 17 * 60) + 60) }),
       prof: sel(profes.filter((p) => p.activa || p.id === prof0).map((p) => [p.id, p.nombre]), prof0, { vacio: 'Sin asignar' }), aula: sel(aulas.filter((a) => a.activa || a.id === aula0).map((a) => [a.id, a.nombre]), aula0, { vacio: 'Sin asignar' }),
     };
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Grupo', F.grupo, { full: true, req: true }), campo('Día', F.dia), campo('Inicio', F.ini), campo('Fin', F.fin), campo('Profesora', F.prof), campo('Aula', F.aula)),
@@ -292,8 +421,8 @@ export async function renderHorarios(view, ctx) {
       const g = grupos.find((q) => q.id === (x ? x.g.id : F.grupo.value));
       if (!g) { toast('Elige un grupo.', 'error'); return; }
       if (!F.ini.value || !F.fin.value || F.fin.value <= F.ini.value) { toast('El fin debe ser posterior al inicio.', 'error'); return; }
-      const fila = { dia: Number(F.dia.value), hora_inicio: F.ini.value, hora_fin: F.fin.value, profesora_id: (F.prof.value || null) === (g.profesora_id || null) ? null : F.prof.value || null, aula_id: (F.aula.value || null) === (g.aula_id || null) ? null : F.aula.value || null };
-      try { x ? await api.upd('ac_sesiones', x.s.id, fila) : await api.ins('ac_sesiones', { grupo_id: g.id, ...fila }); toast('Sesión guardada'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+      const fila_ = { dia: Number(F.dia.value), hora_inicio: F.ini.value, hora_fin: F.fin.value, profesora_id: (F.prof.value || null) === (g.profesora_id || null) ? null : F.prof.value || null, aula_id: (F.aula.value || null) === (g.aula_id || null) ? null : F.aula.value || null };
+      try { x ? await api.upd('ac_sesiones', x.s.id, fila_) : await api.ins('ac_sesiones', { grupo_id: g.id, ...fila_ }); toast('Sesión guardada'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
     });
     guardar.disabled = !editor;
     const ficha_ = x ? h('button', { class: 'btn', type: 'button', onclick: () => { d.cerrar(); abrirFicha(x.g); } }, 'Ficha del grupo') : null;
