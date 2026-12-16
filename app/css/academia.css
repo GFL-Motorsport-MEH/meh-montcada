@@ -677,7 +677,6 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-fr-alu li { height: 1.45em; line-height: 1.45em; }
 .ac-fr-alu li.ac-fr-a { display: flex; gap: 4px; }
 .ac-fr-alu li.ac-fr-a > span:nth-child(2) { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ac-fr-alu li.uno > span:nth-child(2) { font-style: italic; }
 .ac-anio { flex: none; width: 3.2em; text-align: center; font-size: 11px; border-radius: 3px; background: #fff2cc; color: #3b3000; }
 .ac-anio:empty { background: none; }
 .ac-anio.b { background: #ffe599; }
@@ -717,3 +716,14 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-cas .ac-fr-card.cerrado:hover { opacity: .85; }
 .ac-cas .ac-fr-card.posible { opacity: .35; border-style: dashed; filter: saturate(.4); }
 .ac-cas .ac-fr-card.posible:hover, .ac-cas .ac-fr-card.posible.drop-al { opacity: .75; }
+/* alumnos: todos con la misma letra; código de colores */
+.ac-fr-alu li.uno > span:nth-child(2) { font-style: normal; }
+.ac-fr-alu li.no-matr { background: #ffd6d6; }
+.ac-fr-alu li.sin-ficha { background: #d3f5d3; }
+.ac-fr-alu li.fuera-edad { background: #ffe0b8; }
+.ac-fr-alu li.fuera-edad .ac-anio { background: #ffb366; color: #4a2500; }
+.ac-fr-alu li.no-matr.fuera-edad, .ac-fr-alu li.sin-ficha.fuera-edad { box-shadow: inset 4px 0 0 #ff9a3c; }
+.ac-fr-alu li.no-matr.fuera-edad { background: #ffd6d6; }
+.ac-fr-alu li.sin-ficha.fuera-edad { background: #d3f5d3; }
+.ac-codigo span { padding: 1px 6px; border-radius: 4px; color: #222; }
+.ac-codigo .no-matr { background: #ffd6d6; } .ac-codigo .sin-ficha { background: #d3f5d3; } .ac-codigo .fuera-edad { background: #ffe0b8; }

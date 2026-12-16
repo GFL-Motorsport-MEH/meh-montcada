@@ -89,7 +89,11 @@ export async function renderHorarios(view, ctx) {
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const editor = ctx.edita('ac_calendario');
-  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => [])]);
+  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos, insc, docs] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => []), api.inscripciones(curso.id).catch(() => []), api.alumnoDocs().catch(() => [])]);
+  // código de colores de los alumnos: rojo = apuntado pero no matriculado · verde = falta la ficha de inscripción · naranja = fuera de edad
+  const matriculados = new Set(insc.filter((i) => i.activa !== false).map((i) => i.alumno_id));
+  const conFicha = new Set(docs.filter((d) => d.tipo === 'Ficha de inscripción' && d.curso_id === curso.id).map((d) => d.alumno_id));
+  const estadoAl = (a) => (!a ? '' : a.estado !== 'inscrito' || !matriculados.has(a.id) ? 'no-matr' : !conFicha.has(a.id) ? 'sin-ficha' : '');
   if (profSel && !profes.some((p) => p.id === profSel)) profSel = '';
   const propio = !ctx.ve('ac_calendario');
   const yo = propio ? ctx.miProfesora(profes) : null;
@@ -236,10 +240,12 @@ export async function renderHorarios(view, ctx) {
     else uno.forEach((it, k) => { huecos[dos.length + k] = it; });
     const anios = [...new Set(items.map((it) => it.anio).filter(Boolean))].sort();
     const filas = huecos.map((it, k) => {
+      const est = it ? estadoAl(it.a) : '';
       const li = it
-        ? alumnoLi(it, x, k, [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), hit,
+        ? alumnoLi(it, x, k, [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', est === 'no-matr' ? 'Apuntado pero no matriculado' : est === 'sin-ficha' ? 'Pendiente de entregar la ficha de inscripción' : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), hit,
           h('span', { class: 'ac-num' }, `${k + 1}.`), h('span', {}, it.n, h('small', { class: 'ac-dias' }, ` ${it.diasTxt}`)), h('span', { class: 'ac-anio' + (anios.indexOf(it.anio) === 1 ? ' b' : anios.indexOf(it.anio) > 1 ? ' c' : '') }, it.anio))
         : h('li', { class: 'vacio' }, h('span', { class: 'ac-num' }, `${k + 1}.`));
+      if (it && est && !it.pe) li.classList.add(est);
       if (!it) soltarAlumno(li, g, d);
       if (k === MAX_ALUMNOS - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo 10 alumnos; los que pasen quedan debajo
       return li;
@@ -559,7 +565,8 @@ export async function renderHorarios(view, ctx) {
       const hojas = h('div', { class: 'segmented' }, [['kids', 'Kids'], ['ta', 'Teens & Adults'], ['extra', 'Extraescolares'], ['todos', 'Todo']].map(([k, l]) => h('button', { class: 'seg-btn', type: 'button', 'aria-pressed': String(hoja === k), 'aria-selected': String(hoja === k), onclick: () => { hoja = k; pintar(); } }, l)));
       const dias = h('div', { class: 'segmented' }, [[0, 'Todos'], ...[1, 3, 2, 4, 5].map((d) => [d, DIAS_CORTO[d]])].map(([d, l]) => h('button', { class: 'seg-btn', type: 'button', title: d ? DIAS[d] : 'Todos los días', 'aria-pressed': String(diaSel === d), 'aria-selected': String(diaSel === d), onclick: () => { diaSel = d; pintar(); } }, l)));
       const buscador = h('input', { type: 'search', placeholder: 'Buscar grupo o alumno…', value: busca, 'aria-label': 'Buscar grupo o alumno', oninput: (e) => { busca = e.target.value; clearTimeout(buscador._t); buscador._t = setTimeout(() => { guardaH(); avisoH.actualizar(); clear(cont, franjas()); }, 150); } });
-      clear(barra, hojas, dias, selProf, selNivel, selColor, buscador, leyenda);
+      const codigo = h('div', { class: 'ac-leyenda small ac-codigo' }, [['no-matr', 'Apuntado, no matriculado'], ['sin-ficha', 'Falta ficha de inscripción'], ['fuera-edad', 'Fuera de edad'], ['ac-amarillo', 'Apuntado a mano']].map(([c, t]) => h('span', { class: c }, t)));
+      clear(barra, hojas, dias, selProf, selNivel, selColor, buscador, leyenda, codigo);
     } else if (vista === 'parrilla') clear(barra, selProf, selColor, leyenda);
     else if (vista === 'profesora') clear(barra, selColor, editor ? h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: modoBloq, onchange: (e) => { modoBloq = e.target.checked; } }), ' Clic en un hueco = marcar «no disponible»') : null, h('span', { class: 'small muted' }, h('span', { class: 'ac-punto', style: 'background:#3d3d3d' }), ' no disponible'), leyenda);
     else clear(barra, selColor, leyenda);
