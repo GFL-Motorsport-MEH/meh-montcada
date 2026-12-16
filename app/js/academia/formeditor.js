@@ -5,6 +5,7 @@ import { supabase } from '../db.js';
 import * as api from './api.js';
 import { campo as campoLabel, area, sel, guardarBoton } from './kit.js';
 import { crearFormulario } from './formrender.js';
+import { FAMILIAS } from './formplantillas.js';
 
 // ---------- catálogo de bloques ----------
 export const BLOQUES = [
@@ -25,6 +26,13 @@ const ES_DATO = (t) => DATOS_BASE.includes(t);
 // los controles compuestos (barra de formato, miniatura + botones…) van en un div, no en un label: un label con botones dentro los rebautizaría
 const campo = (label, nodo, o = {}) => (nodo.tagName === 'DIV' ? h('div', { class: 'field' + (o.full ? ' full' : '') }, h('span', {}, label, o.req ? h('span', { class: 'req' }, ' *') : null), nodo) : campoLabel(label, nodo, o));
 const OPS = [['es', 'es'], ['no_es', 'no es'], ['relleno', 'está rellenada'], ['vacio', 'está vacía']];
+
+// destinatarios del aviso: separados por comas, punto y coma o espacios
+export function correosAviso(texto) {
+  const todos = String(texto || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const ok = [...new Set(todos.filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))];
+  return { ok, mal: todos.filter((x) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)) };
+}
 
 export const slugDe = (s) => normalizar(s).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28);
 const lineas = (t) => String(t || '').split('\n').map((x) => x.replace(/\|/g, '/').trim()).filter(Boolean);
@@ -77,7 +85,8 @@ function barraFormato(ta) {
 // base: definición inicial (copia de un formulario, de una plantilla o en blanco). existente: la fila de BD si se edita (null si es nuevo).
 export function abrirEditor(view, { existente, base, ctx, volver }) {
   if (!document.querySelector('link[href="/css/fp.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/css/fp.css'; document.head.append(l); }
-  const def = clonar({ titulo: '', slug: '', tipo: 'generico', activo: true, plantilla: false, descripcion: '', mensaje_final: '', imagen_cabecera: '', config: {}, campos: [], ...(base || {}) });
+  const def = clonar({ titulo: '', slug: '', tipo: 'generico', familia: '', anio: '', aviso_correo: false, aviso_a: '', activo: true, plantilla: false, descripcion: '', mensaje_final: '', imagen_cabecera: '', config: {}, campos: [], ...(base || {}) });
+  def.familia = def.familia || ''; def.anio = def.anio ? String(def.anio) : ''; def.aviso_a = def.aviso_a || ''; def.aviso_correo = !!def.aviso_correo;
   def.config = def.config || {}; def.campos = def.campos || []; def.descripcion = def.descripcion || ''; def.mensaje_final = def.mensaje_final || ''; def.imagen_cabecera = def.imagen_cabecera || '';
   if (!def.slug && def.titulo && !existente) def.slug = slugDe(def.titulo).replace(/_/g, '-').slice(0, 40);
   let sucio = false; let abierto = def.campos.length > 6 ? -1 : (def.campos.length ? 0 : -1); let slugTocado = !!existente || !!def.slug;
@@ -101,6 +110,9 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
   const F = {
     titulo: h('input', { type: 'text', value: def.titulo }), slug: h('input', { type: 'text', value: def.slug, disabled: !!existente, placeholder: 'ej. autorizacion-salida' }),
     tipo: sel([['generico', 'Genérico (alumno y notas)'], ['tutoria', 'Tutoría (crea la tutoría)']], def.tipo, { disabled: !!existente }),
+    familia: sel(FAMILIAS, def.familia, { vacio: '— Sin familia —' }),
+    anio: h('input', { type: 'number', min: 2000, max: 2100, step: 1, value: def.anio, placeholder: 'p. ej. ' + new Date().getFullYear() }),
+    avisoOn: h('input', { type: 'checkbox', checked: def.aviso_correo }), avisoA: h('input', { type: 'text', value: def.aviso_a, placeholder: 'correo@ejemplo.com, otro@ejemplo.com' }),
     activo: h('input', { type: 'checkbox', checked: def.activo }), plantilla: h('input', { type: 'checkbox', checked: def.plantilla }),
     desc: area(def.descripcion, { rows: 4 }), fin: area(def.mensaje_final, { rows: 2 }),
     color: h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(def.config.color || '') ? def.config.color : '#1d4ed8' }),
@@ -116,6 +128,11 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
   F.titulo.oninput = () => { def.titulo = F.titulo.value; if (!slugTocado) { F.slug.value = slugDe(F.titulo.value).replace(/_/g, '-').slice(0, 40); def.slug = F.slug.value; } marcar(); };
   F.slug.oninput = () => { slugTocado = true; def.slug = F.slug.value.trim().toLowerCase(); marcar(); };
   F.tipo.onchange = () => { def.tipo = F.tipo.value; marcar(); };
+  F.anio.oninput = () => { def.anio = F.anio.value; marcar(); };
+  F.familia.onchange = () => { def.familia = F.familia.value; marcar(); };
+  const pintarAviso = () => { cajaAviso.hidden = !def.aviso_correo; };
+  F.avisoOn.onchange = () => { def.aviso_correo = F.avisoOn.checked; pintarAviso(); marcar(); };
+  F.avisoA.oninput = () => { def.aviso_a = F.avisoA.value; marcar(); };
   F.activo.onchange = () => { def.activo = F.activo.checked; marcar(); };
   F.plantilla.onchange = () => { def.plantilla = F.plantilla.checked; marcar(); };
   F.desc.oninput = () => { def.descripcion = F.desc.value; marcar(); };
@@ -125,14 +142,18 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
   F.boton.oninput = () => { def.config.boton = F.boton.value.trim() || undefined; marcar(); };
   F.test.onchange = () => { def.config.test = F.test.checked; pintarLista(); marcar(); };
   F.nota.onchange = () => { def.config.mostrar_nota = F.nota.checked; marcar(); };
+  const cajaAviso = h('div', { class: 'field full' }, h('span', {}, 'Enviar el aviso a (varios correos separados por comas)'), F.avisoA,
+    h('div', { class: 'small muted' }, 'Cada respuesta nueva llega por correo con el resumen de lo contestado. Hace falta tener configurado el servicio de correo del servidor; si no, la respuesta se guarda igual pero no sale el aviso.'));
+  pintarAviso();
   const quitarColor = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { delete def.config.color; F.color.value = '#1d4ed8'; marcar(); } }, 'Color por defecto');
   const ajustes = h('section', { class: 'fe-card' }, h('h3', {}, 'Ajustes del formulario'),
     h('div', { class: 'form-section' },
-      campo('Título', F.titulo, { full: true, req: true }), campo('Dirección web (minúsculas, números y guiones)', F.slug, { req: true }), campo('Tipo de procesado', F.tipo),
+      campo('Título', F.titulo, { full: true, req: true }), campo('Dirección web (minúsculas, números y guiones)', F.slug, { req: true }), campo('Tipo de procesado', F.tipo), campo('Familia de formularios', F.familia), campo('Año / edición', F.anio),
       campo('Texto de presentación (admite formato)', h('div', {}, barraFormato(F.desc), F.desc), { full: true }),
       campo('Mensaje al enviar', F.fin, { full: true }),
       campo('Logo o foto de cabecera', h('div', {}, miniatura, F.cabModo), { full: true }),
       campo('Color de acento', h('div', { class: 'fe-fila' }, F.color, quitarColor)), campo('Texto del botón final', F.boton),
+      h('label', { class: 'fe-chk full' }, F.avisoOn, ' Avisarme por correo de cada respuesta nueva'), cajaAviso,
       h('label', { class: 'fe-chk full' }, F.activo, ' Activo (las familias pueden rellenarlo)'),
       h('label', { class: 'fe-chk full' }, F.plantilla, ' Es una plantilla: no es público y sirve para crear formularios nuevos'),
       h('label', { class: 'fe-chk full' }, F.test, ' Es un test con corrección automática (aparece «respuesta correcta» en cada pregunta)'),
@@ -287,6 +308,12 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
     if (!def.titulo.trim()) return 'Pon un título al formulario.';
     if (!/^[a-z0-9-]{2,40}$/.test(def.slug)) return 'La dirección web debe tener 2–40 caracteres: minúsculas, números y guiones.';
     if (!def.campos.some((c) => ES_DATO(c.tipo))) return 'Añade al menos una pregunta.';
+    if (def.anio && !(Number.isInteger(Number(def.anio)) && def.anio >= 2000 && def.anio <= 2100)) return 'El año debe ser un número entre 2000 y 2100 (por ejemplo 2026).';
+    if (def.aviso_correo) {
+      const l = correosAviso(def.aviso_a);
+      if (!l.ok.length) return 'Has marcado el aviso por correo: escribe al menos un correo electrónico.';
+      if (l.mal.length) return `Correo no válido en el aviso: ${l.mal.join(', ')}`;
+    }
     const ids = new Set();
     for (const [i, c] of def.campos.entries()) {
       const n = `Bloque ${i + 1} (${NOMBRE[c.tipo] || c.tipo})`;
@@ -315,10 +342,15 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
   const guardar = guardarBoton('Guardar formulario', async () => {
     const err = validar(); if (err) { toast(err, 'error'); return; }
     const config = {}; for (const [k, v] of Object.entries(def.config)) if (v !== undefined && v !== '' && v !== false) config[k] = v;
-    const fila = { titulo: def.titulo.trim(), descripcion: def.descripcion.trim() || null, mensaje_final: def.mensaje_final.trim() || null, activo: def.activo, plantilla: def.plantilla, imagen_cabecera: def.imagen_cabecera || null, config, campos: def.campos.map(limpiar) };
+    const fila = { titulo: def.titulo.trim(), descripcion: def.descripcion.trim() || null, mensaje_final: def.mensaje_final.trim() || null, activo: def.activo, plantilla: def.plantilla, familia: def.familia || null,
+        // las plantillas son de todos los centros; un formulario es del centro donde se crea (o conserva el suyo al editarlo)
+        centro_id: def.plantilla ? null : (existente && !existente.plantilla && existente.centro_id ? existente.centro_id : api.centroActual()),
+        columnas: def.columnas || [], plantilla_id: def.plantilla ? null : (def.plantilla_id || null), anio: def.anio ? Number(def.anio) : null, aviso_correo: !!def.aviso_correo, aviso_a: def.aviso_correo ? correosAviso(def.aviso_a).ok.join(', ') : null, imagen_cabecera: def.imagen_cabecera || null, config, campos: def.campos.map(limpiar) };
     try {
       if (existente) await api.upd('ac_formularios', existente.id, fila);
       else { const nuevo = await api.ins('ac_formularios', { ...fila, slug: def.slug, tipo: def.tipo }); sessionStorage.setItem('ac_form_sel', nuevo.id); }
+      // si la lista estaba filtrada por otra familia, se enseña la del formulario guardado
+      if (sessionStorage.getItem('ac_form_fam') && sessionStorage.getItem('ac_form_fam') !== (def.familia || '')) sessionStorage.setItem('ac_form_fam', def.familia || '');
       sucio = false; toast('Formulario guardado'); volver(true);
     } catch (ex) { toast('No se ha guardado: ' + (/duplicate|unique/i.test(ex.message) ? 'ya existe un formulario con esa dirección web.' : ex.message), 'error'); }
   });

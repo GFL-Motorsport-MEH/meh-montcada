@@ -14,8 +14,9 @@ export function colorGrupo(g) {
   const t = `${g.modalidad || ''} ${g.nombre || ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return (COLORES_MODALIDAD.find(([k]) => t.includes(k)) || [0, '#8c8a81'])[1];
 }
-// niveles de la academia: L1 amarillo · L2 azul · L3 rojo claro · L4 verde · L5 negro (el texto puede ser «Level 3», «L3», «3»…)
-export const COLORES_NIVEL = { 1: ['#f2c94c', '#3b3000'], 2: ['#3b82f6', '#fff'], 3: ['#f28b82', '#4a0d08'], 4: ['#43a85b', '#fff'], 5: ['#1d1d1f', '#fff'] };
+// niveles de la academia, en tonos pastel como en el Excel: L1 amarillo · L2 azul · L3 rojo · L4 verde · L5 gris (negro suave)
+// (el texto puede ser «Level 3», «L3», «3»…)
+export const COLORES_NIVEL = { 1: ['#f9f3b0', '#4a4100'], 2: ['#c9def5', '#173a63'], 3: ['#f4b6b6', '#5c1212'], 4: ['#cfe8c6', '#1f4a17'], 5: ['#c4c4c8', '#222'] };
 export function nivelNum(n) {
   const m = /^\s*(?:level|nivel|l)?\s*([1-5])\s*$/i.exec(String(n ?? ''));
   return m ? Number(m[1]) : null;
@@ -122,7 +123,7 @@ const comparar = (a, b) => {
 const ES_ESTADO = /estado|situaci[oó]n|^tipo$|nivel|servicio|m[eé]todo|modo|banco|centro|categor[ií]a|^pagad|^pago$|^cobr|^cuota$/i;
 const hashCorto = (t) => { let x = 5381; for (const c of t) x = ((x << 5) + x + c.charCodeAt(0)) >>> 0; return x.toString(36); };
 
-export function tabla(cols, filas, { onClick, vacio = 'Sin datos todavía.', clase = '', ordenable = true } = {}) {
+export function tabla(cols, filas, { onClick, vacio = 'Sin datos todavía.', clase = '', ordenable = true, claseFila } = {}) {
   if (!filas.length) return h('div', { class: 'card empty' }, vacio);
   const clave = cols.map((c) => c.t).join('|');
   const claveLS = 'tabla.' + hashCorto(clave);
@@ -188,7 +189,7 @@ export function tabla(cols, filas, { onClick, vacio = 'Sin datos todavía.', cla
     ths.forEach((th, j) => { th.querySelector('.ac-orden').textContent = om.flecha(est.pila, j); });
     nota.textContent = util && (activos.length || est.pila.length) ? `${idx.length} de ${filas.length} filas${activos.length ? ' · filtradas' : ''}` : '';
     aviso.actualizar();
-    clear(tbody, idx.length ? idx.map((i) => { const f = filas[i]; return h('tr', { class: onClick ? 'clickable' : '', onclick: onClick ? () => onClick(f) : null }, cols.map((c) => h('td', { class: c.num ? 'num' : '' }, c.v(f)))); })
+    clear(tbody, idx.length ? idx.map((i) => { const f = filas[i]; return h('tr', { class: ((onClick ? 'clickable ' : '') + (claseFila ? claseFila(f) || '' : '')).trim(), onclick: onClick ? () => onClick(f) : null }, cols.map((c) => h('td', { class: c.num ? 'num' : '' }, c.v(f)))); })
       : h('tr', {}, h('td', { colspan: cols.length, class: 'empty' }, 'Ningún dato coincide con los filtros de la tabla.')));
   }
   pinta();

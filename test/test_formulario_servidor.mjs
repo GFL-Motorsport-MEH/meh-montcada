@@ -43,3 +43,24 @@ r = validar(test, { q1: 'a', q3: ['1'], q4: ' barcelóna ' });
 ok(r.puntos === 1 && r.max === 5, 'sin tildes ni mayúsculas en texto libre; casillas exige el conjunto exacto; en blanco = 0');
 ok(validar([{ id: 'a', tipo: 'texto', etiqueta: 'A' }], { a: 'x' }).max === undefined, 'sin respuestas correctas no hay nota');
 console.log(`${n} comprobaciones OK`);
+
+// aviso por correo: sin clave del servicio no hace nada y no falla; con clave, manda un único correo con lo contestado
+const trozoCorreo = src.slice(src.indexOf('const textoValor'), src.indexOf('Deno.serve'));
+const fc = path.join(dir, 'correo.ts'); fs.writeFileSync(fc, `type Campo = any;\nconst Deno = { env: { get: (k: string) => (globalThis as any).__env[k] } };\n${trozoCorreo.replace('async function avisarPorCorreo', 'export async function avisarPorCorreo')}`);
+const { avisarPorCorreo } = await import(fc);
+const enviados = []; globalThis.fetch = async (u, o) => { enviados.push({ u, o }); return new Response('{}'); };
+const aviso = { titulo: 'Camp', campos: [{ id: 'n', tipo: 'texto', etiqueta: 'Nombre' }, { id: 'i', tipo: 'info', etiqueta: 'x' }], datos: { n: 'Ana' }, a: 'A@b.es; c@d.es, malo, a@b.es', nota: '' };
+globalThis.__env = {}; await avisarPorCorreo(aviso);
+ok(enviados.length === 0, 'aviso: sin clave del servicio de correo no se envía nada ni falla');
+globalThis.__env = { RESEND_API_KEY: 'k' }; await avisarPorCorreo(aviso);
+const cuerpo = JSON.parse(enviados[0].o.body);
+ok(enviados.length === 1 && JSON.stringify(cuerpo.to) === '["a@b.es","c@d.es"]' && cuerpo.text.includes('Nombre: Ana') && !cuerpo.text.includes('x:'), 'aviso: un correo a los destinatarios válidos (sin repetidos) con las respuestas');
+console.log(`${n} comprobaciones OK (con aviso)`);
+
+// duplicar para otra edición: año +1 y el año del título
+const fd = path.join(dir, 'dup.ts'); const fsrc = fs.readFileSync(new URL('../app/js/academia/formularios.js', import.meta.url), 'utf8');
+const m = fsrc.slice(fsrc.indexOf('export function duplicarBase'), fsrc.indexOf('// estadísticas por familia'));
+fs.writeFileSync(fd, m.replace('export function', 'export function').replace(/^/, '') ); const { duplicarBase } = await import(fd);
+const d1 = duplicarBase({ titulo: 'Christmas Camp 2026', anio: 2026, slug: 'x', activo: true, familia: 'Camps' });
+ok(d1.anio === 2027 && d1.titulo === 'Christmas Camp 2027' && d1.slug === '' && d1.activo === false && d1.familia === 'Camps', 'duplicar: nueva edición con el año siguiente y misma familia');
+ok(duplicarBase({ titulo: 'Encuesta', slug: 'e' }).titulo === 'Copia de Encuesta', 'duplicar sin año: «Copia de…»');

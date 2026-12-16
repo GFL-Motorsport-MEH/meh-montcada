@@ -124,6 +124,14 @@ try:
         check(page.locator(".fe-t").all_inner_texts()[:2] == ["¿Eres alumno?", "Correo de contacto"] and n_antes == 6, "la flecha ↑ sube un bloque")
         page.locator(".fe-bloque", has_text="¿Eres alumno?").locator(".fe-acc button[title=Bajar]").click(); page.wait_for_timeout(200)
         check(page.locator(".fe-t").all_inner_texts()[:2] == ["Correo de contacto", "¿Eres alumno?"], "la flecha ↓ lo devuelve a su sitio")
+        aj = page.locator(".fe-card").first
+        aj.locator(".field", has_text="Familia").locator("select").select_option("Camps")
+        aj.locator(".field", has_text="Año").locator("input").fill("2026")
+        aj.locator(".fe-chk", has_text="Avisarme por correo").locator("input").check()
+        aj.locator(".field", has_text="Enviar el aviso a").locator("input").fill("a@b.es; mal-correo")
+        page.get_by_role("button", name="Guardar formulario").click(); page.wait_for_timeout(500)
+        check(len([x for x in db("ac_formularios") if x["slug"] == "campamento-de-verano"]) == 0, "aviso por correo: un correo mal escrito impide guardar")
+        aj.locator(".field", has_text="Enviar el aviso a").locator("input").fill("a@b.es, C@D.es ; a@b.es")
         page.get_by_role("button", name="Guardar formulario").click(); page.wait_for_timeout(700)
         f = [x for x in db("ac_formularios") if x["slug"] == "campamento-de-verano"][0]
         ids = [c["id"] for c in f["campos"]]
@@ -131,9 +139,11 @@ try:
         esp = [c for c in f["campos"] if c["id"] == "especifica_los_dias"][0]
         check(esp["si"] == {"campo": "semanas", "op": "es", "valor": "DÍAS ESPORÁDICOS"}, "se guarda la condición")
         check([c["tipo"] for c in f["campos"]][-2:] == ["seccion", "info"] and f["campos"][-1]["ayuda"].startswith("[**Precio**]"), "secciones y textos informativos se guardan")
+        check(f["anio"] == 2026, "se guarda el año de la edición")
+        check(f["familia"] == "Camps" and f["aviso_correo"] is True and f["aviso_a"] == "a@b.es, c@d.es", "se guardan la familia y el aviso por correo (destinatarios limpios, sin repetir)")
 
         print("3. test con corrección y plantillas")
-        page.locator(".filters select").first.select_option(f["id"]); page.wait_for_timeout(200)
+        page.locator(".fm-card[data-form='campamento-de-verano']").click(); page.wait_for_timeout(400)
         page.get_by_role("button", name="Duplicar").click(); page.wait_for_timeout(300)
         check(page.locator(".fe-card").first.locator(".field", has_text="Título").locator("input").first.input_value() == "Copia de Campamento de verano", "duplicar abre una copia con otro título")
         page.locator(".fe-card").first.locator(".fe-chk", has_text="plantilla").locator("input").check()
@@ -144,6 +154,7 @@ try:
         page.get_by_role("button", name="Guardar formulario").click(); page.wait_for_timeout(700)
         pl = [x for x in db("ac_formularios") if x["slug"] == "plantilla-campamento"][0]
         check(pl["plantilla"] is True and pl["config"].get("test") is True and [c for c in pl["campos"] if c["id"] == "eres_alumno"][0]["correcta"] == "No", "plantilla con respuesta correcta guardada")
+        page.get_by_role("button", name="← Formularios").click(); page.wait_for_timeout(300)
         page.get_by_role("button", name="+ Nuevo formulario").click(); page.wait_for_timeout(300)
         check(page.locator(".fe-plantilla", has_text="Copia de Campamento").count() == 1 and "con corrección" in page.locator(".fe-plantilla", has_text="Copia de Campamento").inner_text(), "las plantillas se ofrecen al crear un formulario")
         page.locator(".fe-plantilla", has_text="Copia de Campamento").click(); page.wait_for_timeout(300)
@@ -153,26 +164,102 @@ try:
 
         print("4. respuestas con nota")
         page.evaluate("""() => { const m = window.__mock.db; const f = m.ac_formularios.find((x) => x.slug === 'plantilla-campamento'); f.plantilla = false;
-          m.ac_formulario_respuestas.push({ id: 'rq1', formulario_id: f.id, created_at: '2026-11-19T10:00:00Z', estado: 'nueva', puntuacion: 0, puntuacion_max: 1, datos: { correo_de_contacto: 'x@y.es', eres_alumno: 'Sí' } }); sessionStorage.setItem('ac_form_sel', f.id); }""")
+          m.ac_formulario_respuestas.push({ id: 'rq1', formulario_id: f.id, created_at: '2026-11-19T10:00:00Z', estado: 'nueva', puntuacion: 0, puntuacion_max: 1, datos: { correo_de_contacto: 'x@y.es', eres_alumno: 'Sí' } }); sessionStorage.setItem('ac_form_abierto', f.id); }""")
         page.evaluate("async () => { (await import('/js/academia/api.js')).invalidar(); window.dispatchEvent(new Event('hashchange')); }"); page.wait_for_timeout(900)
         check("0 / 1" in page.locator("table tbody tr").first.inner_text(), "la lista muestra la columna Nota")
         page.locator("table tbody tr").first.click(); page.wait_for_timeout(400)
         check("Nota: 0 / 1" in page.locator(".drawer").inner_text() and "✗ (correcta: No)" in page.locator(".drawer").inner_text(), "la ficha marca los fallos y la respuesta correcta")
-        print("5. plantillas de la academia"); page.keyboard.press("Escape")
+        print("5. plantillas guardadas en la base de datos (copias de Google)"); page.keyboard.press("Escape")
+        TEST_CAMPOS = [{"id": "nombre", "tipo": "texto", "etiqueta": "Nombre", "requerido": True},
+                       {"id": "q1", "tipo": "radio", "etiqueta": "I ___ here", "opciones": ["am", "is"], "correcta": "am", "puntos": 1},
+                       {"id": "q2", "tipo": "radio", "etiqueta": "She ___ here", "opciones": ["am", "is"], "correcta": "is", "puntos": 1}]
+        page.evaluate("""([pre, test]) => { const m = window.__mock.db;
+          m.ac_formularios.push({ id: 'pl-pre', slug: 'base-prematriculas', titulo: 'PREMATRICULAS BASE', familia: 'Prematrículas', tipo: 'generico', plantilla: true, activo: false, config: {}, campos: pre,
+            columnas: [{ id: 'pago', etiqueta: 'Pago', tipo: 'casilla', pago: true }, { id: 'importe', etiqueta: 'WP', tipo: 'importe' }] });
+          m.ac_formularios.push({ id: 'pl-test', slug: 'base-b2-test', titulo: 'LEVEL TEST BASE', familia: 'Level test', tipo: 'generico', plantilla: true, activo: false, config: { test: true }, campos: test, columnas: [] }); }""", [DEF["campos"], TEST_CAMPOS])
         guardadas = {}
-        for titulo, minimo in [("Prematrículas", 14), ("Summer Camp", 13), ("Encuesta de satisfacción", 24), ("B2 English Level Test", 30)]:
-            ir_lista = page.evaluate("async () => { (await import('/js/academia/api.js')).invalidar(); window.location.hash = '#/ac_formularios'; window.dispatchEvent(new Event('hashchange')); }")
+        for titulo, n in [("PREMATRICULAS BASE", len(DEF["campos"])), ("LEVEL TEST BASE", 3)]:
+            page.evaluate("async () => { (await import('/js/academia/api.js')).invalidar(); sessionStorage.removeItem('ac_form_abierto'); window.location.hash = '#/ac_formularios'; window.dispatchEvent(new Event('hashchange')); }")
             page.wait_for_timeout(700)
             page.get_by_role("button", name="+ Nuevo formulario").click(); page.wait_for_timeout(300)
+            if titulo.startswith("PREMAT"):
+                check(page.locator(".drawer h3", has_text="Prematrículas").count() == 1 and page.locator(".drawer h3", has_text="Level test").count() == 1, "al crear, las plantillas salen agrupadas por familia")
             page.locator(".fe-plantilla", has_text=titulo).first.click(); page.wait_for_timeout(500)
             slug = page.locator(".fe-card").first.locator(".field", has_text="Dirección").locator("input").input_value()
-            check(len(slug) >= 4 and page.locator(".fe-bloque").count() >= minimo, f"plantilla «{titulo}»: se abre con sus bloques ({page.locator('.fe-bloque').count()}) y dirección propuesta «{slug}»")
+            check(page.locator(".fe-bloque").count() == n and page.locator(".fe-card").first.locator(".field", has_text="Título").locator("input").first.input_value() == titulo, f"plantilla «{titulo}»: se abre con sus {n} bloques y su título")
             page.get_by_role("button", name="Guardar formulario").click(); page.wait_for_timeout(700)
-            f = [x for x in db("ac_formularios") if x["slug"] == slug]
-            check(len(f) == 1, f"plantilla «{titulo}»: se guarda como formulario nuevo")
+            f = [x for x in db("ac_formularios") if x["slug"] == slug and not x.get("plantilla")]
+            check(len(f) == 1, f"plantilla «{titulo}»: se guarda como formulario nuevo ({slug})")
             guardadas[titulo] = f[0]
-        check(any(c["tipo"] == "seccion" and c.get("si") for c in guardadas["Prematrículas"]["campos"]), "Prematrículas: páginas condicionales por curso")
-        check(guardadas["B2 English Level Test"]["config"].get("test") is True, "Prueba de nivel: es un test con corrección")
+        check(any(c["tipo"] == "seccion" and c.get("si") for c in guardadas["PREMATRICULAS BASE"]["campos"]) and len(guardadas["PREMATRICULAS BASE"]["columnas"]) == 2, "Prematrículas: conserva las páginas condicionales y las columnas propias")
+        check(guardadas["LEVEL TEST BASE"]["config"].get("test") is True and guardadas["LEVEL TEST BASE"]["campos"][1]["correcta"] == "am", "Level test: conserva la corrección")
+
+        print("6. cuadrícula, columnas propias, colores y cobros")
+        page.evaluate("""() => { const m = window.__mock.db;
+          m.ac_formularios.push({ id: 'fd1', slug: 'halloween-26', titulo: 'HALLOWEEN FUN DAY!', familia: 'Fun Days', anio: 2026, tipo: 'generico', plantilla: false, activo: true, config: {},
+            campos: [{ id: 'alumno', tipo: 'texto', etiqueta: 'Nombre alumno' }],
+            columnas: [{ id: 'importe', etiqueta: 'Importe', tipo: 'importe', defecto: 20 }, { id: 'pagado', etiqueta: 'Pagado', tipo: 'casilla', pago: true, color: 'verde' },
+                       { id: 'metodo', etiqueta: 'Método de pago', tipo: 'opciones', opciones: ['Tarjeta', 'Efectivo'] }, { id: 'no_viene', etiqueta: 'No viene', tipo: 'casilla', color: 'gris' }] });
+          m.ac_formulario_respuestas.push(
+            { id: 'h1', formulario_id: 'fd1', created_at: '2026-10-20T10:00:00Z', estado: 'nueva', datos: { alumno: 'Ana' }, extra: { pagado: true } },
+            { id: 'h2', formulario_id: 'fd1', created_at: '2026-10-21T10:00:00Z', estado: 'nueva', datos: { alumno: 'Bea' }, extra: {} },
+            { id: 'h3', formulario_id: 'fd1', created_at: '2026-10-22T10:00:00Z', estado: 'nueva', datos: { alumno: 'Carla' }, extra: { no_viene: true, importe: 0 } }); }""")
+        page.evaluate("async () => { (await import('/js/academia/api.js')).invalidar(); sessionStorage.removeItem('ac_form_abierto'); sessionStorage.setItem('ac_form_fam', ''); sessionStorage.setItem('ac_form_anio', ''); window.dispatchEvent(new Event('hashchange')); }"); page.wait_for_timeout(900)
+        card = page.locator(".fm-card[data-form='halloween-26']")
+        txt = card.inner_text()
+        check(card.count() == 1 and "🔔 3" in txt and "📝 3" in txt and "20" in txt and "€" in txt, "tarjeta: nuevas, total de respuestas y cobrado (" + txt.replace("\n", " ") + ")")
+        page.locator(".filters select").first.select_option("Level test"); page.wait_for_timeout(300)
+        check(page.locator(".fm-card[data-form='halloween-26']").count() == 0 and page.locator(".fm-card").count() >= 1, "el filtro de familia filtra las tarjetas")
+        page.locator(".filters select").first.select_option(""); page.wait_for_timeout(300)
+        page.locator(".fm-card[data-form='halloween-26']").click(); page.wait_for_timeout(500)
+        filas = page.locator("table tbody tr")
+        clases = [filas.nth(k).get_attribute("class") or "" for k in range(filas.count())]
+        check(page.locator(".filters select").first.input_value() == "" and all("fm-nueva" in c for c in clases), "por defecto se ven todas las respuestas y las nuevas salen resaltadas")
+        check(filas.count() == 3 and sum("fm-verde" in c for c in clases) == 1 and sum("fm-amarillo" in c for c in clases) == 1 and sum("fm-gris" in c for c in clases) == 1, "las filas se colorean: pagado verde, pendiente amarillo, no viene gris")
+        fila_bea = page.locator("table tbody tr", has_text="Bea")
+        fila_bea.locator("input[type=checkbox]").first.check(); page.wait_for_timeout(400)
+        r2 = [x for x in db("ac_formulario_respuestas") if x["id"] == "h2"][0]
+        check(r2["extra"].get("pagado") is True and "fm-verde" in (fila_bea.get_attribute("class") or "") and "Cobrado 40" in page.locator(".fm-resumen").inner_text(), "marcar «Pagado» guarda, pinta la fila y suma al cobrado")
+        check(page.locator(".drawer").count() == 0, "tocar una casilla no abre la ficha")
+        fila_bea.locator("select").select_option("Efectivo"); page.wait_for_timeout(300)
+        fila_bea.locator("input[type=number]").fill("25"); fila_bea.locator("input[type=number]").dispatch_event("change"); page.wait_for_timeout(400)
+        r2 = [x for x in db("ac_formulario_respuestas") if x["id"] == "h2"][0]
+        check(r2["extra"].get("metodo") == "Efectivo" and r2["extra"].get("importe") == 25 and "Cobrado 45" in page.locator(".fm-resumen").inner_text(), "método de pago e importe se guardan en la respuesta")
+        page.get_by_role("button", name="Qué columnas ver").click(); page.wait_for_timeout(300)
+        page.locator(".drawer").get_by_role("button", name="Ninguna").click()
+        page.locator(".drawer").get_by_role("button", name="Aplicar").click(); page.wait_for_timeout(500)
+        fd = [x for x in db("ac_formularios") if x["id"] == "fd1"][0]
+        check(fd["config"].get("lista") == [] and page.locator("table thead th", has_text="Nombre alumno").count() == 0, "«Qué columnas ver»: se pueden ocultar las preguntas y se guarda en el formulario")
+        page.get_by_role("button", name="Qué columnas ver").click(); page.wait_for_timeout(300)
+        page.locator(".drawer label", has_text="Nombre alumno").locator("input").check()
+        page.locator(".drawer").get_by_role("button", name="Aplicar").click(); page.wait_for_timeout(500)
+        check(page.locator("table thead th", has_text="Nombre alumno").count() == 1, "«Qué columnas ver»: la pregunta elegida vuelve a salir")
+        page.get_by_role("button", name="Columnas propias").click(); page.wait_for_timeout(300)
+        page.locator(".drawer").get_by_role("button", name="+ Texto").click()
+        page.locator(".drawer .fm-col").last.locator("input[type=text]").first.fill("Talla camiseta")
+        page.locator(".drawer").get_by_role("button", name="Guardar columnas").click(); page.wait_for_timeout(600)
+        fd = [x for x in db("ac_formularios") if x["id"] == "fd1"][0]
+        check(len(fd["columnas"]) == 5 and fd["columnas"][-1]["etiqueta"] == "Talla camiseta" and fd["columnas"][-1]["tipo"] == "texto", "se añaden columnas nuevas desde «Columnas»")
+        check(page.locator("table thead th", has_text="Talla camiseta").count() == 1, "la columna nueva aparece en la lista")
+        page.get_by_role("button", name="← Formularios").click(); page.wait_for_timeout(400)
+        check(page.locator(".fm-rejilla").count() == 1, "«← Formularios» vuelve a la cuadrícula")
+        print("6b. plantilla -> sus ediciones -> respuestas")
+        check(page.locator(".fm-card[data-form='prematriculas-base']").count() == 0 and page.locator(".fm-card[data-form='base-prematriculas']").count() == 1, "la cuadrícula agrupa: la edición no sale suelta, sale su plantilla")
+        check("1 edición" in page.locator(".fm-card[data-form='base-prematriculas']").inner_text(), "la tarjeta de la plantilla cuenta sus ediciones")
+        page.locator(".fm-card[data-form='base-prematriculas']").click(); page.wait_for_timeout(400)
+        check(page.locator("table tbody tr").count() == 1 and "PREMATRICULAS BASE" in page.locator("table tbody tr").first.inner_text(), "al abrir la plantilla se listan sus ediciones")
+        page.locator("table tbody tr").first.click(); page.wait_for_timeout(400)
+        check(page.get_by_role("button", name="← PREMATRICULAS BASE").count() == 1, "desde la edición se vuelve a su plantilla")
+        page.get_by_role("button", name="← PREMATRICULAS BASE").click(); page.wait_for_timeout(300)
+        page.get_by_role("button", name="← Formularios").click(); page.wait_for_timeout(300)
+        print("7. formularios por centro, plantillas compartidas")
+        vis = page.evaluate("""async () => { const api = await import('/js/academia/api.js'); const m = window.__mock.db;
+          m.ac_formularios.push({ id: 'fc-mont', slug: 'camp-mont', titulo: 'Camp Montcada', centro_id: 'c-mont', plantilla: false, activo: true, campos: [], columnas: [] },
+                                { id: 'fc-alc', slug: 'camp-alc', titulo: 'Camp Alcantarilla', centro_id: 'c-alc', plantilla: false, activo: true, campos: [], columnas: [] },
+                                { id: 'fc-pl', slug: 'base-x', titulo: 'Plantilla X', centro_id: null, plantilla: true, activo: false, campos: [], columnas: [] });
+          const ver = async (c) => { api.setCentro(c, 'c-mont'); api.invalidar(); return (await api.formularios()).map((f) => f.slug).filter((x) => ['camp-mont', 'camp-alc', 'base-x'].includes(x)).sort(); };
+          const r = { alc: await ver('c-alc'), mont: await ver('c-mont') }; api.setCentro('', null); api.invalidar(); return r; }""")
+        check(vis["alc"] == ["base-x", "camp-alc"] and vis["mont"] == ["base-x", "camp-mont"], f"cada centro ve sus formularios y todas las plantillas: {vis}")
         pub = b.new_page(viewport={"width": 420, "height": 800})
         pub.route(re.compile(r"https://dpnacxuavulpyyaobuev\.supabase\.co/functions/v1/formulario.*"), fn)
         pub.route("https://img.test/**", lambda r: r.fulfill(body=PNG, content_type="image/png"))

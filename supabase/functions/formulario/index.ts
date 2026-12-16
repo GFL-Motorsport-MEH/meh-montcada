@@ -104,6 +104,23 @@ function validar(campos: Campo[], datos: Record<string, unknown>): { datos?: Rec
   return hayQuiz ? { datos: out, puntos, max } : { datos: out };
 }
 
+// ---------- aviso por correo de cada respuesta (Resend). Secretos de la función: RESEND_API_KEY (obligatorio) y AVISOS_REMITENTE (opcional) ----------
+const textoValor = (c: Campo, v: unknown): string => {
+  if (v === undefined || v === null || v === '') return '';
+  if (c.tipo === 'rejilla') return (v as { c: string; f: string }[]).map((x) => `${x.c} ${x.f}`).join(' · ');
+  if (c.tipo === 'acepto') return v ? 'Sí' : 'No';
+  return Array.isArray(v) ? v.join(', ') : String(v);
+};
+async function avisarPorCorreo(o: { titulo: string; campos: Campo[]; datos: Record<string, unknown>; a: string; nota: string }) {
+  const clave = Deno.env.get('RESEND_API_KEY'); if (!clave) return; // sin servicio de correo configurado: no se avisa (la respuesta ya está guardada)
+  const para = [...new Set(o.a.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))].slice(0, 10);
+  if (!para.length) return;
+  const lineas = o.campos.filter((c) => !['info', 'imagen', 'seccion'].includes(c.tipo)).map((c) => { const t = textoValor(c, o.datos[c.id]); return t ? `${c.etiqueta}: ${t}` : ''; }).filter(Boolean);
+  const texto = [`Nueva respuesta en «${o.titulo}»`, o.nota ? `Nota: ${o.nota}` : '', '', ...lineas, '', 'Puedes verla y procesarla en la web de gestión: Academia > Formularios.'].filter((x, i) => x !== '' || i > 0).join('\n').slice(0, 8000);
+  await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${clave}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: Deno.env.get('AVISOS_REMITENTE') || 'My English House <onboarding@resend.dev>', to: para, subject: `Nueva respuesta: ${o.titulo}`.slice(0, 150), text: texto }) });
+}
+
 Deno.serve(async (req) => {
   const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -123,7 +140,7 @@ Deno.serve(async (req) => {
     if (raw.length > 30000) return json({ error: 'Solicitud demasiado grande' }, 413);
     const b = JSON.parse(raw);
     if (b.web) return json({ ok: true }); // campo trampa: un robot lo ha rellenado; se ignora sin avisar
-    const { data: f } = await sb.from('ac_formularios').select('id,campos,mensaje_final,config').eq('slug', limpia(b.slug, 40)).eq('activo', true).eq('plantilla', false).maybeSingle();
+    const { data: f } = await sb.from('ac_formularios').select('id,titulo,campos,mensaje_final,config,aviso_correo,aviso_a').eq('slug', limpia(b.slug, 40)).eq('activo', true).eq('plantilla', false).maybeSingle();
     if (!f) return json({ error: 'Este formulario no existe o ya no está disponible.' }, 404);
     const v = validar(f.campos as Campo[], (b.datos || {}) as Record<string, unknown>);
     if (v.error) return json({ error: v.error }, 400);
@@ -136,6 +153,12 @@ Deno.serve(async (req) => {
     if ((porCorreo.count ?? 0) >= 3 || (global.count ?? 0) >= 150) return json({ error: 'Hemos recibido muchas solicitudes seguidas. Inténtalo de nuevo en unos minutos.' }, 429);
     const { error } = await sb.from('ac_formulario_respuestas').insert({ formulario_id: f.id, datos: v.datos, origen: 'web', puntuacion: v.max ? v.puntos : null, puntuacion_max: v.max || null });
     if (error) return json({ error: 'No se ha podido guardar. Inténtalo de nuevo o escríbenos.' }, 500);
+    // aviso por correo (si el formulario lo pide y el servidor tiene la clave): no retrasa ni rompe el envío de la familia
+    if (f.aviso_correo && f.aviso_a) {
+      const tarea = avisarPorCorreo({ titulo: String(f.titulo || 'Formulario'), campos: f.campos as Campo[], datos: v.datos!, a: String(f.aviso_a), nota: v.max ? `${v.puntos} / ${v.max}` : '' }).catch(() => {});
+      // @ts-ignore EdgeRuntime existe en Supabase Edge Functions
+      if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(tarea); else await tarea;
+    }
     const verNota = v.max && (f.config as Record<string, unknown> | null)?.mostrar_nota === true;
     return json({ ok: true, mensaje: f.mensaje_final, ...(verNota ? { nota: { puntos: v.puntos, max: v.max } } : {}) });
   } catch (_e) {

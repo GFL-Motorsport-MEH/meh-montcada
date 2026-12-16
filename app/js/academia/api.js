@@ -94,6 +94,7 @@ const CLAVES = {
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|tutorias|anot|rec|rpag|ag)/,
   al_actividades: /^alact$/,
+  ac_grupo_pendientes: /^grupos/, ac_profesora_bloqueos: /^bloqueos$/,
   al_teens_grupos: /^teens$/, al_teens_alumnos: /^teens$/, al_teens_notas: /^teens$/, al_teens_config: /^teens$/,
 };
 // tablas cuyas filas se parchean en la propia caché sin volver a descargar nada (la fila ya viene completa de la escritura)
@@ -152,13 +153,14 @@ export const alumnos = () => memo('alumnos', () => all('ac_alumnos', '*, respons
 export const vinculos = () => memo('vinculos', async () => delCentro(await all('ac_vinculos')));
 export const profesoras = () => memo('profesoras', () => all('ac_profesoras').then((l) => l.sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre))));
 export const aulas = () => memo('aulas', () => all('ac_aulas').then((l) => l.sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre))));
-export const grupos = (curso) => memo('grupos' + curso, () => all('ac_grupos', '*, sesiones:ac_sesiones(*), miembros:ac_alumno_grupo(id,alumno_id,fecha_alta,fecha_baja)', (q) => q.eq('curso_id', curso)));
+export const grupos = (curso) => memo('grupos' + curso, () => all('ac_grupos', '*, sesiones:ac_sesiones(*), miembros:ac_alumno_grupo(id,alumno_id,fecha_alta,fecha_baja,dias), pendientes:ac_grupo_pendientes(*)', (q) => q.eq('curso_id', curso)));
 export const gruposDeAlumnos = (curso) => memo('ag' + curso, async () => {
   const gs = await grupos(curso);
   const m = new Map();
   for (const g of gs) for (const x of g.miembros) if (!x.fecha_baja) (m.get(x.alumno_id) || m.set(x.alumno_id, []).get(x.alumno_id)).push(g);
   return m;
 });
+export const bloqueos = () => memo('bloqueos', () => all('ac_profesora_bloqueos'));
 export const calendarioDias = (curso) => memo('cal' + curso, () => all('ac_calendario_marcas', '*', (q) => q.eq('curso_id', curso)));
 export const inscripciones = (curso) => memo('ins' + curso, async () => delCentro(await all('ac_inscripciones', '*', (q) => q.eq('curso_id', curso))));
 export const cuotas = (curso) => memo('cuo' + curso, async () => delCentro(await all('ac_cuotas', '*', (q) => q.eq('curso_id', curso))));
@@ -175,10 +177,15 @@ export const remesaEnvioLineas = (envio) => memo('renvl' + envio, () => all('ac_
 export const bajas = () => memo('bajas', async () => delCentro(await all('ac_bajas', '*, alumno:ac_alumnos(id,num,apellidos,nombre,nivel,modalidad,estado)')));
 export const contactos = () => memo('contactos', async () => delCentro(await all('ac_contactos')));
 export const tutorias = () => memo('tutorias', async () => delCentro(await all('ac_tutorias', '*, alumno:ac_alumnos(id,apellidos,nombre), profesora:ac_profesoras(id,nombre)')));
-export const formularios = () => memo('formularios', () => all('ac_formularios').then((l) => l.sort((a, b) => a.titulo.localeCompare(b.titulo))));
+// formularios por centro: los del centro elegido (sin centro = principal) y todas las plantillas, que son compartidas
+export const centroActual = () => centroActivo || null;
+const formDelCentro = (f) => f.plantilla || !centroActivo || (f.centro_id ? f.centro_id === centroActivo : centroActivo === centroPrincipal);
+export const formularios = () => memo('formularios', () => all('ac_formularios').then((l) => l.filter(formDelCentro).sort((a, b) => a.titulo.localeCompare(b.titulo))));
 // respuestas de formularios nuevas y sin abrir (aviso de la parte superior)
 export async function contarFormNuevas() {
-  const { count, error } = await supabase.from('ac_formulario_respuestas').select('id', { count: 'exact', head: true }).eq('estado', 'nueva').is('visto_at', null);
+  let q = supabase.from('ac_formulario_respuestas').select('id', { count: 'exact', head: true }).eq('estado', 'nueva').is('visto_at', null);
+  if (centroActivo) { const ids = (await formularios().catch(() => [])).filter((f) => !f.plantilla).map((f) => f.id); if (!ids.length) return 0; q = q.in('formulario_id', ids); }
+  const { count, error } = await q;
   return error ? 0 : count || 0;
 }
 export const formRespuestas = (formId) => memo('formresp' + formId, () => all('ac_formulario_respuestas', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('formulario_id', formId)));
