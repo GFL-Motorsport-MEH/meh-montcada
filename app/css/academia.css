@@ -711,4 +711,9 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-edal-b .danger { margin-right: auto; }
 .ac-cas .ac-fr-card { cursor: default; }
 .ac-cas .ac-fr-cab[draggable=true] { cursor: grab; }
-.ac-cas .ac-fr-card.cerrado { opacity: 1; }
+/* turnos centrados en mayúsculas; grupos sin alumnos y grupos posibles, atenuados (blanquecinos) */
+.ac-cas-turno { text-align: center; text-transform: uppercase; font-size: 15px; letter-spacing: .04em; padding: 6px 10px; }
+.ac-cas .ac-fr-card.cerrado { opacity: .5; filter: saturate(.6); }
+.ac-cas .ac-fr-card.cerrado:hover { opacity: .85; }
+.ac-cas .ac-fr-card.posible { opacity: .35; border-style: dashed; filter: saturate(.4); }
+.ac-cas .ac-fr-card.posible:hover, .ac-cas .ac-fr-card.posible.drop-al { opacity: .75; }
