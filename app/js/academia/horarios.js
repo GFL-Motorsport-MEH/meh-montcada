@@ -9,7 +9,7 @@
 import { leerV, guardarV, crearAviso, busqueda } from '../vista.js';
 import { h, clear, cargando, toast, confirmar } from '../ui.js';
 import * as api from './api.js';
-import { campo, sel, drawer, cabecera, hhmm, DIAS, DIAS_CORTO, colorGrupo, colorNivel, nivelNum, nombreAlumno, pill, guardarBoton, refrescar } from './kit.js';
+import { campo, sel, drawer, cabecera, hhmm, DIAS, DIAS_CORTO, colorGrupo, colorNivel, nivelNum, COLORES_NIVEL, nombreAlumno, pill, guardarBoton, refrescar } from './kit.js';
 import { abrirGrupo, sesionesTexto } from './grupos.js';
 
 const aMin = (t) => { const [a, b] = hhmm(t).split(':').map(Number); return a * 60 + b; };
@@ -25,6 +25,17 @@ const COLOR_MCER = { A1: '#66d9e8', A2: '#15aabf', B1: '#f59f00', B2: '#e8590c',
 const mcer = (n) => (/\b([ABC][12])\b/i.exec(String(n || '')) || [])[1]?.toUpperCase() || null;
 export const colorDeNivel = (g) => colorNivel(g.nivel) || COLOR_MCER[mcer(g.nivel)] || colorGrupo(g);
 export const nivelCorto = (n) => (nivelNum(n) ? `L${nivelNum(n)}` : mcer(n) || (/bab/i.test(n || '') ? 'Babies' : (n || '')));
+const MAX_ALUMNOS = 10; // máximo de alumnos por grupo: línea roja después del 10.º
+// orden de los niveles en las franjas: L1…L5, Babies, A1…C2, sin nivel
+const ordenNivel = (g) => { const n = nivelNum(g.nivel); if (n) return n; if (/bab/i.test(`${g.nivel} ${g.nombre}`)) return 0; const m = mcer(g.nivel); return m ? 10 + ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].indexOf(m) : 99; };
+// color de la franja de cabecera de cada grupo = color de su nivel (con texto legible encima)
+function colorCab(g) {
+  const k = nivelNum(g.nivel); if (k) return COLORES_NIVEL[k];
+  const c = colorDeNivel(g); const m = /^#?([0-9a-f]{6})$/i.exec(c || '');
+  if (!m) return [c, '#fff'];
+  const v = parseInt(m[1], 16); const lum = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255;
+  return [c, lum > 0.6 ? '#222' : '#fff'];
+}
 const hojaDe = (g) => { const t = norm(`${g.modalidad} ${g.nombre}`); return t.includes('extra') || /^level /.test(t) ? 'extra' : /teen|adult/.test(t) ? 'ta' : 'kids'; };
 
 // estado que se recuerda al cambiar de pestaña
@@ -168,45 +179,82 @@ export async function renderHorarios(view, ctx) {
       const xs = visibles.filter((x) => x.ini === t);
       const fin = Math.max(...xs.map((x) => x.fin));
       out.append(h('div', { class: 'ac-cas-turno' }, h('strong', {}, `${aHora(t)} – ${aHora(fin)}`), h('span', { class: 'small' }, ` · ${['Primer', 'Segundo', 'Tercer', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo'][i] || `${i + 1}.º`} turno · ${new Set(xs.map((x) => x.g.id)).size} grupo(s)`)));
-      const fila = h('div', { class: 'ac-cas-fila' });
-      for (const d of dias) {
-        const celda = h('div', { class: 'ac-fr-bloque', 'data-dia': d, 'data-min': t },
-          xs.filter((x) => x.s.dia === d).sort((a, b) => a.g.nombre.localeCompare(b.g.nombre, 'es', { numeric: true })).map((x) => tarjeta(x, q)));
-        soltable(celda, (id) => { const x = [...sesiones, ...cerradas].find((y) => y.s.id === id); if (x) mover(id, d, t, TODOS); });
-        fila.append(celda);
+      // una línea por nivel (y si hay dos grupos del mismo nivel a la vez, una línea para cada uno): todo cuadrado como en el Excel
+      const niveles = [...new Set(xs.map((x) => ordenNivel(x.g)))].sort((a, b) => a - b);
+      for (const nv of niveles) {
+        const porDia = new Map(dias.map((d) => [d, xs.filter((x) => x.s.dia === d && ordenNivel(x.g) === nv).sort((a, b) => a.g.nombre.localeCompare(b.g.nombre, 'es', { numeric: true }))]));
+        const lineas = Math.max(...[...porDia.values()].map((l) => l.length));
+        for (let k = 0; k < lineas; k++) {
+          const enLinea = [...porDia.values()].map((l) => l[k]).filter(Boolean);
+          const medidas = enLinea.map((x) => medir(x));
+          const filasN = Math.max(MAX_ALUMNOS, ...medidas.map((m) => m.total));
+          const esperaN = Math.max(0, ...medidas.map((m) => m.espera));
+          const fila_ = h('div', { class: 'ac-cas-fila' });
+          for (const d of dias) {
+            const x = porDia.get(d)[k];
+            const celda = h('div', { class: 'ac-fr-bloque' + (x ? '' : ' hueco'), 'data-dia': d, 'data-min': t }, x ? tarjeta(x, q, filasN, esperaN) : null);
+            soltable(celda, (id) => mover(id, d, t, TODOS));
+            fila_.append(celda);
+          }
+          out.append(fila_);
+        }
       }
-      out.append(fila);
     });
     return out;
   }
-  function tarjeta(x, q) {
+  // nº de alumnos de ese día y de la lista de espera (para que todas las tarjetas de una línea tengan el mismo alto)
+  function medir(x) {
+    const d = x.s.dia; const ve = veMiembros(x.g);
+    return { total: ve ? alumnosDe(x.g, d).length + pendientesDe(x.g, 'alta', d).length : 0, espera: ve ? pendientesDe(x.g, 'espera', d).length : 0 };
+  }
+  function tarjeta(x, q, filasN = MAX_ALUMNOS, esperaN = 0) {
     const g = x.g; const d = x.s.dia; const ve = veMiembros(g);
+    const diasG = [...new Set(g.sesiones.map((s) => s.dia))];
     const al = ve ? alumnosDe(g, d) : []; const altas = pendientesDe(g, 'alta', d); const esp = pendientesDe(g, 'espera', d);
-    const p = pPor.get(x.prof); const n = al.length + altas.length; const cap = Number(g.capacidad) || 0;
+    const p = pPor.get(x.prof); const n = al.length + altas.length;
     const hit = (s) => (q && norm(s).includes(q) ? ' hit' : '');
-    const filas = [];
-    al.forEach((a) => filas.push(h('li', { class: 'ac-fr-a' + hit(a.n), title: a.m.dias?.length ? `Solo ${a.m.dias.map((k) => DIAS[k]).join(' y ')}` : '' }, a.n, a.m.dias?.length ? h('small', { class: 'muted' }, ` (${a.m.dias.map((k) => DIAS_CORTO[k]).join('-')})`) : null)));
-    altas.forEach((pe) => filas.push(h('li', { class: 'ac-fr-a ac-amarillo' + hit(nombrePend(pe)) + (editor ? ' ed' : ''), title: 'Apuntado a mano: falta terminar la inscripción', onclick: editor ? () => abrirPendiente(g, pe) : null }, nombrePend(pe))));
-    for (let k = n; k < cap; k++) filas.push(h('li', { class: 'vacio' }, ''));
-    if (cap && filas.length >= cap) filas[cap - 1].classList.add('ac-cap-fin'); // línea roja: hasta aquí caben
+    // los que vienen todos los días del grupo arriba (mismo número en L y X / M y J); los de un solo día desde abajo; los huecos en medio
+    const todosLosDias = (dd) => !dd?.length || diasG.every((k) => dd.includes(k));
+    const anio = (a) => (a?.fecha_nacimiento ? String(a.fecha_nacimiento).slice(0, 4) : '');
+    const items = [
+      ...al.map((a) => ({ dos: todosLosDias(a.m.dias), n: a.n, anio: anio(a.a), el: () => h('span', {}, a.n, a.m.dias?.length && diasG.length > 1 ? h('small', { class: 'muted' }, ` (${a.m.dias.map((k) => DIAS_CORTO[k]).join('-')})`) : null), cls: '' })),
+      ...altas.map((pe) => { const a = pe.alumno_id ? aluPor.get(pe.alumno_id) : null; return { dos: todosLosDias(pe.dias), n: nombrePend(pe), anio: anio(a), el: () => h('span', {}, nombrePend(pe)), cls: ' ac-amarillo' + (editor ? ' ed' : ''), pe }; }),
+    ];
+    const dos = diasG.length > 1 ? items.filter((it) => it.dos) : items; const uno = diasG.length > 1 ? items.filter((it) => !it.dos) : [];
+    const huecos = Array(filasN).fill(null);
+    dos.forEach((it, k) => { huecos[k] = it; });
+    if (dos.length + uno.length <= MAX_ALUMNOS) uno.forEach((it, k) => { huecos[MAX_ALUMNOS - uno.length + k] = it; });
+    else uno.forEach((it, k) => { huecos[dos.length + k] = it; });
+    const anios = [...new Set(items.map((it) => it.anio).filter(Boolean))].sort();
+    const filas = huecos.map((it, k) => {
+      const li = it
+        ? h('li', { class: 'ac-fr-a' + it.cls + hit(it.n) + (it.dos ? '' : ' uno'), title: it.pe ? 'Apuntado a mano: falta terminar la inscripción' : it.dos ? '' : 'Viene un solo día', onclick: it.pe && editor ? () => abrirPendiente(g, it.pe) : null },
+          h('span', { class: 'ac-num' }, `${k + 1}.`), it.el(), h('span', { class: 'ac-anio' + (anios.indexOf(it.anio) === 1 ? ' b' : anios.indexOf(it.anio) > 1 ? ' c' : '') }, it.anio))
+        : h('li', { class: 'vacio' }, h('span', { class: 'ac-num' }, `${k + 1}.`));
+      if (k === MAX_ALUMNOS - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo 10 alumnos; los que pasen quedan debajo
+      return li;
+    });
+    const [bg, fg] = colorCab(g);
+    const esperaFilas = esp.map((pe) => h('div', { class: 'ac-espera-f small' + hit(nombrePend(pe)) + (editor ? ' ed' : ''), onclick: editor ? () => abrirPendiente(g, pe) : null },
+      h('span', {}, nombrePend(pe)), h('span', {}, pe.telefono || ''), h('span', {}, pe.nota || ''), h('span')));
+    for (let k = esp.length; k < esperaN; k++) esperaFilas.push(h('div', { class: 'ac-espera-f small vacia' }, h('span', {}, ' ')));
     const el = h('article', { class: 'ac-fr-card' + (g.activo ? '' : ' cerrado'), style: `--c:${colorDe(x)}` },
-      h('header', { class: 'ac-fr-cab' }, h('strong', { class: 'ac-fr-nombre', title: 'Abrir la ficha del grupo', onclick: () => abrirFicha(g) }, g.nombre),
+      h('header', { class: 'ac-fr-cab', style: `background:${bg};color:${fg}` }, h('strong', { class: 'ac-fr-nombre', title: 'Abrir la ficha del grupo', onclick: () => abrirFicha(g) }, g.nombre),
         h('span', { class: 'small' }, `${DIAS[d]} ${aHora(x.ini)}-${aHora(x.fin)}`),
-        editor ? h('button', { class: 'btn small ghost ac-fr-ed', type: 'button', title: 'Editar esta sesión (hora, profesora, aula)', onclick: (e) => { e.stopPropagation(); abrirSesion(x); } }, '✎') : null),
+        editor ? h('button', { class: 'btn small ghost ac-fr-ed', type: 'button', style: `color:${fg}`, title: 'Editar esta sesión (hora, profesora, aula)', onclick: (e) => { e.stopPropagation(); abrirSesion(x); } }, '✎') : null),
       h('div', { class: 'ac-fr-meta small' },
         h('span', {}, p ? h('span', {}, h('span', { class: 'ac-punto', style: `background:${p.color}` }), p.nombre) : h('span', { class: 'muted' }, 'sin profesora')),
         g.anios_nacimiento ? h('span', {}, g.anios_nacimiento) : null,
-        g.nivel ? h('span', { class: 'ac-niv', style: `background:${colorDeNivel(g)}` }, nivelCorto(g.nivel)) : null,
+        g.nivel ? h('span', { class: 'ac-niv', style: `background:${bg};color:${fg}` }, nivelCorto(g.nivel)) : null,
         aPor.get(x.aula) ? h('span', {}, aPor.get(x.aula).nombre) : null,
-        ve ? pill(`${n}/${cap || '—'}`, cap && n > cap ? 'warn' : cap && n === cap ? 'ok' : 'off') : null,
+        ve ? pill(`${n}/${MAX_ALUMNOS}`, n > MAX_ALUMNOS ? 'warn' : n === MAX_ALUMNOS ? 'ok' : 'off') : null,
         g.activo ? null : h('span', { class: 'pill off' }, 'no abierto')),
-      ve ? h('ol', { class: 'ac-fr-alu' }, filas.length ? filas : h('li', { class: 'muted vacio' }, 'Sin alumnos')) : h('div', { class: 'small muted' }, 'Alumnos no visibles'),
+      ve ? h('ol', { class: 'ac-fr-alu' }, filas) : h('div', { class: 'small muted' }, 'Alumnos no visibles'),
       editor && ve ? h('button', { class: 'btn small ghost ac-fr-mas', type: 'button', title: 'Apuntar a mano a un alumno nuevo mientras trae la ficha (sale en amarillo)', onclick: () => abrirPendiente(g, null, 'alta', d) }, '+ Alumno') : null,
       ve ? h('div', { class: 'ac-espera' },
-        h('div', { class: 'ac-espera-cab small' }, h('span', {}, 'Lista de espera'), h('span', {}, 'Tel.'), h('span', {}, 'Nuevo/cambio'),
-          editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Añadir a la lista de espera', onclick: () => abrirPendiente(g, null, 'espera', d) }, '+') : null),
-        esp.map((pe) => h('div', { class: 'ac-espera-f small' + hit(nombrePend(pe)) + (editor ? ' ed' : ''), onclick: editor ? () => abrirPendiente(g, pe) : null },
-          h('span', {}, nombrePend(pe)), h('span', {}, pe.telefono || ''), h('span', {}, pe.nota || '')))) : null);
+        h('div', { class: 'ac-espera-cab small' }, h('span', {}, 'En espera'), h('span', {}, 'Tel.'), h('span', {}, 'Nuevo/cambio'),
+          editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Añadir a la lista de espera', onclick: () => abrirPendiente(g, null, 'espera', d) }, '+') : h('span')),
+        esperaFilas) : null);
     arrastrable(el, x);
     return el;
   }
