@@ -596,12 +596,16 @@ try:
         check("sin-ficha" in bl.locator("li.ac-fr-a", has_text="Ana Dos").get_attribute("class") and not any(c in bl.locator("li.ac-fr-a", has_text="Bea Dos").get_attribute("class") for c in ("sin-ficha", "no-matr")), "verde: matriculado sin ficha de inscripción; sin color si está todo")
         check(page.locator(".ac-codigo span").count() == 4, "leyenda del código de colores")
         check(page.locator(".ac-cas-dia.sep").count() == 2, "dos líneas negras: L·X | M·J | V")
-        # editar el alumno desde su nombre, sin salir del horario
-        page.locator(".ac-fr-bloque[data-dia='1'][data-min='900'] li.ac-fr-a", has_text="Bea Dos").click()
-        page.locator(".ac-edal input[aria-label='Nombre']").fill("Beatriz"); page.locator(".ac-edal input[aria-label='Fecha de nacimiento']").fill("2019-02-02")
-        page.locator(".ac-edal").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(600)
-        alb = [x for x in db(page, "ac_alumnos") if x["id"] == "al31"][0]
-        check(alb["nombre"] == "Beatriz" and alb["fecha_nacimiento"] == "2019-02-02", "editar nombre y nacimiento desde el horario")
+        # desde el nombre solo se cambian días y hora (no los datos personales): L-J = lunes en su grupo L-X y jueves en el del jueves (se crea)
+        page.locator(".ac-fr-bloque[data-dia='1'][data-min='900'] li.ac-fr-a", has_text="Cris Dos").click()
+        check(page.locator(".ac-edal input[type=text], .ac-edal input[type=date]").count() == 0, "al pulsar un alumno no se pueden cambiar sus datos personales")
+        opts = page.locator(".ac-edal select[aria-label='Días'] option").all_inner_texts()
+        check(all(o in opts for o in ["L-X", "M-J", "L-J", "L-V", "M-X", "M-V"]), "combinaciones de días: L-X, M-J, L-J, L-V, M-X, M-V")
+        page.locator(".ac-edal select[aria-label='Días']").select_option(label="L-J")
+        page.locator(".ac-edal").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(1200)
+        cr = [x for x in db(page, "ac_alumno_grupo") if x["alumno_id"] == "al32" and not x.get("fecha_baja")]
+        g_j = [x["grupo_id"] for x in db(page, "ac_sesiones") if x["dia"] == 4 and x["hora_inicio"].startswith("15:00")]
+        check(any(x["grupo_id"] == "g3" and x["dias"] == [1] for x in cr) and any(x["grupo_id"] in g_j for x in cr), "L-J: lunes en su grupo y jueves en el grupo del jueves a la misma hora")
         # arrastrar el nombre a otro grupo: cambia de grupo sin ventanas
         page.wait_for_timeout(1500)
         src = page.locator(".ac-fr-bloque[data-dia='1'][data-min='900'] li.ac-fr-a", has_text="Ana Dos")
