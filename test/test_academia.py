@@ -551,7 +551,12 @@ try:
         page.keyboard.press("Escape")
         check("h" in page.locator(".ac-horas").first.inner_text(), "horas semanales por profesora")
         ses = db(page, "ac_sesiones")[-1]; dia0 = ses["dia"]
-        page.locator(f".ac-cal-ses").last.drag_to(page.locator(".ac-cal-vacio.ed[data-dia='5'][data-min='990']").first); page.wait_for_timeout(700)
+        page.locator(f".ac-cal-ses").last.drag_to(page.locator(".ac-cal-vacio.ed[data-dia='5'][data-min='990']").first); page.wait_for_timeout(300)
+        check("Mover" in page.locator(".dialog").inner_text(), "arrastrar pide confirmación del cambio")
+        page.locator(".dialog-actions .btn:not(.primary)").first.click(); page.wait_for_timeout(400)
+        check(any(x["id"] == ses["id"] and x["dia"] == dia0 for x in db(page, "ac_sesiones")), "si se cancela, no se mueve")
+        page.locator(f".ac-cal-ses").last.drag_to(page.locator(".ac-cal-vacio.ed[data-dia='5'][data-min='990']").first); page.wait_for_timeout(300)
+        page.locator(".dialog-actions .btn.primary").click(); page.wait_for_timeout(700)
         check(any(x["id"] == ses["id"] and x["dia"] == 5 for x in db(page, "ac_sesiones")), "arrastrar mueve la sesión al viernes")
 
         print("9b. horarios en cascada, alumnos a mano, lista de espera, parrilla, no disponible y uso de aulas")
@@ -617,7 +622,9 @@ try:
             sb = origen.bounding_box(); tb = destino.bounding_box()
             page.mouse.move(sb["x"] + 40, sb["y"] + 8); page.mouse.down(); page.wait_for_timeout(100)
             for k in range(1, 11): page.mouse.move(sb["x"] + 40 + (tb["x"] + 60 - sb["x"] - 40) * k / 10, sb["y"] + 8 + (tb["y"] + 80 - sb["y"] - 8) * k / 10); page.wait_for_timeout(30)
-            page.mouse.up(); page.wait_for_timeout(1500); page.set_viewport_size(vp)
+            page.mouse.up(); page.wait_for_timeout(400)
+            if page.locator(".dialog-actions .btn.primary").count(): page.locator(".dialog-actions .btn.primary").click()
+            page.wait_for_timeout(1200); page.set_viewport_size(vp)
         arrastrar(src, page.locator(".ac-fr-bloque[data-dia='1'][data-min='1020'] .ac-fr-card").first)
         ag = [x for x in db(page, "ac_alumno_grupo") if x["alumno_id"] == "al30"]
         check(any(x["grupo_id"] == "g3" and x.get("fecha_baja") for x in ag) and any(x["grupo_id"] != "g3" and not x.get("fecha_baja") for x in ag), "arrastrar el nombre cambia al alumno de grupo")
@@ -656,7 +663,8 @@ try:
         check(page.locator(".ac-pop").count() == 0, "la ficha se oculta al salir")
         alto = ses_el.bounding_box()["height"]
         check(alto > 30, "parrilla: la sesión ocupa de su inicio a su fin")
-        page.locator(".ac-parrilla .ac-cal-ses").first.drag_to(page.locator(".ac-parrilla .ac-cal-vacio.ed[data-dia='4'][data-min='1080']").first, source_position={"x": 5, "y": 2}, target_position={"x": 5, "y": 1}); page.wait_for_timeout(700)
+        page.locator(".ac-parrilla .ac-cal-ses").first.drag_to(page.locator(".ac-parrilla .ac-cal-vacio.ed[data-dia='4'][data-min='1080']").first, source_position={"x": 5, "y": 2}, target_position={"x": 5, "y": 1}); page.wait_for_timeout(300)
+        page.locator(".dialog-actions .btn.primary").click(); page.wait_for_timeout(700)
         check(any(x["dia"] == 4 and x["hora_inicio"].startswith("18:00") for x in db(page, "ac_sesiones")), "parrilla: arrastrar una sesión a otro día y hora")
         page.screenshot(path=str(SHOTS / "ac_horarios_parrilla.png"))
         page.get_by_role("tab", name="Por profesora").click(); page.wait_for_timeout(200)

@@ -155,6 +155,9 @@ export async function renderHorarios(view, ctx) {
       if (modo() === 'profesora') parche.profesora_id = recurso === (x.g.profesora_id || null) ? null : recurso;
       else parche.aula_id = recurso === (x.g.aula_id || null) ? null : recurso;
     }
+    if (parche.dia === x.s.dia && parche.hora_inicio === aHora(x.ini) && !('profesora_id' in parche) && !('aula_id' in parche)) return;
+    const destino = [`${DIAS[dia]} ${parche.hora_inicio}–${parche.hora_fin}`, 'profesora_id' in parche ? `profesora: ${pPor.get(recurso)?.nombre || '—'}` : '', 'aula_id' in parche ? `aula: ${aPor.get(recurso)?.nombre || '—'}` : ''].filter(Boolean).join(' · ');
+    if (!await confirmar({ titulo: 'Confirmar cambio', texto: `¿Mover ${x.g.nombre} de ${DIAS[x.s.dia]} ${aHora(x.ini)}–${aHora(x.fin)} a ${destino}?`, ok: 'Mover' })) return;
     try { await api.upd('ac_sesiones', id, parche); toast('Sesión movida'); recargar(); } catch (ex) { toast('No se ha movido: ' + ex.message, 'error'); }
   }
   let agarre = 0; // minutos entre el inicio de la sesión y el punto por el que se ha cogido (para soltarla donde se ve)
@@ -304,7 +307,8 @@ export async function renderHorarios(view, ctx) {
     if (editor) {
       el.addEventListener('dragover', (e) => { if (!arrastrado) return; e.preventDefault(); e.stopPropagation(); el.classList.add('drop-al'); });
       el.addEventListener('dragleave', () => el.classList.remove('drop-al'));
-      el.addEventListener('drop', (e) => { if (!arrastrado) return; e.preventDefault(); e.stopPropagation(); el.classList.remove('drop-al'); const info = arrastrado; arrastrado = null; conGrupo((g) => moverAlumno(info, g, d))(); });
+      el.addEventListener('drop', (e) => { if (!arrastrado) return; e.preventDefault(); e.stopPropagation(); el.classList.remove('drop-al'); const info = arrastrado; arrastrado = null; const quien = info.a ? nomAp(info.a) : nombrePend(info.pe);
+        confirmar({ titulo: 'Confirmar cambio', texto: `¿Pasar a ${quien} de ${info.g.nombre} a un grupo nuevo de ${etiquetaNivel(ordenNivel(g0))} el ${DIAS[d].toLowerCase()} ${aHora(modelo.ini)}? (se crea el grupo)`, ok: 'Mover' }).then((ok) => { if (ok) conGrupo((g) => moverAlumno(info, g, d, true))(); }); });
     }
     return el;
   }
@@ -362,19 +366,24 @@ export async function renderHorarios(view, ctx) {
     el.addEventListener('dragleave', () => el.classList.remove('drop-al'));
     el.addEventListener('drop', (e) => { if (!arrastrado) return; e.preventDefault(); e.stopPropagation(); el.classList.remove('drop-al'); const info = arrastrado; arrastrado = null; moverAlumno(info, g, d); });
   }
-  async function moverAlumno(info, g2, d2) {
+  async function moverAlumno(info, g2, d2, yaConfirmado = false) {
     const g1 = info.g; const diasG1 = [...new Set(g1.sesiones.map((s) => s.dia))]; const diasG2 = [...new Set(g2.sesiones.map((s) => s.dia))];
     const dias0 = info.m ? info.m.dias : info.pe.dias;
     const unDia = diasG1.length > 1 && dias0?.length && !diasG1.every((k) => dias0.includes(k)); // venía solo un día: pasa a venir el día donde se suelta
     const dias = unDia && diasG2.length > 1 ? [d2] : null;
     if (g1.id === g2.id && JSON.stringify(dias0 || null) === JSON.stringify(dias)) return;
+    // confirmación de cada cambio (y, si queda fuera de edad, el aviso va en la misma ventana)
+    const quien = info.a ? nomAp(info.a) : nombrePend(info.pe);
+    const avEdad = info.a && g1.id !== g2.id ? avisosAlumnoGrupo(info.a, g2, []).filter((t) => t.startsWith('Alumno fuera de rango de edad')) : [];
+    const diasTxt = (dd, gg) => (dd?.length ? dd : [...new Set(gg.sesiones.map((s2) => s2.dia))]).map((k) => DIAS_CORTO[k]).join('-');
+    const texto = g1.id === g2.id ? `¿Cambiar a ${quien} al ${DIAS[d2].toLowerCase()} en ${g2.nombre}?` : `¿Pasar a ${quien} de ${g1.nombre} (${diasTxt(dias0, g1)}) a ${g2.nombre} (${diasTxt(dias, g2)})?`;
+    if (!yaConfirmado && !await confirmar({ titulo: avEdad.length ? '¿Estás seguro? Alumno fuera de rango de edad' : 'Confirmar cambio', texto: [texto, ...avEdad].join(' '), ok: avEdad.length ? 'Aceptar' : 'Mover' })) return;
     try {
       if (info.pe) { // apuntado a mano o lista de espera: cambia de grupo / día
         await api.upd('ac_grupo_pendientes', info.pe.id, { grupo_id: g2.id, dias });
       } else if (g1.id === g2.id) {
         await api.upd('ac_alumno_grupo', info.m.id, { dias });
       } else {
-        if (info.a && !await confirmarAvisos(avisosAlumnoGrupo(info.a, g2, []).filter((t) => t.startsWith('Alumno fuera de rango de edad')))) return; // al arrastrar solo se pregunta por la edad
         const hoy = new Date().toISOString().slice(0, 10);
         const ya = g2.miembros.find((m) => m.alumno_id === info.m.alumno_id);
         if (ya) await api.upd('ac_alumno_grupo', ya.id, { fecha_baja: null, dias }); else await api.ins('ac_alumno_grupo', { alumno_id: info.m.alumno_id, grupo_id: g2.id, fecha_alta: hoy, dias });
