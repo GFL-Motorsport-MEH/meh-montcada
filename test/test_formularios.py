@@ -234,6 +234,15 @@ try:
         check(page.locator("table thead th", has_text="Talla camiseta").count() == 1, "la columna nueva aparece en la lista")
         page.get_by_role("button", name="← Formularios").click(); page.wait_for_timeout(400)
         check(page.locator(".fm-rejilla").count() == 1, "«← Formularios» vuelve a la cuadrícula")
+        print("6b. plantilla -> sus ediciones -> respuestas")
+        check(page.locator(".fm-card[data-form='prematriculas-base']").count() == 0 and page.locator(".fm-card[data-form='base-prematriculas']").count() == 1, "la cuadrícula agrupa: la edición no sale suelta, sale su plantilla")
+        check("1 edición" in page.locator(".fm-card[data-form='base-prematriculas']").inner_text(), "la tarjeta de la plantilla cuenta sus ediciones")
+        page.locator(".fm-card[data-form='base-prematriculas']").click(); page.wait_for_timeout(400)
+        check(page.locator("table tbody tr").count() == 1 and "PREMATRICULAS BASE" in page.locator("table tbody tr").first.inner_text(), "al abrir la plantilla se listan sus ediciones")
+        page.locator("table tbody tr").first.click(); page.wait_for_timeout(400)
+        check(page.get_by_role("button", name="← PREMATRICULAS BASE").count() == 1, "desde la edición se vuelve a su plantilla")
+        page.get_by_role("button", name="← PREMATRICULAS BASE").click(); page.wait_for_timeout(300)
+        page.get_by_role("button", name="← Formularios").click(); page.wait_for_timeout(300)
         print("7. formularios por centro, plantillas compartidas")
         vis = page.evaluate("""async () => { const api = await import('/js/academia/api.js'); const m = window.__mock.db;
           m.ac_formularios.push({ id: 'fc-mont', slug: 'camp-mont', titulo: 'Camp Montcada', centro_id: 'c-mont', plantilla: false, activo: true, campos: [], columnas: [] },
