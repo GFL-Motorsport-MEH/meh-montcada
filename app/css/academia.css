@@ -590,3 +590,5 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-chip .ac-punto { width: 7px; height: 7px; margin-right: 3px; }
 .ac-chip.clic { cursor: pointer; }
 .ac-chip.clic:hover { text-decoration: underline; }
+.ac-ano-d.cole { position: relative; }
+.ac-ano-d.cole::after { content: ''; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: #5b6b7a; box-shadow: 0 0 0 1px var(--surface, #fff); }
