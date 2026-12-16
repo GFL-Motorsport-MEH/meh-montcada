@@ -234,6 +234,14 @@ try:
         check(page.locator("table thead th", has_text="Talla camiseta").count() == 1, "la columna nueva aparece en la lista")
         page.get_by_role("button", name="← Formularios").click(); page.wait_for_timeout(400)
         check(page.locator(".fm-rejilla").count() == 1, "«← Formularios» vuelve a la cuadrícula")
+        print("7. formularios por centro, plantillas compartidas")
+        vis = page.evaluate("""async () => { const api = await import('/js/academia/api.js'); const m = window.__mock.db;
+          m.ac_formularios.push({ id: 'fc-mont', slug: 'camp-mont', titulo: 'Camp Montcada', centro_id: 'c-mont', plantilla: false, activo: true, campos: [], columnas: [] },
+                                { id: 'fc-alc', slug: 'camp-alc', titulo: 'Camp Alcantarilla', centro_id: 'c-alc', plantilla: false, activo: true, campos: [], columnas: [] },
+                                { id: 'fc-pl', slug: 'base-x', titulo: 'Plantilla X', centro_id: null, plantilla: true, activo: false, campos: [], columnas: [] });
+          const ver = async (c) => { api.setCentro(c, 'c-mont'); api.invalidar(); return (await api.formularios()).map((f) => f.slug).filter((x) => ['camp-mont', 'camp-alc', 'base-x'].includes(x)).sort(); };
+          const r = { alc: await ver('c-alc'), mont: await ver('c-mont') }; api.setCentro('', null); api.invalidar(); return r; }""")
+        check(vis["alc"] == ["base-x", "camp-alc"] and vis["mont"] == ["base-x", "camp-mont"], f"cada centro ve sus formularios y todas las plantillas: {vis}")
         pub = b.new_page(viewport={"width": 420, "height": 800})
         pub.route(re.compile(r"https://dpnacxuavulpyyaobuev\.supabase\.co/functions/v1/formulario.*"), fn)
         pub.route("https://img.test/**", lambda r: r.fulfill(body=PNG, content_type="image/png"))

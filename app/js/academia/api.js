@@ -175,10 +175,15 @@ export const remesaEnvioLineas = (envio) => memo('renvl' + envio, () => all('ac_
 export const bajas = () => memo('bajas', async () => delCentro(await all('ac_bajas', '*, alumno:ac_alumnos(id,num,apellidos,nombre,nivel,modalidad,estado)')));
 export const contactos = () => memo('contactos', async () => delCentro(await all('ac_contactos')));
 export const tutorias = () => memo('tutorias', async () => delCentro(await all('ac_tutorias', '*, alumno:ac_alumnos(id,apellidos,nombre), profesora:ac_profesoras(id,nombre)')));
-export const formularios = () => memo('formularios', () => all('ac_formularios').then((l) => l.sort((a, b) => a.titulo.localeCompare(b.titulo))));
+// formularios por centro: los del centro elegido (sin centro = principal) y todas las plantillas, que son compartidas
+export const centroActual = () => centroActivo || null;
+const formDelCentro = (f) => f.plantilla || !centroActivo || (f.centro_id ? f.centro_id === centroActivo : centroActivo === centroPrincipal);
+export const formularios = () => memo('formularios', () => all('ac_formularios').then((l) => l.filter(formDelCentro).sort((a, b) => a.titulo.localeCompare(b.titulo))));
 // respuestas de formularios nuevas y sin abrir (aviso de la parte superior)
 export async function contarFormNuevas() {
-  const { count, error } = await supabase.from('ac_formulario_respuestas').select('id', { count: 'exact', head: true }).eq('estado', 'nueva').is('visto_at', null);
+  let q = supabase.from('ac_formulario_respuestas').select('id', { count: 'exact', head: true }).eq('estado', 'nueva').is('visto_at', null);
+  if (centroActivo) { const ids = (await formularios().catch(() => [])).filter((f) => !f.plantilla).map((f) => f.id); if (!ids.length) return 0; q = q.in('formulario_id', ids); }
+  const { count, error } = await q;
   return error ? 0 : count || 0;
 }
 export const formRespuestas = (formId) => memo('formresp' + formId, () => all('ac_formulario_respuestas', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('formulario_id', formId)));
