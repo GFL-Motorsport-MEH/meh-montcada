@@ -469,6 +469,23 @@ try:
         page.evaluate("([id, n]) => { window.__mock.db.ac_alumnos.find((a) => a.id === id).num = n; }", [ins["alumno_id"], num0])
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_alumnos"); ir(page, "ac_remesas")
+        # IBAN cambiado en la ficha o baja de un alumno que iba en la última remesa: entran solos en «Cambios del mes» con su tarea
+        page.evaluate("""(a) => { const d = window.__mock.db; const al = d.ac_alumnos.find((x) => x.id === a);
+          d.ac_remesa_envio_lineas.find((l) => l.id === 'ln0').iban = 'ES9900001111222233334444';
+          d.ac_responsables_priv = d.ac_responsables_priv || []; d.ac_responsables_priv.push({ responsable_id: al.responsable_id, iban: 'ES7600002222333344445555' }); }""", ins["alumno_id"])
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas"); page.wait_for_timeout(800)
+        ib = [c for c in db(page, "ac_remesa_cambios") if c.get("auto") and c.get("cambio") == "Cambio de IBAN"]
+        check(len(ib) == 1 and "ES99 •••• 4444 → ES76 •••• 5555" in ib[0]["info"], "un IBAN cambiado en la ficha crea solo «Cambio de IBAN» en Cambios del mes")
+        page.evaluate("(a) => { const al = window.__mock.db.ac_alumnos.find((x) => x.id === a); al.estado = 'baja'; al.fecha_baja = '2026-12-10'; }", ins["alumno_id"])
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas"); page.wait_for_timeout(800)
+        bj = [c for c in db(page, "ac_remesa_cambios") if c.get("auto") and c.get("cambio") == "Baja"]
+        tar = [t for t in db(page, "ac_tareas") if str(t.get("origen", "")).startswith("remesa_cambio:")]
+        check(len(bj) == 1 and "dar de baja la domiciliación" in bj[0]["info"] and any("Baja" in t["titulo"] for t in tar) and any("IBAN" in t["titulo"] for t in tar), "la baja de un alumno domiciliado crea «Baja» en Cambios del mes y su tarea")
+        ir(page, "ac_alumnos"); ir(page, "ac_remesas"); page.wait_for_timeout(600)
+        check(len([c for c in db(page, "ac_remesa_cambios") if c.get("auto") and c.get("cambio") in ("Baja", "Cambio de IBAN")]) == 2, "al volver a abrir Remesas no se repiten")
+        page.evaluate("(a) => { const d = window.__mock.db; const al = d.ac_alumnos.find((x) => x.id === a); al.estado = 'inscrito'; al.fecha_baja = null; d.ac_responsables_priv = d.ac_responsables_priv.filter((p) => p.iban !== 'ES7600002222333344445555'); }", ins["alumno_id"])
         page.evaluate("() => { const d = window.__mock.db; d.ac_remesa_envios.length = 0; d.ac_remesa_envio_lineas.length = 0; }")
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_alumnos"); ir(page, "ac_remesas")

@@ -255,14 +255,45 @@ export async function renderRemesas(view, ctx) {
     } catch { /* la línea queda guardada; la tarea se crea al volver a editarla */ }
   }
   // cuota que cambia de un mes a otro (en Pagos o en la ficha): entra sola aquí, además de salir en «Pendientes de procesar»
+  // bajas y cambios de IBAN respecto a la última remesa enviada: un alumno que iba en ella y ahora está de baja, o cuyo IBAN
+  // (de su domiciliación o, si no tiene propio, del responsable en la ficha) ya no es el que se usó → hay que tocar la domiciliación
+  const enmasc = (i) => { const t = String(i || '').replace(/\s+/g, '').toUpperCase(); return t ? `${t.slice(0, 4)} •••• ${t.slice(-4)}` : 'sin IBAN'; };
+  const limpiaIban = (i) => String(i || '').replace(/\s+/g, '').toUpperCase();
+  function cambiosDetectados() {
+    const u = ultimoEnvio(); if (!u || u.id !== ultimoId || !mesProximo) return [];
+    const out = []; const vistos = new Set();
+    for (const l of lineasUltimo) {
+      const a = l.alumno_id ? alPor.get(l.alumno_id) : null; if (!a) continue;
+      if (a.estado === 'baja' && !vistos.has('b' + a.id)) {
+        vistos.add('b' + a.id);
+        out.push({ alumno_id: a.id, cambio: 'Baja', info: `Baja del alumno${a.fecha_baja ? ' el ' + fmtFecha(a.fecha_baja) : ''}: dar de baja la domiciliación (${enmasc(l.iban)})` });
+        continue;
+      }
+      if (a.estado !== 'inscrito' || !l.iban) continue;
+      const x = main.find((y) => y.a.id === a.id && (!l.domiciliacion_id || y.dom?.id === l.domiciliacion_id));
+      const actual = x ? limpiaIban(ibanDe(x)) : '';
+      if (actual && actual !== limpiaIban(l.iban) && !vistos.has('i' + a.id + actual)) {
+        vistos.add('i' + a.id + actual);
+        out.push({ alumno_id: a.id, cambio: 'Cambio de IBAN', info: `IBAN cambiado en la ficha: ${enmasc(l.iban)} → ${enmasc(actual)}. Cambiar la domiciliación en el banco.` });
+      }
+    }
+    return out;
+  }
   async function sincronizarAuto() {
-    if (!camMes || !editor || sincronizando || !cambiosPor.size) return false;
+    const extras = cambiosDetectados();
+    if (!camMes || !editor || sincronizando || (!cambiosPor.size && !extras.length)) return false;
     sincronizando = true; let nuevo = false;
     try {
       for (const [id, c] of cambiosPor) {
         const ya = camMes.some((r) => r.auto && r.alumno_id === id && r.mes === c.mes && Math.abs(Number(r.anterior) - c.anterior) < 0.005 && Math.abs(Number(r.nueva) - c.nueva) < 0.005);
         if (ya) continue;
         try { const fila = await api.ins('ac_remesa_cambios', { curso_id: curso.id, mes: c.mes, alumno_id: id, cambio: 'Cambio de cuota', info: `${dinero(c.anterior)} → ${dinero(c.nueva)}`, auto: true, anterior: c.anterior, nueva: c.nueva }); camMes.push(fila); nuevo = true; await asegurarTarea(fila); } catch { /* se reintenta al volver a abrir */ }
+      }
+      // baja: una sola vez por alumno y curso · IBAN: una vez por cada IBAN nuevo (la info lleva el final del IBAN)
+      for (const c of extras) {
+        const ya = camMes.some((r) => r.auto && r.alumno_id === c.alumno_id && r.cambio === c.cambio && (c.cambio === 'Baja' || r.info === c.info));
+        if (ya) continue;
+        try { const fila = await api.ins('ac_remesa_cambios', { curso_id: curso.id, mes: mesProximo, alumno_id: c.alumno_id, cambio: c.cambio, info: c.info, auto: true }); camMes.push(fila); nuevo = true; await asegurarTarea(fila); } catch { /* se reintenta al volver a abrir */ }
       }
     } finally { sincronizando = false; }
     return nuevo;
@@ -303,7 +334,7 @@ export async function renderRemesas(view, ctx) {
           await guardar(r, marcar ? { hecho_at: new Date().toISOString(), hecho_por: yo.id, hecho_por_nombre: yo.nombre || yo.email || null } : { hecho_at: null, hecho_por: null, hecho_por_nombre: null });
           if (r.tarea_id) await api.upd('ac_tareas', r.tarea_id, { estado: marcar ? 'hecha' : 'pend' }).catch(() => {});
           pintarCambios();
-          if (marcar && esIban(r.cambio)) await confirmar(AVISO_IBAN); } }, r.hecho_at ? `✓ ${[r.hecho_por_nombre, fmtFechaHora(r.hecho_at)].filter(Boolean).join(' · ')}` : '○ Hecho');
+          if (marcar && esIban(r.cambio) && !r.auto) await confirmar(AVISO_IBAN); /* el automático ya viene de un cambio en la ficha */ } }, r.hecho_at ? `✓ ${[r.hecho_por_nombre, fmtFechaHora(r.hecho_at)].filter(Boolean).join(' · ')}` : '○ Hecho');
       const tr = h('tr', { class: r.hecho_at ? 'ac-rcam-hecho' : '', style: r.hecho_at ? 'opacity:.6' : '' }, h('td', {}, id), nom, h('td', {}, cambio, r.auto ? h('span', { class: 'pill', style: 'margin-left:6px', title: 'Añadido solo al cambiar la cuota en Pagos o en la ficha' }, 'auto') : null), h('td', {}, info), h('td', {}, hecho), h('td', { class: 'center' }, quitar));
       return tr;
     };

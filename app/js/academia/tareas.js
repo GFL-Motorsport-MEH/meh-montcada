@@ -143,7 +143,7 @@ async function renderLista(view, ctx, conmutador) {
     try {
       const com = [...(t.comentarios || []), { sys: true, t: `${miNombre} pasó la tarea a «${ESTADOS[estado]}»`, at: new Date().toISOString() }];
       Object.assign(t, await api.upd('ac_tareas', t.id, { estado, comentarios: com }));
-      if (estado === 'hecha' && String(t.origen || '').startsWith('remesa_cambio:') && /iban|n[uú]mero de cuenta|cuenta bancaria/i.test(`${t.etiqueta || ''} ${t.titulo || ''}`)) {
+      if (estado === 'hecha' && String(t.origen || '').startsWith('remesa_cambio:') && /iban|n[uú]mero de cuenta|cuenta bancaria/i.test(`${t.etiqueta || ''} ${t.titulo || ''}`) && !/^IBAN cambiado en la ficha/.test(t.notas || '')) {
         pintar();
         await confirmar({ titulo: 'Cambio de número de cuenta hecho', texto: 'Recuerda cambiar también el IBAN en la ficha del alumno (Alumnos → ficha → responsable), para que coincida con la remesa.', ok: 'Entendido', cancelar: 'Cerrar' });
       }
