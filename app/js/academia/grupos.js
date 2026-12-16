@@ -77,7 +77,7 @@ export function abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar
     nombre: txt(g?.nombre, { placeholder: 'KIDS 1, TEENS 5, ADULTS 6…' }), modalidad: sel(ls.modalidad || [], g?.modalidad, { vacio: '—' }), nivel: txt(g?.nivel, { placeholder: 'L1, A2, B1…' }),
     prof: sel(profes.filter((p) => p.activa || p.id === g?.profesora_id).map((p) => [p.id, p.nombre]), g?.profesora_id, { vacio: 'Sin asignar' }),
     aula: sel(aulas.filter((a) => a.activa || a.id === g?.aula_id).map((a) => [a.id, a.nombre]), g?.aula_id, { vacio: 'Sin asignar' }),
-    cap: numero(g?.capacidad ?? 8, { step: '1' }), anios: txt(g?.anios_nacimiento, { placeholder: '2015-2016' }), notas: area(g?.notas),
+    cap: numero(g?.capacidad ?? 8, { step: '1' }), anios: txt(g?.anios_nacimiento, { placeholder: '2015-2016' }), colegio: txt(g?.colegio, { placeholder: 'Solo extraescolares: Mas Rampinyo, Elvira Cuyàs, FEDAC…' }), notas: area(g?.notas),
     activo: h('input', { type: 'checkbox', checked: g ? g.activo : true }),
   };
   let sesiones = (g?.sesiones || []).map((s) => ({ ...s })).sort((a, b) => a.dia - b.dia);
@@ -91,7 +91,7 @@ export function abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar
   pintarSes();
   d.cuerpo.append(
     h('div', { class: 'form-section' }, h('h3', {}, 'Grupo'), campo('Nombre', F.nombre, { req: true }), campo('Modalidad', F.modalidad), campo('Nivel', F.nivel), campo('Capacidad', F.cap),
-      campo('Profesora', F.prof), campo('Aula', F.aula), campo('Años de nacimiento', F.anios), h('label', { class: 'check' }, F.activo, ' Grupo activo'), campo('Notas', F.notas, { full: true })),
+      campo('Profesora', F.prof), campo('Aula', F.aula), campo('Años de nacimiento', F.anios), campo('Colegio (fuera del centro)', F.colegio), h('label', { class: 'check' }, F.activo, ' Grupo activo'), campo('Notas', F.notas, { full: true })),
     h('div', { class: 'form-section' }, h('h3', {}, 'Sesiones semanales'), h('div', { class: 'full' }, filasSes, editor ? h('button', { class: 'btn small', type: 'button', onclick: () => { sesiones.push({ dia: 1, hora_inicio: '17:00', hora_fin: '18:00' }); pintarSes(); } }, '+ Añadir sesión') : null)));
 
   if (g) {
@@ -114,7 +114,7 @@ export function abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar
     if (sesiones.some((s) => !s.hora_inicio || !s.hora_fin || s.hora_fin <= s.hora_inicio)) { toast('Revisa las horas de las sesiones (el fin debe ser posterior al inicio).', 'error'); return; }
     try {
       const fila = { nombre: F.nombre.value.trim(), modalidad: F.modalidad.value || null, nivel: F.nivel.value.trim() || null, profesora_id: F.prof.value || null, aula_id: F.aula.value || null,
-        capacidad: Number(F.cap.value || 8), anios_nacimiento: F.anios.value.trim() || null, notas: F.notas.value.trim() || null, activo: F.activo.checked };
+        capacidad: Number(F.cap.value || 8), anios_nacimiento: F.anios.value.trim() || null, colegio: F.colegio.value.trim() || null, notas: F.notas.value.trim() || null, activo: F.activo.checked };
       const gr = g ? await api.upd('ac_grupos', g.id, fila) : await api.ins('ac_grupos', { curso_id: curso.id, ...fila });
       for (const id of quitadas) await api.del('ac_sesiones', id);
       for (const s of sesiones) {

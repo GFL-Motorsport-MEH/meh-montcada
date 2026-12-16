@@ -793,3 +793,9 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-cas .ac-fr-card.posible .ac-fr-add { opacity: 1; }
 .ac-cas .ac-fr-meta { gap: 4px; }
 .ac-cas .ac-fr-meta > span:first-child { min-width: 48px; flex: 1 1 auto; }
+/* horas por profesora */
+.ac-horas-prof { padding: 8px 10px; margin-bottom: 10px; }
+.ac-horas-t td.num, .ac-horas-t th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.ac-horas-t tfoot th { border-top: 2px solid var(--border-strong); }
+.ac-horas-t .ac-mal { color: var(--critical); font-weight: 700; }
+.ac-cole { padding: 0 5px; border-radius: 6px; background: #eef; color: #335; font-size: 11px; white-space: nowrap; }

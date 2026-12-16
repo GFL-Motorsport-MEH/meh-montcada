@@ -106,6 +106,12 @@ export async function renderHorarios(view, ctx) {
   const nomAp = (a) => (a ? `${a.nombre || ''} ${a.apellidos || ''}`.trim() : '—'); // en el horario: nombre y luego apellidos
   // alumnos de un grupo (todos o solo los que vienen el día d), con el nombre tal y como está en la base de datos
   const alumnosDe = (g, d) => activos(g).filter((m) => !d || !m.dias?.length || m.dias.includes(d)).map((m) => ({ m, a: aluPor.get(m.alumno_id) })).filter((x) => x.a).map((x) => ({ ...x, n: nomAp(x.a) })).sort(ordenNombre);
+  // días de la semana a los que viene cada alumno sumando todos sus grupos del curso (p. ej. KIDS 3 el lunes + KIDS 33 el viernes = L-V)
+  const diasAlumno = new Map();
+  for (const g of grupos) for (const m of g.miembros) if (!m.fecha_baja) {
+    const set = diasAlumno.get(m.alumno_id) || new Set();
+    (m.dias?.length ? m.dias : g.sesiones.map((s2) => s2.dia)).forEach((k) => set.add(k)); diasAlumno.set(m.alumno_id, set);
+  }
   const nombrePend = (p) => (p.alumno_id && aluPor.get(p.alumno_id) ? nomAp(aluPor.get(p.alumno_id)) : p.nombre || '—');
   const pendientesDe = (g, tipo, d) => (g.pendientes || []).filter((p) => p.tipo === tipo && (!d || !p.dias?.length || p.dias.includes(d))).sort((a, b) => a.orden - b.orden || nombrePend(a).localeCompare(nombrePend(b), 'es'));
   // quien solo ve «lo suyo» no ve los alumnos de grupos ajenos (la base de datos no se los da)
@@ -233,10 +239,10 @@ export async function renderHorarios(view, ctx) {
     const hit = (s) => (q && norm(s).includes(q) ? ' hit' : '');
     // los que vienen todos los días del grupo arriba (mismo número en L y X / M y J); los de un solo día desde abajo; los huecos en medio
     const todosLosDias = (dd) => !dd?.length || diasG.every((k) => dd.includes(k));
-    const diasDe = (dd) => `(${(dd?.length ? dd : diasG).slice().sort((a, b) => [1, 3, 2, 4, 5, 6].indexOf(a) - [1, 3, 2, 4, 5, 6].indexOf(b)).map((k) => DIAS_CORTO[k]).join('-')})`;
+    const diasDe = (dd) => `(${(dd?.length ? dd : diasG).slice().sort((a, b) => a - b).map((k) => DIAS_CORTO[k]).join('-')})`;
     const anio = (a) => (a?.fecha_nacimiento ? String(a.fecha_nacimiento).slice(0, 4) : '');
     const items = [
-      ...al.map((a) => ({ dos: todosLosDias(a.m.dias), n: a.n, anio: anio(a.a), fuera: fueraDeEdad(a.a, g), diasTxt: diasDe(a.m.dias), cls: '', m: a.m, a: a.a })),
+      ...al.map((a) => ({ dos: todosLosDias(a.m.dias), n: a.n, anio: anio(a.a), fuera: fueraDeEdad(a.a, g), diasTxt: diasDe(diasAlumno.has(a.a.id) ? [...diasAlumno.get(a.a.id)] : a.m.dias), cls: '', m: a.m, a: a.a })),
       ...altas.map((pe) => { const a = pe.alumno_id ? aluPor.get(pe.alumno_id) : null; return { dos: todosLosDias(pe.dias), n: nombrePend(pe), anio: anio(a), fuera: fueraDeEdad(a, g), diasTxt: diasDe(pe.dias), cls: ' ac-amarillo', pe, a }; }),
     ];
     const dos = diasG.length > 1 ? items.filter((it) => it.dos) : items; const uno = diasG.length > 1 ? items.filter((it) => !it.dos) : [];
@@ -269,6 +275,7 @@ export async function renderHorarios(view, ctx) {
         editor ? h('button', { class: 'btn small ghost ac-fr-ed', type: 'button', style: `color:${fg}`, title: 'Editar esta sesión (hora, profesora, aula)', onclick: (e) => { e.stopPropagation(); abrirSesion(x); } }, '✎') : null),
       h('div', { class: 'ac-fr-meta small' },
         !g.activo ? h('span', {}, ' ') : h('span', {}, p ? h('span', {}, h('span', { class: 'ac-punto', style: `background:${p.color}` }), p.nombre) : h('span', { class: 'muted' }, 'sin profesora')),
+        g.colegio ? h('span', { class: 'ac-cole', title: 'Colegio (extraescolar fuera del centro)' }, g.colegio) : null,
         g.anios_nacimiento ? h('span', {}, g.anios_nacimiento) : null,
         g.nivel ? h('span', { class: 'ac-niv', style: `background:${bg};color:${fg}` }, nivelCorto(g.nivel)) : null,
         g.activo && aPor.get(x.aula) ? h('span', {}, aPor.get(x.aula).nombre) : null,
@@ -653,16 +660,38 @@ export async function renderHorarios(view, ctx) {
     return rejilla('Semana completa', lista, TODOS, { clase: 'ancha ac-parrilla', extra: () => `${new Set(lista.map((x) => x.g.id)).size} grupos` });
   }
 
+  // horas de cada profesora: las clases fuera del centro (extraescolares en colegios y clases de empresa) se pagan ×1,5
+  const FACTOR_FUERA = 1.5;
+  const fueraCentro = (g) => /empresa|extra/i.test(`${g.modalidad} ${g.nombre}`) || !!g.colegio; // extraescolares en colegios (Mas Rampinyo, Elvira Cuyàs, FEDAC…) y empresas
+  const horasDe = (l) => {
+    const r = { dias: {}, centro: 0, fuera: 0 };
+    for (const x of l) { const hh = (x.fin - x.ini) / 60; r.dias[x.s.dia] = (r.dias[x.s.dia] || 0) + hh; if (fueraCentro(x.g)) r.fuera += hh; else r.centro += hh; }
+    r.total = r.centro + r.fuera; r.pagar = r.centro + r.fuera * FACTOR_FUERA;
+    return r;
+  };
+  const hNum = (n) => (n ? n.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '');
   function porProfesora() {
-    const tarjetas = []; let hayChoque = false;
+    const tarjetas = []; let hayChoque = false; const filas = [];
     for (const p of profes.filter((x) => x.activa)) {
       const l = sesiones.filter((x) => x.prof === p.id); const bl = bloqueos.filter((b) => b.profesora_id === p.id);
-      const r = rejilla(p.nombre, l, p.id, { bloq: bl, prof: p, extra: (m) => (p.horas_semana ? `${horasTxt(m)} / ${p.horas_semana.toLocaleString?.('es-ES') ?? p.horas_semana} h` : horasTxt(m)) });
+      const hp = horasDe(l);
+      if (l.length) filas.push([p, hp]);
+      const r = rejilla(p.nombre, l, p.id, { bloq: bl, prof: p, extra: () => `${hNum(hp.total)} h${hp.fuera ? ` (${hNum(hp.fuera)} fuera ×1,5) · a pagar ${hNum(hp.pagar)} h` : ''}${p.horas_semana ? ` / contrato ${hNum(Number(p.horas_semana))} h` : ''}` });
       if (r) tarjetas.push(r); if (solapes(l).size) hayChoque = true;
     }
     const sin = sesiones.filter((x) => !x.prof || !pPor.get(x.prof)?.activa); const r = rejilla('Sin profesora asignada', sin, null); if (r) tarjetas.push(r);
     clear(aviso, hayChoque ? h('div', { class: 'banner warn' }, 'Hay sesiones solapadas (marcadas en rojo): una profesora con dos clases a la vez.') : null);
-    return tarjetas.length ? h('div', { class: 'ac-cal-cont' }, tarjetas) : h('div', { class: 'card empty' }, 'Todavía no hay profesoras ni sesiones. Créalas en «Grupos».');
+    const tot = filas.reduce((a, [, x]) => ({ centro: a.centro + x.centro, fuera: a.fuera + x.fuera, total: a.total + x.total, pagar: a.pagar + x.pagar }), { centro: 0, fuera: 0, total: 0, pagar: 0 });
+    const resumen = filas.length ? h('div', { class: 'card ac-horas-prof' }, h('h3', { class: 'sub-titulo' }, 'Horas por profesora', h('span', { class: 'small muted' }, ' · horas de clase a la semana; fuera del centro (extraescolares en colegios y clases de empresa) 1 h cuenta 1,5 h por el desplazamiento')),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'data ac-horas-t' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Profesora'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, DIAS_CORTO[d])), h('th', { class: 'num' }, 'En el centro'), h('th', { class: 'num' }, 'Fuera (×1,5)'), h('th', { class: 'num' }, 'Total clase'), h('th', { class: 'num' }, 'A pagar'), h('th', { class: 'num' }, 'Contrato'))),
+        h('tbody', {}, filas.map(([p, x]) => h('tr', {}, h('td', {}, h('span', { class: 'ac-punto', style: `background:${p.color}` }), p.nombre), [1, 2, 3, 4, 5].map((d) => h('td', { class: 'num' }, hNum(x.dias[d]))),
+          h('td', { class: 'num' }, hNum(x.centro)), h('td', { class: 'num' }, hNum(x.fuera)), h('td', { class: 'num' }, h('strong', {}, hNum(x.total))), h('td', { class: 'num' }, h('strong', {}, hNum(x.pagar))),
+          h('td', { class: 'num' + (p.horas_semana && x.pagar > Number(p.horas_semana) ? ' ac-mal' : '') }, p.horas_semana ? hNum(Number(p.horas_semana)) : '—')))),
+        h('tfoot', {}, h('tr', {}, h('th', {}, 'Total'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, hNum(filas.reduce((a, [, x]) => a + (x.dias[d] || 0), 0)))),
+          h('th', { class: 'num' }, hNum(tot.centro)), h('th', { class: 'num' }, hNum(tot.fuera)), h('th', { class: 'num' }, hNum(tot.total)), h('th', { class: 'num' }, hNum(tot.pagar)), h('th'))))),
+      h('p', { class: 'small muted' }, 'Solo cuenta las clases de los grupos abiertos. Las reuniones, la gestión, el marketing y las clases 1to1 no están en el horario de grupos, así que no suman aquí.')) : null;
+    return tarjetas.length ? [resumen, h('div', { class: 'ac-cal-cont' }, tarjetas)] : h('div', { class: 'card empty' }, 'Todavía no hay profesoras ni sesiones. Créalas en «Grupos».');
   }
 
   // ---------- uso de aulas (como el Excel) ----------

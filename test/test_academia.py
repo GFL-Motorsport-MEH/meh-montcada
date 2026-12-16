@@ -700,6 +700,7 @@ try:
         check(any(x["dia"] == 4 and x["hora_inicio"].startswith("18:00") for x in db(page, "ac_sesiones")), "parrilla: arrastrar una sesión a otro día y hora")
         page.screenshot(path=str(SHOTS / "ac_horarios_parrilla.png"))
         page.get_by_role("tab", name="Por profesora").click(); page.wait_for_timeout(200)
+        check(page.locator(".ac-horas-t tbody tr").count() >= 1 and "a pagar" in page.locator(".ac-horas-t").inner_text().lower(), "Por profesora: tabla de horas (en el centro, fuera ×1,5, total y a pagar)")
         page.locator(".ac-cal-card .sub-titulo button", has_text="No disponible").first.click()
         page.locator(".drawer select").first.select_option("2")
         page.locator(".drawer input[type=time]").first.fill("10:00"); page.locator(".drawer input[type=time]").nth(1).fill("12:00")
