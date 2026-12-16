@@ -244,7 +244,7 @@ export async function renderHorarios(view, ctx) {
       const li = it
         ? alumnoLi(it, x, k, [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', est === 'no-matr' ? 'Apuntado pero no matriculado' : est === 'sin-ficha' ? 'Pendiente de entregar la ficha de inscripción' : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), hit,
           h('span', { class: 'ac-num' }, `${k + 1}.`), h('span', {}, it.n, h('small', { class: 'ac-dias' }, ` ${it.diasTxt}`)), h('span', { class: 'ac-anio' + (anios.indexOf(it.anio) === 1 ? ' b' : anios.indexOf(it.anio) > 1 ? ' c' : '') }, it.anio))
-        : h('li', { class: 'vacio' }, h('span', { class: 'ac-num' }, `${k + 1}.`));
+        : h('li', { class: 'vacio' + (editor && ve ? ' ed' : ''), title: editor && ve ? 'Pulsa para escribir aquí un alumno' : '', onclick: editor && ve ? (e) => escribirEnHueco(e.currentTarget, async () => g, d, k) : null }, h('span', { class: 'ac-num' }, `${k + 1}.`));
       if (it && est && !it.pe) li.classList.add(est);
       if (!it) soltarAlumno(li, g, d);
       if (k === MAX_ALUMNOS - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo 10 alumnos; los que pasen quedan debajo
@@ -268,7 +268,6 @@ export async function renderHorarios(view, ctx) {
         g.activo && aPor.get(x.aula) ? h('span', {}, aPor.get(x.aula).nombre) : null,
         ve && g.activo ? pill(`${n}/${MAX_ALUMNOS}`, n > MAX_ALUMNOS ? 'warn' : n === MAX_ALUMNOS ? 'ok' : 'off') : null),
       ve ? h('ol', { class: 'ac-fr-alu' }, filas) : h('div', { class: 'small muted' }, 'Alumnos no visibles'),
-      editor && ve ? h('button', { class: 'btn small ghost ac-fr-mas', type: 'button', title: 'Apuntar a mano a un alumno nuevo mientras trae la ficha (sale en amarillo)', onclick: () => abrirPendiente(g, null, 'alta', d) }, '+ Alumno') : null,
       ve ? h('div', { class: 'ac-espera' },
         h('div', { class: 'ac-espera-cab small' }, h('span', {}, 'En espera'), h('span', {}, 'Tel.'), h('span', {}, 'Nuevo/cambio'),
           editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Añadir a la lista de espera', onclick: () => abrirPendiente(g, null, 'espera', d) }, '+') : h('span')),
@@ -290,12 +289,12 @@ export async function renderHorarios(view, ctx) {
     const crear = () => crearGrupoComo(g0, d, modelo.ini, modelo.fin);
     const conGrupo = (fn) => async () => { try { fn(await crear()); } catch (ex) { toast('No se ha creado el grupo: ' + ex.message, 'error'); } };
     const [bg, fg] = colorCab(g0);
-    const filas = Array.from({ length: filasN }, (_, k) => { const li = h('li', { class: 'vacio' + (k === MAX_ALUMNOS - 1 ? ' ac-cap-fin' : '') }, h('span', { class: 'ac-num' }, `${k + 1}.`)); return li; });
+    let creado = null; const grupoCreado = async () => (creado ||= await crear());
+    const filas = Array.from({ length: filasN }, (_, k) => h('li', { class: 'vacio' + (editor ? ' ed' : '') + (k === MAX_ALUMNOS - 1 ? ' ac-cap-fin' : ''), title: editor ? 'Pulsa para escribir aquí un alumno (se crea el grupo)' : '', onclick: editor ? (e) => escribirEnHueco(e.currentTarget, grupoCreado, d, k) : null }, h('span', { class: 'ac-num' }, `${k + 1}.`)));
     const el = h('article', { class: 'ac-fr-card posible', title: 'Grupo posible: todavía no existe. Apunta a alguien (o arrastra un nombre aquí) para crearlo.' },
       h('header', { class: 'ac-fr-cab', style: `background:${bg};color:${fg}` }, h('strong', { class: 'ac-fr-nombre' }, `${nivelCorto(g0.nivel) || g0.modalidad || ''}`), h('span', { class: 'small' }, `${DIAS[d]} ${aHora(modelo.ini)}-${aHora(modelo.fin)}`)),
       h('div', { class: 'ac-fr-meta small' }, h('span', {}, ' '), g0.anios_nacimiento ? h('span', {}, g0.anios_nacimiento) : null),
       h('ol', { class: 'ac-fr-alu' }, filas),
-      editor ? h('button', { class: 'btn small ghost ac-fr-mas', type: 'button', title: 'Crea este grupo y apunta a un alumno', onclick: conGrupo((g) => abrirPendiente(g, null, 'alta', d)) }, '+ Alumno') : null,
       h('div', { class: 'ac-espera' }, h('div', { class: 'ac-espera-cab small' }, h('span', {}, 'En espera'), h('span', {}, 'Tel.'), h('span', {}, 'Nuevo/cambio'),
         editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Crea este grupo y apunta a alguien en su lista de espera', onclick: conGrupo((g) => abrirPendiente(g, null, 'espera', d)) }, '+') : h('span')),
       ...Array.from({ length: esperaN }, () => h('div', { class: 'ac-espera-f small vacia' }, h('span', {}, ' ')))));
@@ -305,6 +304,39 @@ export async function renderHorarios(view, ctx) {
       el.addEventListener('drop', (e) => { if (!arrastrado) return; e.preventDefault(); e.stopPropagation(); el.classList.remove('drop-al'); const info = arrastrado; arrastrado = null; conGrupo((g) => moverAlumno(info, g, d))(); });
     }
     return el;
+  }
+  // escribir un alumno directamente en una plaza libre: si el nombre es de un alumno con ficha, entra en el grupo;
+  // si no, queda apuntado a mano (amarillo). Plazas de arriba = todos los días del grupo; de la mitad para abajo = solo ese día.
+  const listaAl = h('datalist', { id: 'ac-hor-alumnos' });
+  function escribirEnHueco(li, dameGrupo, d, k) {
+    if (li.querySelector('input')) return;
+    if (!listaAl.childElementCount) listaAl.append(...alumnos.filter((a) => a.estado !== 'baja' && a.estado !== 'BAJA').map((a) => h('option', { value: nomAp(a) })));
+    if (!listaAl.isConnected) document.body.append(listaAl);
+    const unDia = k >= MAX_ALUMNOS / 2;
+    const inp = h('input', { type: 'text', class: 'ac-hueco-in', list: 'ac-hor-alumnos', placeholder: unDia ? `Nombre (solo ${DIAS_CORTO[d]})` : 'Nombre (todos los días)', 'aria-label': 'Alumno en esta plaza' });
+    let hecho = false;
+    const fin = async (guardar) => {
+      if (hecho) return; hecho = true;
+      const txt = inp.value.trim(); inp.remove();
+      if (!guardar || !txt) return;
+      try {
+        const g = await dameGrupo();
+        const diasG = [...new Set(g.sesiones.map((s2) => s2.dia))];
+        const dias = unDia && diasG.length > 1 ? [d] : null;
+        const a = alumnos.find((x) => norm(nomAp(x)) === norm(txt));
+        if (a) {
+          if (!await confirmarAvisos(avisosAlumnoGrupo(a, g, []).filter((t) => t.startsWith('Alumno fuera de rango de edad')))) return;
+          const ya = g.miembros.find((m) => m.alumno_id === a.id);
+          if (ya) await api.upd('ac_alumno_grupo', ya.id, { fecha_baja: null, dias }); else await api.ins('ac_alumno_grupo', { alumno_id: a.id, grupo_id: g.id, fecha_alta: new Date().toISOString().slice(0, 10), dias });
+        } else await api.ins('ac_grupo_pendientes', { grupo_id: g.id, tipo: 'alta', nombre: txt, dias, orden: (g.pendientes || []).length + 1 });
+        if (!g.activo) await api.upd('ac_grupos', g.id, { activo: true });
+        toast(`${a ? nomAp(a) : txt} → ${g.nombre}`); recargar();
+      } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') fin(false); });
+    inp.addEventListener('blur', () => fin(true));
+    inp.addEventListener('click', (e) => e.stopPropagation());
+    li.append(inp); inp.focus();
   }
   function alumnoLi(it, x, k, titulo, hit, ...hijos) {
     const li = h('li', { class: 'ac-fr-a' + it.cls + hit(it.n) + (it.dos ? '' : ' uno') + (it.fuera ? ' fuera-edad' : '') + (editor ? ' ed' : ''), title: titulo,

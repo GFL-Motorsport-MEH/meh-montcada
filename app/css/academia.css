@@ -732,3 +732,8 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-cal-ses.pastel span { color: #333; }
 .ac-cal-card.excel .ac-cal-ses.pastel { background: var(--c); border-color: color-mix(in oklab, var(--c) 60%, #000); }
 .ac-cas .ac-fr-card { border-top-color: color-mix(in oklab, var(--c) 75%, #000); }
+/* escribir un alumno en una plaza libre */
+.ac-fr-alu li.vacio.ed { cursor: text; }
+.ac-fr-alu li.vacio.ed:hover { background: color-mix(in oklab, var(--good) 10%, transparent); }
+.ac-hueco-in { flex: 1; min-width: 0; height: 1.3em; padding: 0 4px; font: inherit; font-size: 12px; border: 1px solid var(--good); border-radius: 3px; }
+.ac-cas .ac-fr-card.posible .ac-fr-alu li.vacio.ed:hover { background: rgba(0,0,0,.06); }
