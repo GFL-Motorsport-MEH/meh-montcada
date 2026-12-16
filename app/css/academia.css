@@ -799,3 +799,12 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-horas-t tfoot th { border-top: 2px solid var(--border-strong); }
 .ac-horas-t .ac-mal { color: var(--critical); font-weight: 700; }
 .ac-cole { padding: 0 5px; border-radius: 6px; background: #eef; color: #335; font-size: 11px; white-space: nowrap; }
+/* Tareas y Reuniones: lista compacta (letra más pequeña, todo de un vistazo) */
+.ac-tarea { padding: 4px 10px; gap: 3px; font-size: 12.5px; }
+.ac-tarea .ac-t-titulo { font-size: 13px; padding: 1px 4px; }
+.ac-tarea select, .ac-tarea input[type="date"], .ac-tarea input[type="text"], .ac-tarea textarea { font-size: 11.5px; padding: 1px 4px; }
+.ac-tarea .btn.small { padding: 1px 6px; font-size: 11.5px; min-height: 0; }
+.ac-tema { gap: 2px; padding-top: 3px; font-size: 12.5px; }
+.ac-tema .ac-tema-t { font-size: 13px; padding: 1px 4px; }
+.ac-tema-n, .ac-tema select, .ac-tema .btn.small { font-size: 11.5px; }
+.ac-reu-pad { gap: 5px; padding: 6px 10px 10px; }
