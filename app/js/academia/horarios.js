@@ -123,6 +123,9 @@ export async function renderHorarios(view, ctx) {
   });
   const modo = () => (vista === 'aula' ? 'aula' : 'profesora');
   const colorDe = (x) => (color === 'profesora' ? pPor.get(x.prof)?.color || '#8c8a81' : color === 'nivel' ? colorDeNivel(x.g) : colorGrupo(x.g));
+  // nombre corto para la cabecera: sin la profesora, el nivel ni la hora (ya salen dentro del cuadro)
+  const sobra = new Set(profes.flatMap((p) => { const n = norm(p.nombre); return [n, n.split(' ')[0], ...(p.siglas ? [norm(p.siglas)] : [])]; }));
+  const nombreCab = (g) => { const partes = String(g.nombre || '').split(' · '); return [partes[0], ...partes.slice(1).filter((t) => { const n = norm(t).trim(); return !sobra.has(n) && !/^(mar|mar moreno|mar franco|ana|nuria|fabiana|aroa|paula)$/.test(n) && !/^[abc][12]$/.test(n) && !/^(level|l)\s*\d$/.test(n) && !/^([lmxjvs] )?\d{1,2}:\d\d$/.test(n); })].join(' · '); };
   const etiqueta = (g) => [g.modalidad, nivelCorto(g.nivel)].filter(Boolean).join(' ');
 
   const seg = h('div', { class: 'segmented', role: 'tablist' }, [['franjas', 'Por franjas'], ['parrilla', 'Parrilla semanal'], ['profesora', 'Por profesora'], ['aula', 'Uso de aulas']].map(([k, l]) =>
@@ -258,7 +261,7 @@ export async function renderHorarios(view, ctx) {
     });
     for (let k = esp.length; k < esperaN; k++) esperaFilas.push(h('div', { class: 'ac-espera-f small vacia' }, h('span', {}, ' ')));
     const el = h('article', { class: 'ac-fr-card' + (g.activo ? '' : ' cerrado'), style: `--c:${colorDe(x)}` },
-      h('header', { class: 'ac-fr-cab', style: `background:${bg};color:${fg}` }, h('strong', { class: 'ac-fr-nombre', title: 'Abrir la ficha del grupo', onclick: () => abrirFicha(g) }, g.nombre),
+      h('header', { class: 'ac-fr-cab', style: `background:${bg};color:${fg}` }, h('strong', { class: 'ac-fr-nombre', title: `${g.nombre} · abrir la ficha del grupo`, onclick: () => abrirFicha(g) }, nombreCab(g)),
         h('span', { class: 'small' }, `${DIAS[d]} ${aHora(x.ini)}-${aHora(x.fin)}`),
         editor ? h('button', { class: 'btn small ghost ac-fr-ed', type: 'button', style: `color:${fg}`, title: 'Editar esta sesión (hora, profesora, aula)', onclick: (e) => { e.stopPropagation(); abrirSesion(x); } }, '✎') : null),
       h('div', { class: 'ac-fr-meta small' },
@@ -467,7 +470,7 @@ export async function renderHorarios(view, ctx) {
     if (dia0 && !p && diasG.length > 1) F.dias.forEach((l) => { l.querySelector('input').checked = true; });
     const valores = () => {
       const dias = F.dias.filter((l) => l.querySelector('input').checked).map((l) => Number(l.querySelector('input').value));
-      return { tipo: F.tipo.value, alumno_id: F.alumno.value || null, nombre: F.nombre.value.trim() || null, telefono: F.tel.value.trim() || null, nota: F.nota.value.trim() || null, dias: !dias.length || dias.length === diasG.length ? null : dias };
+      return { tipo: F.tipo.value, alumno_id: F.alumno.value || null, nombre: F.nombre.value.trim() || null, telefono: F.tel.value.trim() || null, nota: F.nota.value.trim().toUpperCase() || null, dias: !dias.length || dias.length === diasG.length ? null : dias };
     };
     const guardar = guardarBoton('Guardar', async () => {
       const v = valores();

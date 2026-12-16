@@ -737,3 +737,8 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-fr-alu li.vacio.ed:hover { background: color-mix(in oklab, var(--good) 10%, transparent); }
 .ac-hueco-in { flex: 1; min-width: 0; height: 1.3em; padding: 0 4px; font: inherit; font-size: 12px; border: 1px solid var(--good); border-radius: 3px; }
 .ac-cas .ac-fr-card.posible .ac-fr-alu li.vacio.ed:hover { background: rgba(0,0,0,.06); }
+/* código de colores (16-dic, 2.ª versión): rojo más fuerte y lila para la ficha pendiente; nuevo/cambio en mayúsculas */
+.ac-fr-alu li.no-matr, .ac-fr-alu li.no-matr.fuera-edad, .ac-codigo .no-matr { background: #ec7c7c; color: #2b0000; }
+.ac-fr-alu li.no-matr .ac-dias, .ac-fr-alu li.no-matr .ac-num { color: #4a0a0a; }
+.ac-fr-alu li.sin-ficha, .ac-fr-alu li.sin-ficha.fuera-edad, .ac-codigo .sin-ficha { background: #e2d3f6; }
+.ac-espera-f span:nth-child(3) { text-transform: uppercase; }
