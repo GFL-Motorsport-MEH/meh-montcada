@@ -727,3 +727,8 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-fr-alu li.sin-ficha.fuera-edad { background: #d3f5d3; }
 .ac-codigo span { padding: 1px 6px; border-radius: 4px; color: #222; }
 .ac-codigo .no-matr { background: #ffd6d6; } .ac-codigo .sin-ficha { background: #d3f5d3; } .ac-codigo .fuera-edad { background: #ffe0b8; }
+/* colores de nivel en pastel: en las rejillas se pintan tal cual (sin aclarar más) */
+.ac-cal-ses.pastel { background: var(--c); border-left-color: color-mix(in oklab, var(--c) 55%, #000); color: #222; }
+.ac-cal-ses.pastel span { color: #333; }
+.ac-cal-card.excel .ac-cal-ses.pastel { background: var(--c); border-color: color-mix(in oklab, var(--c) 60%, #000); }
+.ac-cas .ac-fr-card { border-top-color: color-mix(in oklab, var(--c) 75%, #000); }

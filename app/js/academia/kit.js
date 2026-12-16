@@ -14,8 +14,9 @@ export function colorGrupo(g) {
   const t = `${g.modalidad || ''} ${g.nombre || ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return (COLORES_MODALIDAD.find(([k]) => t.includes(k)) || [0, '#8c8a81'])[1];
 }
-// niveles de la academia: L1 amarillo · L2 azul · L3 rojo claro · L4 verde · L5 negro (el texto puede ser «Level 3», «L3», «3»…)
-export const COLORES_NIVEL = { 1: ['#f2c94c', '#3b3000'], 2: ['#3b82f6', '#fff'], 3: ['#f28b82', '#4a0d08'], 4: ['#43a85b', '#fff'], 5: ['#1d1d1f', '#fff'] };
+// niveles de la academia, en tonos pastel como en el Excel: L1 amarillo · L2 azul · L3 rojo · L4 verde · L5 gris (negro suave)
+// (el texto puede ser «Level 3», «L3», «3»…)
+export const COLORES_NIVEL = { 1: ['#f9f3b0', '#4a4100'], 2: ['#c9def5', '#173a63'], 3: ['#f4b6b6', '#5c1212'], 4: ['#cfe8c6', '#1f4a17'], 5: ['#c4c4c8', '#222'] };
 export function nivelNum(n) {
   const m = /^\s*(?:level|nivel|l)?\s*([1-5])\s*$/i.exec(String(n ?? ''));
   return m ? Number(m[1]) : null;

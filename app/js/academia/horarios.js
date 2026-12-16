@@ -22,7 +22,7 @@ const PASO = 5; // las rejillas van de 5 en 5 minutos (hay clases a las 16:05, 1
 const PX = 4; // alto de cada tramo de 5 minutos
 const ORDEN_DIAS = [1, 3, 2, 4, 5, 6]; // como el Excel: L y X juntos, M y J juntos, luego V
 // colores de nivel: L1–L5 como en el resto de la app; A1–C2 (Teens y Adults) con su propio color
-const COLOR_MCER = { A1: '#66d9e8', A2: '#15aabf', B1: '#f59f00', B2: '#e8590c', C1: '#c2255c', C2: '#862e9c' };
+const COLOR_MCER = { A1: '#d3f3f6', A2: '#b5e6ee', B1: '#fde2b3', B2: '#f9cdb3', C1: '#f3c4d6', C2: '#dfcdef' }; // pastel
 const mcer = (n) => (/\b([ABC][12])\b/i.exec(String(n || '')) || [])[1]?.toUpperCase() || null;
 export const colorDeNivel = (g) => colorNivel(g.nivel) || COLOR_MCER[mcer(g.nivel)] || colorGrupo(g);
 export const nivelCorto = (n) => (nivelNum(n) ? `L${nivelNum(n)}` : mcer(n) || (/bab/i.test(n || '') ? 'Babies' : (n || '')));
@@ -505,7 +505,7 @@ export async function renderHorarios(view, ctx) {
     for (const x of lista) {
       const i = dias.indexOf(x.s.dia); if (i < 0) continue;
       const c = car.get(x);
-      const el = h('div', { class: 'ac-cal-ses' + (choque.has(x) || fueraHora.has(x) ? ' choque' : '') + (editor ? ' ed' : '') + (x.g.activo ? '' : ' cerrado'),
+      const el = h('div', { class: 'ac-cal-ses' + (color === 'nivel' ? ' pastel' : '') + (choque.has(x) || fueraHora.has(x) ? ' choque' : '') + (editor ? ' ed' : '') + (x.g.activo ? '' : ' cerrado'),
         style: `grid-column:${i + 2}; grid-row:${fila(x.ini, min)} / ${fila(x.fin, min)}; --c:${colorDe(x)}; justify-self:start; width:calc(${100 / c.n}% - 2px); margin-left:${(100 / c.n) * c.lane}%`,
         title: fueraHora.has(x) ? 'Esta clase cae en horas no disponibles de la profesora' : '',
         onclick: (e) => { e.stopPropagation(); abrirSesion(x, { recurso }); } },
