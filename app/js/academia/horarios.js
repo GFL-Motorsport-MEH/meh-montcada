@@ -343,6 +343,12 @@ export async function renderHorarios(view, ctx) {
   }
 
   // ---------- añadir alumno: nombre, apellidos, contacto del padre/madre, días y grupo (con plaza libre los dos días) ----------
+  // sin plaza libre: se puede apuntar igualmente, pero con doble confirmación
+  async function confirmarSinPlaza(llenos) {
+    const txt = llenos.map(({ o, k, n }) => `${o.nombre} el ${DIAS[k].toLowerCase()} (${n}/${MAX_ALUMNOS})`).join(', ');
+    if (!await confirmar({ titulo: 'No hay plaza libre', texto: `No queda plaza en ${txt}. ¿Quieres apuntarlo igualmente?`, ok: 'Sí, apuntar', peligro: true })) return false;
+    return confirmar({ titulo: '¿Estás seguro?', texto: `El grupo superará el máximo de ${MAX_ALUMNOS} alumnos (${llenos.map(({ o, n }) => `${o.nombre}: ${n + 1}`).join(', ')}). Confirma de nuevo para apuntarlo.`, ok: 'Confirmar', peligro: true });
+  }
   const ocupadosDia = (g, d) => activos(g).filter((m) => !m.dias?.length || m.dias.includes(d)).length + pendientesDe(g, 'alta', d).length;
   async function nuevoAlumno({ g: g0, hueco, d: d0, texto = '', soloDia = false } = {}) {
     ocultarPop(); cerrarEditorAl();
@@ -391,16 +397,17 @@ export async function renderHorarios(view, ctx) {
       const dias = F.dias.value.split(',').map(Number);
       const sesG = g.sesiones[0]; const ini = aMin(sesG.hora_inicio); const fin = aMin(sesG.hora_fin);
       // grupo de cada día y plaza libre
-      const destino = new Map(); const nv = ordenNivel(g); const hj = hojaDe(g);
+      const destino = new Map(); const nv = ordenNivel(g); const hj = hojaDe(g); const llenos = [];
       for (const k of dias) {
         let o = g.sesiones.some((s2) => s2.dia === k) ? g : grupos.filter((x) => ordenNivel(x) === nv && hojaDe(x) === hj && x.sesiones.some((s2) => s2.dia === k && aMin(s2.hora_inicio) === ini)).sort((p, q) => Number(q.activo) - Number(p.activo))[0];
         if (!o) { toast(`No hay grupo de ${etiquetaNivel(nv)} el ${DIAS[k].toLowerCase()} a las ${aHora(ini)}: no se puede apuntar ${comboTxt(dias)}.`, 'error'); return; }
         const n = o.id === '__hueco' ? 0 : ocupadosDia(o, k);
-        if (n >= MAX_ALUMNOS) { toast(`No hay plaza libre el ${DIAS[k].toLowerCase()} en ${o.nombre} (${n}/${MAX_ALUMNOS}).`, 'error'); return; }
+        if (n >= MAX_ALUMNOS) llenos.push({ o, k, n });
         if (!destino.has(o.id)) destino.set(o.id, { o, dias: [] });
         destino.get(o.id).dias.push(k);
       }
       if (ya && [...destino.values()].some(({ o }) => o.miembros.some((m) => m.alumno_id === ya.id && !m.fecha_baja))) { toast(`${nomAp(ya)} ya está en ese grupo.`, 'error'); return; }
+      if (llenos.length && !await confirmarSinPlaza(llenos)) return;
       const alu = ya || { nombre, apellidos, fecha_nacimiento: F.nac.value || null };
       const avEdad = avisosAlumnoGrupo(alu, g, []).filter((t) => t.startsWith('Alumno fuera de rango de edad'));
       if (avEdad.length && !await confirmarAvisos(avEdad)) return;
@@ -465,7 +472,10 @@ export async function renderHorarios(view, ctx) {
     const avEdad = info.a && g1.id !== g2.id ? avisosAlumnoGrupo(info.a, g2, []).filter((t) => t.startsWith('Alumno fuera de rango de edad')) : [];
     const diasTxt = (dd, gg) => (dd?.length ? dd : [...new Set(gg.sesiones.map((s2) => s2.dia))]).map((k) => DIAS_CORTO[k]).join('-');
     const texto = g1.id === g2.id ? `¿Cambiar a ${quien} al ${DIAS[d2].toLowerCase()} en ${g2.nombre}?` : `¿Pasar a ${quien} de ${g1.nombre} (${diasTxt(dias0, g1)}) a ${g2.nombre} (${diasTxt(dias, g2)})?`;
+    const diasDest = dias || [...new Set(g2.sesiones.map((s2) => s2.dia))];
+    const llenos = g1.id === g2.id ? [] : diasDest.map((k) => ({ o: g2, k, n: ocupadosDia(g2, k) })).filter((x) => x.n >= MAX_ALUMNOS);
     if (!yaConfirmado && !await confirmar({ titulo: avEdad.length ? '¿Estás seguro? Alumno fuera de rango de edad' : 'Confirmar cambio', texto: [texto, ...avEdad].join(' '), ok: avEdad.length ? 'Aceptar' : 'Mover' })) return;
+    if (llenos.length && !(info.pe && info.pe.tipo === 'espera') && !await confirmarSinPlaza(llenos)) return;
     try {
       if (info.pe) { // apuntado a mano o lista de espera: cambia de grupo / día
         await api.upd('ac_grupo_pendientes', info.pe.id, { grupo_id: g2.id, dias });
@@ -516,6 +526,8 @@ export async function renderHorarios(view, ctx) {
           if (!destino.has(o.id)) destino.set(o.id, { o, dias: [] });
           destino.get(o.id).dias.push(d);
         }
+        const llenos = [...destino.values()].flatMap(({ o, dias: dd }) => dd.filter((k) => !o.miembros.some((m) => m.alumno_id === a.id && !m.fecha_baja && (!m.dias?.length || m.dias.includes(k))) && (o.sesiones ? ocupadosDia(o, k) : 0) >= MAX_ALUMNOS).map((k) => ({ o, k, n: ocupadosDia(o, k) })));
+        if (llenos.length && !await confirmarSinPlaza(llenos)) return;
         const hoy = new Date().toISOString().slice(0, 10);
         for (const { o, dias: dd } of destino.values()) {
           const diasO = [...new Set(o.sesiones.map((s2) => s2.dia))];
