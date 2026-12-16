@@ -90,7 +90,7 @@ const CLAVES = {
   ac_recogidas: /^rec/, ac_recogidas_pagos: /^rpag/, ac_tareas: /^tareas$/, ac_prestamos: /^prestamos$/, ac_contactos: /^contactos$/,
   ac_cuotas_tarifa: /^cuotasTarifa$/, ac_descuentos: /^(descuentos|listas)$/, ac_listas: /^listas/, ac_autorizados: /^autorizados$/, ac_autorizados_priv: /^$/,
   ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
-  ac_biblioteca_items: /^bibitems$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/,
+  ac_biblioteca_items: /^bibitems$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/, ac_calendario_eventos: /^cal/,
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|tutorias|anot|rec|rpag|ag)/,
   al_actividades: /^alact$/,
@@ -162,6 +162,7 @@ export const gruposDeAlumnos = (curso) => memo('ag' + curso, async () => {
 });
 export const bloqueos = () => memo('bloqueos', () => all('ac_profesora_bloqueos'));
 export const calendarioDias = (curso) => memo('cal' + curso, () => all('ac_calendario_marcas', '*', (q) => q.eq('curso_id', curso)));
+export const calendarioEventos = (curso) => memo('cal-ev' + curso, () => all('ac_calendario_eventos', '*', (q) => q.eq('curso_id', curso)));
 export const inscripciones = (curso) => memo('ins' + curso, async () => delCentro(await all('ac_inscripciones', '*', (q) => q.eq('curso_id', curso))));
 export const cuotas = (curso) => memo('cuo' + curso, async () => delCentro(await all('ac_cuotas', '*', (q) => q.eq('curso_id', curso))));
 export const wpPrecios = (curso) => memo('wpp' + curso, () => all('ac_wp_precios', '*', (q) => q.eq('curso_id', curso)));

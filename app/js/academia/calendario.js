@@ -1,7 +1,9 @@
 // Calendario del curso (como el PDF «Calendario MEH Montcada»): los días de septiembre a agosto con festivos, comienzo de clases, fun days,
 // storytimes, fechas temáticas, camps, vacaciones, días sin clase y eventos. Un día puede tener varias marcas (p. ej. festivo dentro de un camp).
 // Clic en un día = editarlo; Mayús + clic en otro día = marcar todo el rango. El horario semanal está en «Horarios».
-// Segunda pestaña: el calendario de Google de la academia (se incrusta; hay que haber iniciado sesión en Google o tenerlo compartido).
+// Además de las marcas de día hay EVENTOS (formaciones, eventos, hitos; ver eventos.js), que pueden ser varios el mismo día y llevan hora y lugar.
+// Segunda pestaña: los cumpleaños de los alumnos semana a semana (cumpleanos.js).
+// Tercera pestaña: el calendario de Google de la academia (se incrusta; hay que haber iniciado sesión en Google o tenerlo compartido).
 import { leerV, guardarV } from '../vista.js';
 import { h, clear, cargando, toast, confirmar } from '../ui.js';
 import * as api from './api.js';
@@ -9,6 +11,8 @@ import { campo, sel, txt, fecha, drawer, guardarBoton } from './kit.js';
 import { supabase } from '../db.js';
 import { cargarColegios, gestionarColegios, cortoCole } from './colegios.js';
 import { SUPABASE_URL } from '../config.js';
+import { TIPOS_EVENTO, COLOR_EVENTO, NOMBRE_EVENTO, claveMarca, esMarcaEvento, eventosComoMarcas, formularioEvento, horaEvento } from './eventos.js';
+import { vistaCumpleanos } from './cumpleanos.js';
 
 // orden = prioridad de color cuando un día tiene varias marcas
 export const TIPOS = [
@@ -31,8 +35,8 @@ const urlIcs = (token) => `${SUPABASE_URL}/functions/v1/calendario-ics?t=${token
 const SIN_CLASE = ['festivo', 'vacaciones', 'sin_clase']; // los días con estas marcas no hay clase
 export const GOOGLE_CALENDAR = 'meh.montcada@gmail.com';
 let vistaCal = 'curso';
-const COLOR = Object.fromEntries(TIPOS.map(([k, , c]) => [k, c]));
-const NOMBRE = Object.fromEntries(TIPOS.map(([k, n]) => [k, n]));
+const COLOR = { ...Object.fromEntries(TIPOS.map(([k, , c]) => [k, c])), ...COLOR_EVENTO };
+const NOMBRE = { ...Object.fromEntries(TIPOS.map(([k, n]) => [k, n])), ...NOMBRE_EVENTO };
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIAS_SEM = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -64,17 +68,36 @@ export function rangoCurso(curso) {
   return [`${y}-09-01`, `${y + 1}-08-31`];
 }
 
+// «Ver como» (capa): quien edita elige; los demás solo ven la del equipo o la de familias
+const verComoDe = (ctx) => (ctx.edita('ac_calendario') ? leerV('calendario.ver', 'todo') : (leerV('calendario.ver', 'equipo') === 'familias' ? 'familias' : 'equipo'));
+// marcas de día + eventos (como marcas por día) visibles en esa capa
+async function cargarCapas(ctx, curso) {
+  const verComo = verComoDe(ctx);
+  const [dias, evs] = await Promise.all([api.calendarioDias(curso.id), api.calendarioEventos(curso.id)]);
+  const eventos = evs.filter((e) => visibleEn(e, verComo));
+  return { verComo, eventos, dias: [...dias.filter((m) => visibleEn(m, verComo)), ...eventosComoMarcas(eventos)] };
+}
+
 export async function renderCalendario(view, ctx) {
-  vistaCal = leerV('calendario.vista', 'curso'); if (!['curso', 'google'].includes(vistaCal)) vistaCal = 'curso';
+  const editor = ctx.edita('ac_calendario');
+  const veCumples = ctx.veAlgo('ac_alumnos') || ctx.veAlgo('ac_grupos');
+  const VISTAS_CAL = [['curso', 'Calendario del curso'], ...(veCumples ? [['cumples', '🎂 Cumpleaños']] : []), ['google', 'Google Calendar']];
+  vistaCal = leerV('calendario.vista', 'curso'); if (!VISTAS_CAL.some(([k]) => k === vistaCal)) vistaCal = 'curso';
   const curso = ctx.cursoActual();
   const cuerpo = h('div', { class: 'ac-cal-cuerpo' });
-  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['curso', 'Calendario del curso'], ['google', 'Google Calendar']].map(([k, l]) =>
-    h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vistaCal === k), onclick: () => { vistaCal = k; guardarV('calendario.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); pintar(); } }, l)));
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, VISTAS_CAL.map(([k, l]) =>
+    h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'data-vista': k, 'aria-selected': String(vistaCal === k), onclick: () => { vistaCal = k; guardarV('calendario.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.vista === k))); pintar(); } }, l)));
   clear(view, h('div', { class: 'section-head' }, h('div', {}, h('h2', {}, `Calendario · ${curso.nombre}`)), h('div', { class: 'section-actions' }, seg)), cuerpo);
   async function pintar() {
     if (vistaCal === 'google') { clear(cuerpo, googleCalendar()); return; }
     clear(cuerpo, cargando());
-    try { clear(cuerpo, ...(await calendarioCurso(ctx, curso, pintar)).childNodes); } catch (ex) { clear(cuerpo, h('div', { class: 'banner error', role: 'alert' }, 'No se ha podido cargar el calendario: ', ex.message)); }
+    try {
+      if (vistaCal === 'cumples') {
+        const porDia = async () => { const m = new Map(); for (const d of (await cargarCapas(ctx, curso)).dias) (m.get(d.fecha) || m.set(d.fecha, []).get(d.fecha)).push(d); return m; };
+        const estilo = (tipo) => ({ color: COLOR[tipo] || '#888', nombre: NOMBRE[tipo] || tipo });
+        clear(cuerpo, await vistaCumpleanos({ curso, editor, capas: porDia, estilo, nuevoEvento: (f) => formularioEvento({ curso, f0: f, alGuardar: pintar }), editarEvento: (ev) => formularioEvento({ curso, ev, alGuardar: pintar }) }));
+      } else clear(cuerpo, ...(await calendarioCurso(ctx, curso, pintar)).childNodes);
+    } catch (ex) { clear(cuerpo, h('div', { class: 'banner error', role: 'alert' }, 'No se ha podido cargar el calendario: ', ex.message)); }
   }
   await pintar();
 }
@@ -93,8 +116,9 @@ function googleCalendar() {
 async function calendarioCurso(ctx, curso, repintar) {
   const editor = ctx.edita('ac_calendario');
   const [ini, fin] = rangoCurso(curso);
-  const verComo = editor ? leerV('calendario.ver', 'todo') : (leerV('calendario.ver', 'equipo') === 'familias' ? 'familias' : 'equipo');
-  const dias = (await api.calendarioDias(curso.id)).filter((m) => visibleEn(m, verComo));
+  const { verComo, dias } = await cargarCapas(ctx, curso); // marcas de día + eventos (cada día de un evento es una marca con _ev)
+  const nuevoEvento = (f0 = '') => formularioEvento({ curso, f0, alGuardar: () => { api.invalidar(); repintar(); } });
+  const editarEvento = (ev) => formularioEvento({ curso, ev, alGuardar: () => { api.invalidar(); repintar(); } });
   const cole = await cargarColegios(ini, fin);
   const nombreCole = Object.fromEntries(cole.colegios.map((c) => [c.id, cortoCole(c.nombre)]));
   const coleDia = new Map(); // fecha -> [{colegio, motivo}]
@@ -110,7 +134,7 @@ async function calendarioCurso(ctx, curso, repintar) {
   const sinClase = (f) => (marcas.get(f) || []).some((m) => SIN_CLASE.includes(m.tipo));
   const conClase = (f) => { const dsem = (aFecha(f).getUTCDay() + 6) % 7; return dsem < 5 && !sinClase(f); };
   const todos = rango(ini, fin);
-  const cuentaTipo = (t) => dias.filter((d) => d.tipo === t && d.fecha >= ini && d.fecha <= fin).length;
+  const cuentaTipo = (t) => { const l = dias.filter((d) => d.tipo === t && d.fecha >= ini && d.fecha <= fin); return esMarcaEvento(t) ? new Set(l.map((d) => d._ev.id)).size : l.length; }; // un evento de varios días cuenta una vez
   const textoMarcas = (f) => (marcas.get(f) || []).map((m) => `${NOMBRE[m.tipo] || m.tipo}${m.nombre ? ': ' + m.nombre : ''}`).join(' · ');
 
   function mes(y, m) {
@@ -142,8 +166,8 @@ async function calendarioCurso(ctx, curso, repintar) {
   const tramos = [];
   for (const d of marcados) {
     const t = tramos[tramos.length - 1];
-    if (t && t.tipo === d.tipo && (t.nombre || '') === (d.nombre || '') && t.audiencia === d.audiencia && (sumar(t.hasta, 1) === d.fecha || (d.tipo !== 'festivo' && siguiente(t.hasta) === d.fecha && d.fecha > t.hasta))) t.hasta = d.fecha;
-    else tramos.push({ desde: d.fecha, hasta: d.fecha, tipo: d.tipo, nombre: d.nombre, audiencia: d.audiencia });
+    if (t && t.tipo === d.tipo && (t.nombre || '') === (d.nombre || '') && t.audiencia === d.audiencia && t.ev?.id === d._ev?.id && (sumar(t.hasta, 1) === d.fecha || (d.tipo !== 'festivo' && siguiente(t.hasta) === d.fecha && d.fecha > t.hasta))) t.hasta = d.fecha;
+    else tramos.push({ desde: d.fecha, hasta: d.fecha, tipo: d.tipo, nombre: d.nombre, audiencia: d.audiencia, ev: d._ev });
   }
   tramos.sort((a, b) => a.desde.localeCompare(b.desde) || (prioridad[a.tipo] ?? 99) - (prioridad[b.tipo] ?? 99));
 
@@ -151,24 +175,31 @@ async function calendarioCurso(ctx, curso, repintar) {
     if (!editor) return;
     const d = drawer({ titulo: desde === hasta ? largo(desde) : `${corto(desde)} → ${corto(hasta)}`, ancho: 460 });
     const existentes = desde === hasta ? marcas.get(desde) || [] : [];
-    const F = { tipo: sel([['', 'Quitar todas las marcas de estos días'], ...TIPOS.map(([k, n]) => [k, n])], existentes[0]?.tipo || 'festivo', {}), nombre: txt(existentes[0]?.nombre || '', { placeholder: 'Navidad, puente, Open day…' }), desde: fecha(desde), hasta: fecha(hasta), aud: sel(AUDIENCIAS, existentes[0]?.audiencia || 'familias', {}),
+    const marcasDia = existentes.filter((m) => !m._ev); // las de eventos se editan con su propio formulario
+    const F = { tipo: sel([['', 'Quitar todas las marcas de estos días'], ...TIPOS.map(([k, n]) => [k, n])], marcasDia[0]?.tipo || 'festivo', {}), nombre: txt(marcasDia[0]?.nombre || '', { placeholder: 'Navidad, puente, Open day…' }), desde: fecha(desde), hasta: fecha(hasta), aud: sel(AUDIENCIAS, marcasDia[0]?.audiencia || 'familias', {}),
       lv: h('input', { type: 'checkbox', checked: desde !== hasta }) };
     const cajaEx = h('div');
-    const pintarEx = () => clear(cajaEx, existentes.length ? h('div', { class: 'form-section' }, h('h3', {}, 'Marcas de este día'), h('div', { class: 'full' }, existentes.map((m) => h('div', { class: 'ac-fila' },
-      h('span', { class: 'ac-punto', style: `background:${COLOR[m.tipo] || '#888'}` }), h('strong', {}, NOMBRE[m.tipo] || m.tipo), h('span', { class: 'muted small' }, m.nombre || ''),
-      h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { try { await api.delMany('ac_calendario_marcas', [m.id]); toast('Marca quitada'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Quitar')))))
+    const quitarEvento = async (ev) => {
+      if (!await confirmar({ titulo: 'Borrar evento', texto: `Se borrará «${ev.titulo}»${ev.fecha_fin ? ' (todos sus días)' : ''}.`, ok: 'Borrar', peligro: true })) return;
+      try { await api.del('ac_calendario_eventos', ev.id); toast('Evento borrado'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); }
+    };
+    const pintarEx = () => clear(cajaEx, existentes.length ? h('div', { class: 'form-section' }, h('h3', {}, 'Marcas y eventos de este día'), h('div', { class: 'full' }, existentes.map((m) => h('div', { class: 'ac-fila' },
+      h('span', { class: 'ac-punto', style: `background:${COLOR[m.tipo] || '#888'}` }), h('strong', {}, NOMBRE[m.tipo] || m.tipo), h('span', { class: 'muted small' }, m._ev ? [m.nombre, horaEvento(m._ev)].filter(Boolean).join(' · ') : (m.nombre || '')),
+      m._ev ? h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); editarEvento(m._ev); } }, 'Editar') : null,
+      h('button', { class: 'btn small ghost', type: 'button', onclick: m._ev ? () => quitarEvento(m._ev) : async () => { try { await api.delMany('ac_calendario_marcas', [m.id]); toast('Marca quitada'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Quitar')))))
       : null);
     pintarEx();
-    d.cuerpo.append(cajaEx, h('div', { class: 'form-section' }, h('h3', {}, existentes.length ? 'Añadir o cambiar una marca' : 'Marcar'), campo('Qué es', F.tipo, { full: true }), campo('Nombre', F.nombre, { full: true }), campo('Quién lo ve', F.aud, { full: true }), campo('Desde', F.desde), campo('Hasta', F.hasta),
+    d.cuerpo.append(cajaEx, h('div', { class: 'form-section' }, h('h3', {}, marcasDia.length ? 'Añadir o cambiar una marca' : 'Marcar'), campo('Qué es', F.tipo, { full: true }), campo('Nombre', F.nombre, { full: true }), campo('Quién lo ve', F.aud, { full: true }), campo('Desde', F.desde), campo('Hasta', F.hasta),
       h('label', { class: 'check full' }, F.lv, ' Solo de lunes a viernes (para camps y semanas temáticas)')),
-      h('div', { class: 'small muted' }, 'Si ya hay una marca del mismo tipo ese día se actualiza. Para varios días seguidos cambia «Hasta» o usa Mayús + clic en el calendario.'));
+      h('div', { class: 'small muted' }, 'Si ya hay una marca del mismo tipo ese día se actualiza. Para varios días seguidos cambia «Hasta» o usa Mayús + clic en el calendario.'),
+      h('div', { class: 'form-section' }, h('h3', {}, 'Formación, evento o hito'), h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); nuevoEvento(desde); } }, desde === hasta ? '＋ Crear un evento este día' : '＋ Crear un evento desde el ' + corto(desde))));
     const guardar = guardarBoton('Guardar', async () => {
       const a = F.desde.value; const b = F.hasta.value || a;
       if (!a || b < a) { toast('Revisa las fechas: «Hasta» no puede ser anterior a «Desde».', 'error'); return; }
       let fs = rango(a, b); if (fs.length > 400) { toast('Demasiados días de golpe.', 'error'); return; }
       if (F.lv.checked && a !== b) fs = fs.filter((f) => ((aFecha(f).getUTCDay() + 6) % 7) < 5);
       try {
-        if (!F.tipo.value) { const ids = fs.flatMap((f) => (marcas.get(f) || []).map((m) => m.id)); if (ids.length) await api.delMany('ac_calendario_marcas', ids); }
+        if (!F.tipo.value) { const ids = fs.flatMap((f) => (marcas.get(f) || []).filter((m) => !m._ev).map((m) => m.id)); if (ids.length) await api.delMany('ac_calendario_marcas', ids); }
         else await api.insMany('ac_calendario_marcas', fs.map((f) => ({ curso_id: curso.id, fecha: f, tipo: F.tipo.value, nombre: F.nombre.value.trim() || null, audiencia: F.aud.value })), { onConflict: 'curso_id,fecha,tipo' });
         toast('Calendario guardado'); d.cerrar(); recargar();
       } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
@@ -205,14 +236,14 @@ async function calendarioCurso(ctx, curso, repintar) {
     try { await api.insMany('ac_calendario_marcas', nuevos.map(([f, n]) => ({ curso_id: curso.id, fecha: f, tipo: 'festivo', nombre: n })), { onConflict: 'curso_id,fecha,tipo', ignorar: true }); toast('Festivos añadidos'); recargar(); } catch (ex) { toast(ex.message, 'error'); }
   }
 
-  const leyenda = h('div', { class: 'ac-leyenda small' }, TIPOS.map(([k, n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), `${n} (${cuentaTipo(k)})`)), h('span', { class: 'muted' }, `Días con clase (L–V): ${todos.filter(conClase).length}`));
+  const leyenda = h('div', { class: 'ac-leyenda small' }, [...TIPOS, ...TIPOS_EVENTO.map(([k, n, c]) => [claveMarca(k), n, c])].map(([k, n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), `${n} (${cuentaTipo(k)})`)), h('span', { class: 'muted' }, `Días con clase (L–V): ${todos.filter(conClase).length}`));
   // lista resumida: una línea por mes, cada tramo es una etiqueta pequeña (día + nombre); clic para editarlo
   const porMes = new Map();
   for (const t of tramos) { const k = t.desde.slice(0, 7); (porMes.get(k) || porMes.set(k, []).get(k)).push(t); }
   const etiquetaTramo = (t) => {
     const dia = t.desde === t.hasta ? String(Number(t.desde.slice(8))) : (t.desde.slice(0, 7) === t.hasta.slice(0, 7) ? `${Number(t.desde.slice(8))}–${Number(t.hasta.slice(8))}` : `${Number(t.desde.slice(8))}/${Number(t.desde.slice(5, 7))}–${Number(t.hasta.slice(8))}/${Number(t.hasta.slice(5, 7))}`);
-    return h('span', { class: 'ac-chip' + (editor ? ' clic' : ''), title: `${NOMBRE[t.tipo] || t.tipo}${t.desde === t.hasta ? '' : ' · ' + corto(t.desde) + ' → ' + corto(t.hasta)}`, onclick: editor ? () => abrirDia(t.desde, t.hasta) : null },
-      h('span', { class: 'ac-punto', style: `background:${COLOR[t.tipo] || '#888'}` }), h('b', {}, dia), ' ', t.nombre || NOMBRE[t.tipo] || t.tipo, t.audiencia && t.audiencia !== 'familias' ? h('span', { class: 'muted', title: t.audiencia === 'interno' ? 'Solo administración' : 'Solo el equipo' }, t.audiencia === 'interno' ? ' 🔒' : ' 👥') : null);
+    return h('span', { class: 'ac-chip' + (editor ? ' clic' : ''), title: `${NOMBRE[t.tipo] || t.tipo}${t.desde === t.hasta ? '' : ' · ' + corto(t.desde) + ' → ' + corto(t.hasta)}`, onclick: editor ? () => (t.ev ? editarEvento(t.ev) : abrirDia(t.desde, t.hasta)) : null },
+      h('span', { class: 'ac-punto', style: `background:${COLOR[t.tipo] || '#888'}` }), h('b', {}, dia), ' ', t.nombre || NOMBRE[t.tipo] || t.tipo, t.ev && horaEvento(t.ev) ? h('small', { class: 'muted' }, ` ${horaEvento(t.ev)}`) : null, t.audiencia && t.audiencia !== 'familias' ? h('span', { class: 'muted', title: t.audiencia === 'interno' ? 'Solo administración' : 'Solo el equipo' }, t.audiencia === 'interno' ? ' 🔒' : ' 👥') : null);
   };
   const lista = h('div', { class: 'card ac-ano-lista compacta' }, h('h3', { class: 'sub-titulo' }, 'Días marcados'),
     tramos.length ? [...porMes.entries()].map(([k, ts]) => h('div', { class: 'ac-mes-fila' }, h('span', { class: 'ac-mes-n' }, `${MESES[Number(k.slice(5)) - 1].slice(0, 3)} ${k.slice(2, 4)}`), h('span', { class: 'ac-mes-c' }, ts.map(etiquetaTramo))))
@@ -227,8 +258,10 @@ async function calendarioCurso(ctx, curso, repintar) {
   const raiz = h('div', { style: 'display:flex; flex-direction:column; gap:8px' });
   raiz.append(h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, `${corto(ini)} ${ini.slice(0, 4)} – ${corto(fin)} ${fin.slice(0, 4)}`),
       h('label', { class: 'small' }, 'Ver como: ', sel(VISTAS.filter((v) => editor || v[2] > 0).map(([k, n]) => [k, n]), verComo, { onchange: (e) => { guardarV('calendario.ver', e.target.value); repintar(); } })),
+      editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => nuevoEvento() }, '＋ Nuevo evento') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => gestionarColegios({ colegios: cole.colegios, ini, fin, alCerrar: recargar }) }, 'Colegios de referencia') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => enlaces() }, 'Enlaces para suscribirse') : null, editor ? h('button', { class: 'btn small', type: 'button', onclick: anadirHabituales }, 'Añadir festivos habituales') : null),
     editor ? h('div', { class: 'small muted' }, 'Clic en un día para marcarlo; Mayús + clic en otro día marca el rango. Un día puede tener varias marcas (el color grande es la más importante, la franja de abajo es la segunda).') : null, leyenda, h('div', { class: 'ac-ano' }, meses), lista, listaCole);
+  for (const n of [...raiz.childNodes]) if (n.nodeType === 3 && n.textContent === 'null') n.remove(); // append(null) escribe «null»
   return raiz;
 }

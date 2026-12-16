@@ -13,7 +13,7 @@ GRUPOS = {
     "pagos": BASE + ["7", "7b", "7c", "7d"],
     "fichas": BASE + ["6c"],
     "remesas": BASE + ["7", "8", "8b"],
-    "calendario": BASE + ["9", "9b", "9c", "9d"],
+    "calendario": BASE + ["9", "9b", "9c", "9d", "9e"],
     "tutorias": BASE + ["10", "10b"],
     "tareas": BASE + ["11"],
     "importar": BASE + ["12", "12b", "12b2", "12c", "12c2", "12d", "12e"],
