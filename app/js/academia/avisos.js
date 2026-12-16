@@ -19,7 +19,7 @@ export function avisosAlumnoGrupo(alumno, grupo, otrosGrupos = []) {
   else if (!na && ng && !alumno.nivel) av.push(`El alumno no tiene nivel asignado y el grupo es de nivel ${nivelTxt(grupo.nivel)}.`);
   const anios = rangoAnios(grupo.anios_nacimiento);
   const nac = alumno.fecha_nacimiento ? Number(String(alumno.fecha_nacimiento).slice(0, 4)) : null;
-  if (anios && nac && (nac < anios[0] || nac > anios[1])) av.push(`Nació en ${nac} y el grupo es de nacidos en ${grupo.anios_nacimiento}.`);
+  if (anios && nac && (nac < anios[0] || nac > anios[1])) av.push(`Alumno fuera de rango de edad: nació en ${nac} y el grupo ${grupo.nombre} es de nacidos en ${grupo.anios_nacimiento}.`);
   for (const o of otrosGrupos) {
     if (o.id === grupo.id || !o.miembros?.some((m) => m.alumno_id === alumno.id && !m.fecha_baja)) continue;
     for (const s of grupo.sesiones || []) for (const t of o.sesiones || []) {
@@ -30,7 +30,14 @@ export function avisosAlumnoGrupo(alumno, grupo, otrosGrupos = []) {
 }
 
 // true = seguir adelante (sin avisos, o el usuario confirma)
-export async function confirmarAvisos(avisos, titulo = 'Revisa antes de añadir') {
+export async function confirmarAvisos(avisos, titulo) {
   if (!avisos.length) return true;
-  return confirmar({ titulo, texto: avisos.join(' '), ok: 'Añadir igualmente' });
+  const edad = avisos.some((t) => t.startsWith('Alumno fuera de rango de edad'));
+  return confirmar({ titulo: titulo || (edad ? '¿Estás seguro? Alumno fuera de rango de edad' : 'Revisa antes de añadir'), texto: avisos.join(' '), ok: 'Aceptar' });
+}
+// true si el año de nacimiento del alumno no está en los años del grupo (para sombrearlo en el horario)
+export function fueraDeEdad(alumno, grupo) {
+  const anios = rangoAnios(grupo?.anios_nacimiento);
+  const nac = alumno?.fecha_nacimiento ? Number(String(alumno.fecha_nacimiento).slice(0, 4)) : null;
+  return !!(anios && nac && (nac < anios[0] || nac > anios[1]));
 }

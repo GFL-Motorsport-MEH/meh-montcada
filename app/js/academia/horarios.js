@@ -11,6 +11,7 @@ import { h, clear, cargando, toast, confirmar } from '../ui.js';
 import * as api from './api.js';
 import { campo, sel, drawer, cabecera, hhmm, DIAS, DIAS_CORTO, colorGrupo, colorNivel, nivelNum, COLORES_NIVEL, nombreAlumno, pill, guardarBoton, refrescar } from './kit.js';
 import { abrirGrupo, sesionesTexto } from './grupos.js';
+import { avisosAlumnoGrupo, confirmarAvisos, fueraDeEdad } from './avisos.js';
 
 const aMin = (t) => { const [a, b] = hhmm(t).split(':').map(Number); return a * 60 + b; };
 const aHora = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -173,8 +174,11 @@ export async function renderHorarios(view, ctx) {
     if (!visibles.length) return h('div', { class: 'card empty' }, base.length ? 'Ninguna sesión coincide con el filtro.' : 'Todavía no hay sesiones. Crea grupos con sus sesiones en «Grupos».');
     const dias = diaSel ? [diaSel] : ORDEN_DIAS.filter((d) => d <= 5 || visibles.some((x) => x.s.dia === d));
     const turnos = [...new Set(visibles.map((x) => x.ini))].sort((a, b) => a - b);
+    // línea negra entre L·X | M·J | V (cada pareja de días es como un mismo grupo)
+    const parDe = (d) => (d === 1 || d === 3 ? 0 : d === 2 || d === 4 ? 1 : 2);
+    const sepDe = (i) => (i > 0 && parDe(dias[i]) !== parDe(dias[i - 1]) ? ' sep' : '');
     const out = h('div', { class: 'ac-cas', style: `--cols:${dias.length}` },
-      h('div', { class: 'ac-cas-cab' }, dias.map((d) => h('div', { class: 'ac-cas-dia' }, DIAS[d]))));
+      h('div', { class: 'ac-cas-cab' }, dias.map((d, i) => h('div', { class: 'ac-cas-dia' + sepDe(i) }, DIAS[d]))));
     turnos.forEach((t, i) => {
       const xs = visibles.filter((x) => x.ini === t);
       const fin = Math.max(...xs.map((x) => x.fin));
@@ -192,7 +196,7 @@ export async function renderHorarios(view, ctx) {
           const fila_ = h('div', { class: 'ac-cas-fila' });
           for (const d of dias) {
             const x = porDia.get(d)[k];
-            const celda = h('div', { class: 'ac-fr-bloque' + (x ? '' : ' hueco'), 'data-dia': d, 'data-min': t }, x ? tarjeta(x, q, filasN, esperaN) : null);
+            const celda = h('div', { class: 'ac-fr-bloque' + (x ? '' : ' hueco') + sepDe(dias.indexOf(d)), 'data-dia': d, 'data-min': t }, x ? tarjeta(x, q, filasN, esperaN) : null);
             soltable(celda, (id) => mover(id, d, t, TODOS));
             fila_.append(celda);
           }
@@ -217,8 +221,8 @@ export async function renderHorarios(view, ctx) {
     const todosLosDias = (dd) => !dd?.length || diasG.every((k) => dd.includes(k));
     const anio = (a) => (a?.fecha_nacimiento ? String(a.fecha_nacimiento).slice(0, 4) : '');
     const items = [
-      ...al.map((a) => ({ dos: todosLosDias(a.m.dias), n: a.n, anio: anio(a.a), el: () => h('span', {}, a.n, a.m.dias?.length && diasG.length > 1 ? h('small', { class: 'muted' }, ` (${a.m.dias.map((k) => DIAS_CORTO[k]).join('-')})`) : null), cls: '' })),
-      ...altas.map((pe) => { const a = pe.alumno_id ? aluPor.get(pe.alumno_id) : null; return { dos: todosLosDias(pe.dias), n: nombrePend(pe), anio: anio(a), el: () => h('span', {}, nombrePend(pe)), cls: ' ac-amarillo' + (editor ? ' ed' : ''), pe }; }),
+      ...al.map((a) => ({ dos: todosLosDias(a.m.dias), n: a.n, anio: anio(a.a), fuera: fueraDeEdad(a.a, g), el: () => h('span', {}, a.n, a.m.dias?.length && diasG.length > 1 ? h('small', { class: 'muted' }, ` (${a.m.dias.map((k) => DIAS_CORTO[k]).join('-')})`) : null), cls: '' })),
+      ...altas.map((pe) => { const a = pe.alumno_id ? aluPor.get(pe.alumno_id) : null; return { dos: todosLosDias(pe.dias), n: nombrePend(pe), anio: anio(a), fuera: fueraDeEdad(a, g), el: () => h('span', {}, nombrePend(pe)), cls: ' ac-amarillo' + (editor ? ' ed' : ''), pe }; }),
     ];
     const dos = diasG.length > 1 ? items.filter((it) => it.dos) : items; const uno = diasG.length > 1 ? items.filter((it) => !it.dos) : [];
     const huecos = Array(filasN).fill(null);
@@ -228,7 +232,7 @@ export async function renderHorarios(view, ctx) {
     const anios = [...new Set(items.map((it) => it.anio).filter(Boolean))].sort();
     const filas = huecos.map((it, k) => {
       const li = it
-        ? h('li', { class: 'ac-fr-a' + it.cls + hit(it.n) + (it.dos ? '' : ' uno'), title: it.pe ? 'Apuntado a mano: falta terminar la inscripción' : it.dos ? '' : 'Viene un solo día', onclick: it.pe && editor ? () => abrirPendiente(g, it.pe) : null },
+        ? h('li', { class: 'ac-fr-a' + it.cls + hit(it.n) + (it.dos ? '' : ' uno') + (it.fuera ? ' fuera-edad' : ''), title: [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), onclick: it.pe && editor ? () => abrirPendiente(g, it.pe) : null },
           h('span', { class: 'ac-num' }, `${k + 1}.`), it.el(), h('span', { class: 'ac-anio' + (anios.indexOf(it.anio) === 1 ? ' b' : anios.indexOf(it.anio) > 1 ? ' c' : '') }, it.anio))
         : h('li', { class: 'vacio' }, h('span', { class: 'ac-num' }, `${k + 1}.`));
       if (k === MAX_ALUMNOS - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo 10 alumnos; los que pasen quedan debajo
@@ -284,11 +288,13 @@ export async function renderHorarios(view, ctx) {
     const guardar = guardarBoton('Guardar', async () => {
       const v = valores();
       if (!v.alumno_id && !v.nombre) { toast('Escribe el nombre o elige el alumno.', 'error'); return; }
+      if (v.tipo === 'alta' && v.alumno_id && (v.alumno_id !== p?.alumno_id || p?.tipo !== 'alta') && !await confirmarAvisos(avisosAlumnoGrupo(aluPor.get(v.alumno_id), g, grupos))) return;
       try { p ? await api.upd('ac_grupo_pendientes', p.id, v) : await api.ins('ac_grupo_pendientes', { grupo_id: g.id, orden: (g.pendientes || []).length + 1, ...v }); toast('Guardado'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
     });
     const pasar = p ? h('button', { class: 'btn', type: 'button', title: 'Lo apunta como alumno del grupo y lo quita de aquí', onclick: async () => {
       const v = valores();
       if (!v.alumno_id) { toast('Primero elige el alumno (su ficha) en el desplegable.', 'error'); return; }
+      if (!(p.tipo === 'alta' && p.alumno_id === v.alumno_id) && !await confirmarAvisos(avisosAlumnoGrupo(aluPor.get(v.alumno_id), g, grupos))) return;
       try {
         const ya = g.miembros.find((m) => m.alumno_id === v.alumno_id);
         if (ya) await api.upd('ac_alumno_grupo', ya.id, { fecha_baja: null, dias: v.dias });

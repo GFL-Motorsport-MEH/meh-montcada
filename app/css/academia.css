@@ -690,3 +690,9 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-espera-cab span, .ac-espera-f span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ac-espera-cab, .ac-espera-f { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.3fr) 18px; }
 .ac-espera-cab .btn { padding: 0 2px; min-height: 0; line-height: 1; }
+/* franjas: separación L·X | M·J | V y alumnos fuera de rango de edad */
+.ac-cas .sep { position: relative; }
+.ac-cas .sep::before { content: ''; position: absolute; left: -6px; top: 0; bottom: 0; width: 3px; background: #111; }
+.ac-cas .ac-cas-dia.sep::before { top: 0; bottom: -2px; }
+.ac-fr-alu li.fuera-edad { background: #fde2e2; }
+.ac-fr-alu li.fuera-edad .ac-anio { background: #f8b4b4; color: #5c0a0a; font-weight: 700; }

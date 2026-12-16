@@ -571,19 +571,21 @@ try:
         check(any(x["tipo"] == "espera" for x in db(page, "ac_grupo_pendientes")) and page.locator(".ac-espera-f", has_text="Espera Prueba").count() >= 1, "lista de espera debajo del grupo")
         # orden: los de dos días arriba con el mismo número en L y X; los de un día desde abajo (línea roja tras el 10.º); año de nacimiento
         page.evaluate("""() => { const m = window.__mock.db; const c = m.ac_grupos[0].curso_id;
-          m.ac_grupos.push({ id: 'g3', curso_id: c, nombre: 'KIDS 9', nivel: 'Level 3', modalidad: 'Kids', profesora_id: m.ac_profesoras[0].id, activo: true, capacidad: 12 });
+          m.ac_grupos.push({ id: 'g3', curso_id: c, nombre: 'KIDS 9', nivel: 'Level 3', modalidad: 'Kids', profesora_id: m.ac_profesoras[0].id, activo: true, capacidad: 12, anios_nacimiento: '2018/2019' });
           m.ac_sesiones.push({ id: 's31', grupo_id: 'g3', dia: 1, hora_inicio: '15:00', hora_fin: '16:00' }, { id: 's33', grupo_id: 'g3', dia: 3, hora_inicio: '15:00', hora_fin: '16:00' });
-          [['Dos', 'Ana', null, '2018-03-01'], ['Dos', 'Bea', null, '2019-05-01'], ['Uno', 'Lunes', [1], '2019-01-01'], ['Uno', 'Miercoles', [3], '2018-01-01']].forEach(([ap, no, dias, f], i) => {
+          [['Dos', 'Ana', null, '2018-03-01'], ['Dos', 'Bea', null, '2019-05-01'], ['Dos', 'Cris', null, '2015-05-01'], ['Uno', 'Lunes', [1], '2019-01-01'], ['Uno', 'Miercoles', [3], '2018-01-01']].forEach(([ap, no, dias, f], i) => {
             m.ac_alumnos.push({ id: 'al3' + i, apellidos: ap, nombre: no, fecha_nacimiento: f, estado: 'inscrito' }); m.ac_alumno_grupo.push({ id: 'ag3' + i, alumno_id: 'al3' + i, grupo_id: 'g3', fecha_baja: null, dias }); }); }""")
         page.evaluate("import('/js/academia/api.js').then(m => m.invalidar())")
         ir(page, "ac_alumnos"); ir(page, "ac_horarios"); page.wait_for_timeout(300)
         sinnum = lambda l: [x.split(".", 1)[1].strip() for x in l]  # cada línea empieza por su número
         lun = sinnum(page.locator(".ac-fr-bloque[data-dia='1'][data-min='900'] .ac-fr-alu li").all_inner_texts())
         mie = sinnum(page.locator(".ac-fr-bloque[data-dia='3'][data-min='900'] .ac-fr-alu li").all_inner_texts())
-        check(len(lun) == 10 and lun[0].startswith("Dos, Ana") and lun[1].startswith("Dos, Bea") and lun[9].startswith("Uno, Lunes") and lun[2].strip() == "", "lunes: dos días arriba, el de un día abajo y huecos en medio")
+        check(len(lun) == 10 and lun[0].startswith("Dos, Ana") and lun[1].startswith("Dos, Bea") and lun[9].startswith("Uno, Lunes") and lun[3].strip() == "", "lunes: dos días arriba, el de un día abajo y huecos en medio")
         check(mie[0].startswith("Dos, Ana") and mie[9].startswith("Uno, Miercoles"), "miércoles: mismo número para los de dos días")
         check("2018" in lun[0] and "2019" in lun[1], "año de nacimiento de cada alumno")
         check(page.locator(".ac-fr-bloque[data-dia='1'][data-min='900'] li.ac-cap-fin").count() == 1, "línea roja tras el 10.º")
+        check(page.locator(".ac-fr-bloque[data-dia='1'][data-min='900'] li.fuera-edad", has_text="Dos, Cris").count() == 1 and page.locator(".ac-fr-bloque[data-dia='1'][data-min='900'] li.fuera-edad").count() == 1, "alumno fuera de rango de edad sombreado")
+        check(page.locator(".ac-cas-dia.sep").count() == 2, "dos líneas negras: L·X | M·J | V")
         page.screenshot(path=str(SHOTS / "ac_horarios_franjas.png"), full_page=True)
         page.get_by_role("tab", name="Parrilla semanal").click(); page.wait_for_timeout(200)
         ses_el = page.locator(".ac-parrilla .ac-cal-ses").first
@@ -644,7 +646,7 @@ try:
         check(r["n"] == [3, 2, 4, None, None] and r["col"][0] == "#f2c94c" and r["col"][4] == "#1d1d1f", "niveles: L1 amarillo, L5 negro y lectura de «Level 3», «L2», «4»")
         check(r["edad"] == 10 and r["fmt"] == ["Level 3", "L3", "3", "Level 3"], "cambio de curso: edad en la fecha de inicio y formato del nivel")
         check(r["prop"]["prop"] == 3 and not r["prop"]["avisos"] and any("Ya estuvo en L3" in t for t in r["aviso"]["avisos"]) and r["sin"] == ["Sin nivel asignado"], "cambio de curso: propone el siguiente nivel y avisa si ya lo cursó o no tiene")
-        check(len(r["av1"]) == 2 and "nivel" in r["av1"][0] and "Nació en 2012" in r["av1"][1], "aviso al meter un alumno en un nivel / año de nacimiento que no corresponde")
+        check(len(r["av1"]) == 2 and "nivel" in r["av1"][0] and "fuera de rango de edad" in r["av1"][1] and "2012" in r["av1"][1], "aviso al meter un alumno en un nivel / año de nacimiento que no corresponde")
         check(len(r["av2"]) == 1 and "coincide" in r["av2"][0], "aviso de horario que se pisa con otro grupo del alumno")
         ir(page, "ac_programaciones")
         check(page.locator(".card[data-bloque]").count() == 2, "Programaciones: espacio con los dos bloques (talleres / intensivos y cursos)")
