@@ -615,3 +615,7 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-tabla tr.fm-gris td { background: rgba(128,128,128,.2); }
 .ac-tabla tr.fm-azul td { background: rgba(63,122,217,.16); }
 .fm-col { border-left: 3px solid var(--border); padding-left: 8px; }
+/* respuestas nuevas sin abrir: resaltadas */
+.ac-tabla tr.fm-nueva td { font-weight: 600; }
+.ac-tabla tr.fm-nueva td:first-child { box-shadow: inset 4px 0 0 #e0a21b; }
+.ac-tabla tr.fm-nueva:not([class*="fm-verde"]):not([class*="fm-amarillo"]):not([class*="fm-rojo"]):not([class*="fm-gris"]):not([class*="fm-azul"]) td { background: rgba(224,162,27,.12); }

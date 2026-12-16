@@ -214,6 +214,7 @@ try:
         page.locator(".fm-card[data-form='halloween-26']").click(); page.wait_for_timeout(500)
         filas = page.locator("table tbody tr")
         clases = [filas.nth(k).get_attribute("class") or "" for k in range(filas.count())]
+        check(page.locator(".filters select").first.input_value() == "" and all("fm-nueva" in c for c in clases), "por defecto se ven todas las respuestas y las nuevas salen resaltadas")
         check(filas.count() == 3 and sum("fm-verde" in c for c in clases) == 1 and sum("fm-amarillo" in c for c in clases) == 1 and sum("fm-gris" in c for c in clases) == 1, "las filas se colorean: pagado verde, pendiente amarillo, no viene gris")
         fila_bea = page.locator("table tbody tr", has_text="Bea")
         fila_bea.locator("input[type=checkbox]").first.check(); page.wait_for_timeout(400)

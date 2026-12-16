@@ -148,7 +148,7 @@ export async function renderFormularios(vista, ctx) {
   if (!forms.length && !editor) { clear(view, cabecera('Formularios', 'Aún no hay formularios.')); return; }
   const respPorForm = new Map(await Promise.all(forms.map(async (f) => [f.id, await api.formRespuestas(f.id)])));
   const nuevas = (f) => (respPorForm.get(f.id) || []).filter((r) => r.estado === 'nueva' && !r.visto_at).length;
-  const st = { estado: sessionStorage.getItem('ac_form_estado') ?? 'nueva', familia: sessionStorage.getItem('ac_form_fam') || '', anio: sessionStorage.getItem('ac_form_anio') || '', ver: sessionStorage.getItem('ac_form_ver') || 'todos' };
+  const st = { estado: sessionStorage.getItem('ac_form_estado') ?? '', familia: sessionStorage.getItem('ac_form_fam') || '', anio: sessionStorage.getItem('ac_form_anio') || '', ver: sessionStorage.getItem('ac_form_ver') || 'todos' };
   let actual = forms.find((f) => f.id === sessionStorage.getItem('ac_form_abierto')) || null; // null = cuadrícula
   const abrirForm = (f) => { actual = f; if (f) sessionStorage.setItem('ac_form_abierto', f.id); else sessionStorage.removeItem('ac_form_abierto'); pintarTodo(); };
 
@@ -221,7 +221,7 @@ export async function renderFormularios(vista, ctx) {
         ...(esQuiz ? [{ t: 'Nota', v: (r) => (r.puntuacion_max ? `${r.puntuacion} / ${r.puntuacion_max}` : '—') }] : []),
         ...cols.map((c) => ({ t: c.etiqueta, num: c.tipo === 'importe', v: celdaExtra(c), s: (r) => { const v = valorExtra(r, c); return c.tipo === 'casilla' ? (v ? 'Sí' : 'No') : String(v ?? ''); } })),
         { t: 'Estado', v: (r) => (r.estado === 'nueva' && !r.visto_at ? pill('sin abrir', 'warn') : pill(r.estado, r.estado === 'procesada' ? 'ok' : r.estado === 'descartada' ? 'off' : 'warn')) },
-      ], resp, { claseFila: (r) => { const k = colorFila(f, r); return k ? 'fm-' + k : ''; },
+      ], resp, { claseFila: (r) => { const k = colorFila(f, r); return [k ? 'fm-' + k : '', r.estado === 'nueva' && !r.visto_at ? 'fm-nueva' : ''].join(' ').trim(); },
         onClick: (r) => { abrir(r, { form: f, alumnos, profes, curso, recargar, editor }); marcarVista(r, { ctx, repintar: pintar }); }, vacio: 'No hay respuestas con este filtro.' }));
     }
     const selEstado = sel([['', 'Todas'], ['nueva', 'Nuevas'], ['procesada', 'Procesadas'], ['descartada', 'Descartadas']], st.estado, { onchange: (e) => { st.estado = e.target.value; sessionStorage.setItem('ac_form_estado', st.estado); pintar(); }, 'aria-label': 'Estado' });
