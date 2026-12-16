@@ -696,3 +696,19 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-cas .ac-cas-dia.sep::before { top: 0; bottom: -2px; }
 .ac-fr-alu li.fuera-edad { background: #fde2e2; }
 .ac-fr-alu li.fuera-edad .ac-anio { background: #f8b4b4; color: #5c0a0a; font-weight: 700; }
+/* franjas: arrastrar alumnos, días de cada alumno, editar desde el nombre */
+.ac-dias { color: var(--text-muted); font-size: 10.5px; }
+.ac-fr-alu li.ac-fr-a.ed { cursor: grab; }
+.ac-fr-alu li.ac-fr-a.ed:hover > span:nth-child(2) { text-decoration: underline dotted; }
+.ac-fr-alu li.arrastrando, .ac-espera-f.arrastrando { opacity: .4; }
+.ac-fr-card.drop-al, .ac-fr-alu li.drop-al { outline: 2px dashed var(--good); outline-offset: -2px; background: color-mix(in oklab, var(--good) 12%, var(--surface)); }
+.ac-edal { position: fixed; z-index: 1300; width: 320px; padding: 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .22); display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.ac-edal-f { display: flex; gap: 6px; align-items: flex-end; }
+.ac-edal-f label { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; color: var(--text-secondary); font-size: 11px; }
+.ac-edal-f input[type=text], .ac-edal-f input[type=date] { width: 100%; }
+.ac-edal-dias { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ac-edal-b { display: flex; gap: 6px; justify-content: flex-end; }
+.ac-edal-b .danger { margin-right: auto; }
+.ac-cas .ac-fr-card { cursor: default; }
+.ac-cas .ac-fr-cab[draggable=true] { cursor: grab; }
+.ac-cas .ac-fr-card.cerrado { opacity: 1; }

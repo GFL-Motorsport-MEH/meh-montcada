@@ -46,11 +46,10 @@ let diaSel = 0;
 let profSel = '';
 let busca = '';
 let hoja = 'kids';
-let verCerrados = false;
 let modoBloq = false;
 let yaCargadoH = false;
 // lo elegido (vista, colores, día, profesora, búsqueda, hoja) se recuerda al refrescar la página
-const guardaH = () => guardarV('horarios', { vista, color, diaSel, profSel, busca, hoja, verCerrados });
+const guardaH = () => guardarV('horarios', { vista, color, diaSel, profSel, busca, hoja });
 function cargaH() {
   const g = leerV('horarios', {}) || {};
   if (['franjas', 'parrilla', 'profesora', 'aula'].includes(g.vista)) vista = g.vista;
@@ -59,7 +58,6 @@ function cargaH() {
   if (typeof g.profSel === 'string') profSel = g.profSel;
   if (typeof g.busca === 'string') busca = g.busca;
   if (['kids', 'ta', 'extra', 'todos'].includes(g.hoja)) hoja = g.hoja;
-  if (typeof g.verCerrados === 'boolean') verCerrados = g.verCerrados;
 }
 
 // ---------- ventana flotante con la ficha del grupo (al pasar el ratón) ----------
@@ -98,9 +96,10 @@ export async function renderHorarios(view, ctx) {
   const aluPor = new Map(alumnos.map((a) => [a.id, a]));
   const activos = (g) => g.miembros.filter((m) => !m.fecha_baja);
   const ordenNombre = (a, b) => a.n.localeCompare(b.n, 'es');
+  const nomAp = (a) => (a ? `${a.nombre || ''} ${a.apellidos || ''}`.trim() : '—'); // en el horario: nombre y luego apellidos
   // alumnos de un grupo (todos o solo los que vienen el día d), con el nombre tal y como está en la base de datos
-  const alumnosDe = (g, d) => activos(g).filter((m) => !d || !m.dias?.length || m.dias.includes(d)).map((m) => ({ m, a: aluPor.get(m.alumno_id) })).filter((x) => x.a).map((x) => ({ ...x, n: nombreAlumno(x.a) })).sort(ordenNombre);
-  const nombrePend = (p) => (p.alumno_id && aluPor.get(p.alumno_id) ? nombreAlumno(aluPor.get(p.alumno_id)) : p.nombre || '—');
+  const alumnosDe = (g, d) => activos(g).filter((m) => !d || !m.dias?.length || m.dias.includes(d)).map((m) => ({ m, a: aluPor.get(m.alumno_id) })).filter((x) => x.a).map((x) => ({ ...x, n: nomAp(x.a) })).sort(ordenNombre);
+  const nombrePend = (p) => (p.alumno_id && aluPor.get(p.alumno_id) ? nomAp(aluPor.get(p.alumno_id)) : p.nombre || '—');
   const pendientesDe = (g, tipo, d) => (g.pendientes || []).filter((p) => p.tipo === tipo && (!d || !p.dias?.length || p.dias.includes(d))).sort((a, b) => a.orden - b.orden || nombrePend(a).localeCompare(nombrePend(b), 'es'));
   // quien solo ve «lo suyo» no ve los alumnos de grupos ajenos (la base de datos no se los da)
   const veMiembros = (g) => !propio || (yo && (g.profesora_id === yo.id || g.sesiones.some((s) => s.profesora_id === yo.id)));
@@ -168,7 +167,7 @@ export async function renderHorarios(view, ctx) {
   // ---------- 1) por franjas, en cascada como el Excel ----------
   function franjas() {
     const q = norm(busca);
-    const base = verCerrados ? [...sesiones, ...cerradas] : sesiones;
+    const base = [...sesiones, ...cerradas]; // los grupos sin alumnos también salen (en blanco) para tenerlos en cuenta al inscribir
     const visibles = base.filter((x) => (hoja === 'todos' || hojaDe(x.g) === hoja) && (!diaSel || x.s.dia === diaSel) && (!profSel || x.prof === profSel)
       && (!q || norm(x.g.nombre).includes(q) || (veMiembros(x.g) && alumnosDe(x.g).some((a) => norm(a.n).includes(q))) || (x.g.pendientes || []).some((p) => norm(nombrePend(p)).includes(q))));
     if (!visibles.length) return h('div', { class: 'card empty' }, base.length ? 'Ninguna sesión coincide con el filtro.' : 'Todavía no hay sesiones. Crea grupos con sus sesiones en «Grupos».');
@@ -219,10 +218,11 @@ export async function renderHorarios(view, ctx) {
     const hit = (s) => (q && norm(s).includes(q) ? ' hit' : '');
     // los que vienen todos los días del grupo arriba (mismo número en L y X / M y J); los de un solo día desde abajo; los huecos en medio
     const todosLosDias = (dd) => !dd?.length || diasG.every((k) => dd.includes(k));
+    const diasDe = (dd) => `(${(dd?.length ? dd : diasG).slice().sort((a, b) => [1, 3, 2, 4, 5, 6].indexOf(a) - [1, 3, 2, 4, 5, 6].indexOf(b)).map((k) => DIAS_CORTO[k]).join('-')})`;
     const anio = (a) => (a?.fecha_nacimiento ? String(a.fecha_nacimiento).slice(0, 4) : '');
     const items = [
-      ...al.map((a) => ({ dos: todosLosDias(a.m.dias), n: a.n, anio: anio(a.a), fuera: fueraDeEdad(a.a, g), el: () => h('span', {}, a.n, a.m.dias?.length && diasG.length > 1 ? h('small', { class: 'muted' }, ` (${a.m.dias.map((k) => DIAS_CORTO[k]).join('-')})`) : null), cls: '' })),
-      ...altas.map((pe) => { const a = pe.alumno_id ? aluPor.get(pe.alumno_id) : null; return { dos: todosLosDias(pe.dias), n: nombrePend(pe), anio: anio(a), fuera: fueraDeEdad(a, g), el: () => h('span', {}, nombrePend(pe)), cls: ' ac-amarillo' + (editor ? ' ed' : ''), pe }; }),
+      ...al.map((a) => ({ dos: todosLosDias(a.m.dias), n: a.n, anio: anio(a.a), fuera: fueraDeEdad(a.a, g), diasTxt: diasDe(a.m.dias), cls: '', m: a.m, a: a.a })),
+      ...altas.map((pe) => { const a = pe.alumno_id ? aluPor.get(pe.alumno_id) : null; return { dos: todosLosDias(pe.dias), n: nombrePend(pe), anio: anio(a), fuera: fueraDeEdad(a, g), diasTxt: diasDe(pe.dias), cls: ' ac-amarillo', pe, a }; }),
     ];
     const dos = diasG.length > 1 ? items.filter((it) => it.dos) : items; const uno = diasG.length > 1 ? items.filter((it) => !it.dos) : [];
     const huecos = Array(filasN).fill(null);
@@ -232,35 +232,121 @@ export async function renderHorarios(view, ctx) {
     const anios = [...new Set(items.map((it) => it.anio).filter(Boolean))].sort();
     const filas = huecos.map((it, k) => {
       const li = it
-        ? h('li', { class: 'ac-fr-a' + it.cls + hit(it.n) + (it.dos ? '' : ' uno') + (it.fuera ? ' fuera-edad' : ''), title: [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), onclick: it.pe && editor ? () => abrirPendiente(g, it.pe) : null },
-          h('span', { class: 'ac-num' }, `${k + 1}.`), it.el(), h('span', { class: 'ac-anio' + (anios.indexOf(it.anio) === 1 ? ' b' : anios.indexOf(it.anio) > 1 ? ' c' : '') }, it.anio))
+        ? alumnoLi(it, x, k, [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), hit,
+          h('span', { class: 'ac-num' }, `${k + 1}.`), h('span', {}, it.n, h('small', { class: 'ac-dias' }, ` ${it.diasTxt}`)), h('span', { class: 'ac-anio' + (anios.indexOf(it.anio) === 1 ? ' b' : anios.indexOf(it.anio) > 1 ? ' c' : '') }, it.anio))
         : h('li', { class: 'vacio' }, h('span', { class: 'ac-num' }, `${k + 1}.`));
+      if (!it) soltarAlumno(li, g, d);
       if (k === MAX_ALUMNOS - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo 10 alumnos; los que pasen quedan debajo
       return li;
     });
     const [bg, fg] = colorCab(g);
-    const esperaFilas = esp.map((pe) => h('div', { class: 'ac-espera-f small' + hit(nombrePend(pe)) + (editor ? ' ed' : ''), onclick: editor ? () => abrirPendiente(g, pe) : null },
-      h('span', {}, nombrePend(pe)), h('span', {}, pe.telefono || ''), h('span', {}, pe.nota || ''), h('span')));
+    const esperaFilas = esp.map((pe) => {
+      const f = h('div', { class: 'ac-espera-f small' + hit(nombrePend(pe)) + (editor ? ' ed' : ''), onclick: editor ? () => abrirPendiente(g, pe) : null },
+        h('span', {}, nombrePend(pe)), h('span', {}, pe.telefono || ''), h('span', {}, pe.nota || ''), h('span'));
+      arrastraAlumno(f, { pe, g, d }); return f;
+    });
     for (let k = esp.length; k < esperaN; k++) esperaFilas.push(h('div', { class: 'ac-espera-f small vacia' }, h('span', {}, ' ')));
     const el = h('article', { class: 'ac-fr-card' + (g.activo ? '' : ' cerrado'), style: `--c:${colorDe(x)}` },
       h('header', { class: 'ac-fr-cab', style: `background:${bg};color:${fg}` }, h('strong', { class: 'ac-fr-nombre', title: 'Abrir la ficha del grupo', onclick: () => abrirFicha(g) }, g.nombre),
         h('span', { class: 'small' }, `${DIAS[d]} ${aHora(x.ini)}-${aHora(x.fin)}`),
         editor ? h('button', { class: 'btn small ghost ac-fr-ed', type: 'button', style: `color:${fg}`, title: 'Editar esta sesión (hora, profesora, aula)', onclick: (e) => { e.stopPropagation(); abrirSesion(x); } }, '✎') : null),
       h('div', { class: 'ac-fr-meta small' },
-        h('span', {}, p ? h('span', {}, h('span', { class: 'ac-punto', style: `background:${p.color}` }), p.nombre) : h('span', { class: 'muted' }, 'sin profesora')),
+        !g.activo ? h('span', {}, ' ') : h('span', {}, p ? h('span', {}, h('span', { class: 'ac-punto', style: `background:${p.color}` }), p.nombre) : h('span', { class: 'muted' }, 'sin profesora')),
         g.anios_nacimiento ? h('span', {}, g.anios_nacimiento) : null,
         g.nivel ? h('span', { class: 'ac-niv', style: `background:${bg};color:${fg}` }, nivelCorto(g.nivel)) : null,
-        aPor.get(x.aula) ? h('span', {}, aPor.get(x.aula).nombre) : null,
-        ve ? pill(`${n}/${MAX_ALUMNOS}`, n > MAX_ALUMNOS ? 'warn' : n === MAX_ALUMNOS ? 'ok' : 'off') : null,
-        g.activo ? null : h('span', { class: 'pill off' }, 'no abierto')),
+        g.activo && aPor.get(x.aula) ? h('span', {}, aPor.get(x.aula).nombre) : null,
+        ve && g.activo ? pill(`${n}/${MAX_ALUMNOS}`, n > MAX_ALUMNOS ? 'warn' : n === MAX_ALUMNOS ? 'ok' : 'off') : null),
       ve ? h('ol', { class: 'ac-fr-alu' }, filas) : h('div', { class: 'small muted' }, 'Alumnos no visibles'),
       editor && ve ? h('button', { class: 'btn small ghost ac-fr-mas', type: 'button', title: 'Apuntar a mano a un alumno nuevo mientras trae la ficha (sale en amarillo)', onclick: () => abrirPendiente(g, null, 'alta', d) }, '+ Alumno') : null,
       ve ? h('div', { class: 'ac-espera' },
         h('div', { class: 'ac-espera-cab small' }, h('span', {}, 'En espera'), h('span', {}, 'Tel.'), h('span', {}, 'Nuevo/cambio'),
           editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Añadir a la lista de espera', onclick: () => abrirPendiente(g, null, 'espera', d) }, '+') : h('span')),
         esperaFilas) : null);
-    arrastrable(el, x);
+    arrastrable(el.querySelector('.ac-fr-cab'), x); // se arrastra el grupo cogiéndolo por su cabecera; los nombres se arrastran solos
+    soltarAlumno(el, g, d);
     return el;
+  }
+  function alumnoLi(it, x, k, titulo, hit, ...hijos) {
+    const li = h('li', { class: 'ac-fr-a' + it.cls + hit(it.n) + (it.dos ? '' : ' uno') + (it.fuera ? ' fuera-edad' : '') + (editor ? ' ed' : ''), title: titulo,
+      onclick: editor ? (e) => { e.stopPropagation(); it.pe ? abrirPendiente(x.g, it.pe) : editarAlumno(it, x.g, li); } : null }, ...hijos);
+    arrastraAlumno(li, { m: it.m, pe: it.pe, g: x.g, d: x.s.dia, a: it.a });
+    return li;
+  }
+
+  // ---------- cambiar a un alumno de grupo arrastrando su nombre ----------
+  let arrastrado = null; // { m | pe, g, d, a }
+  function arrastraAlumno(el, info) {
+    if (!editor) return;
+    el.setAttribute('draggable', 'true');
+    el.addEventListener('dragstart', (e) => { e.stopPropagation(); ocultarPop(); arrastrado = info; e.dataTransfer.setData('application/x-alumno', '1'); e.dataTransfer.effectAllowed = 'move'; el.classList.add('arrastrando'); });
+    el.addEventListener('dragend', () => { el.classList.remove('arrastrando'); setTimeout(() => { arrastrado = null; }, 0); });
+  }
+  function soltarAlumno(el, g, d) {
+    if (!editor) return;
+    el.addEventListener('dragover', (e) => { if (!arrastrado) return; e.preventDefault(); e.stopPropagation(); el.classList.add('drop-al'); });
+    el.addEventListener('dragleave', () => el.classList.remove('drop-al'));
+    el.addEventListener('drop', (e) => { if (!arrastrado) return; e.preventDefault(); e.stopPropagation(); el.classList.remove('drop-al'); const info = arrastrado; arrastrado = null; moverAlumno(info, g, d); });
+  }
+  async function moverAlumno(info, g2, d2) {
+    const g1 = info.g; const diasG1 = [...new Set(g1.sesiones.map((s) => s.dia))]; const diasG2 = [...new Set(g2.sesiones.map((s) => s.dia))];
+    const dias0 = info.m ? info.m.dias : info.pe.dias;
+    const unDia = diasG1.length > 1 && dias0?.length && !diasG1.every((k) => dias0.includes(k)); // venía solo un día: pasa a venir el día donde se suelta
+    const dias = unDia && diasG2.length > 1 ? [d2] : null;
+    if (g1.id === g2.id && JSON.stringify(dias0 || null) === JSON.stringify(dias)) return;
+    try {
+      if (info.pe) { // apuntado a mano o lista de espera: cambia de grupo / día
+        await api.upd('ac_grupo_pendientes', info.pe.id, { grupo_id: g2.id, dias });
+      } else if (g1.id === g2.id) {
+        await api.upd('ac_alumno_grupo', info.m.id, { dias });
+      } else {
+        if (info.a && !await confirmarAvisos(avisosAlumnoGrupo(info.a, g2, []).filter((t) => t.startsWith('Alumno fuera de rango de edad')))) return; // al arrastrar solo se pregunta por la edad
+        const hoy = new Date().toISOString().slice(0, 10);
+        const ya = g2.miembros.find((m) => m.alumno_id === info.m.alumno_id);
+        if (ya) await api.upd('ac_alumno_grupo', ya.id, { fecha_baja: null, dias }); else await api.ins('ac_alumno_grupo', { alumno_id: info.m.alumno_id, grupo_id: g2.id, fecha_alta: hoy, dias });
+        await api.upd('ac_alumno_grupo', info.m.id, { fecha_baja: hoy });
+      }
+      if (!g2.activo && (!info.pe || info.pe.tipo === 'alta')) await api.upd('ac_grupos', g2.id, { activo: true });
+      toast(`${info.a ? nomAp(info.a) : nombrePend(info.pe)} → ${g2.nombre}${dias ? ` (${DIAS_CORTO[d2]})` : ''}`); recargar();
+    } catch (ex) { toast('No se ha movido: ' + ex.message, 'error'); }
+  }
+
+  // ---------- editar los datos del alumno desde su nombre (sin salir del horario) ----------
+  let editorAl = null;
+  const cerrarEditorAl = () => { if (editorAl) { editorAl.remove(); editorAl = null; } };
+  function editarAlumno(it, g, li) {
+    cerrarEditorAl(); ocultarPop();
+    const a = it.a; const m = it.m; const diasG = [...new Set(g.sesiones.map((s) => s.dia))].sort((p, q) => [1, 3, 2, 4, 5].indexOf(p) - [1, 3, 2, 4, 5].indexOf(q));
+    const F = { nombre: h('input', { type: 'text', value: a.nombre || '', 'aria-label': 'Nombre' }), apellidos: h('input', { type: 'text', value: a.apellidos || '', 'aria-label': 'Apellidos' }),
+      nac: h('input', { type: 'date', value: a.fecha_nacimiento || '', 'aria-label': 'Fecha de nacimiento' }),
+      dias: diasG.map((k) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', value: k, checked: !m.dias?.length || m.dias.includes(k) }), ` ${DIAS_CORTO[k]}`)) };
+    const guardar = async () => {
+      const dias = F.dias.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.value));
+      if (!dias.length) { toast('Marca al menos un día.', 'error'); return; }
+      const parche = { nombre: F.nombre.value.trim(), apellidos: F.apellidos.value.trim(), fecha_nacimiento: F.nac.value || null };
+      if (!parche.nombre) { toast('El nombre no puede quedar vacío.', 'error'); return; }
+      try {
+        if (parche.nombre !== a.nombre || parche.apellidos !== a.apellidos || (parche.fecha_nacimiento || null) !== (a.fecha_nacimiento || null)) await api.upd('ac_alumnos', a.id, parche);
+        const nd = dias.length === diasG.length ? null : dias;
+        if (JSON.stringify(nd) !== JSON.stringify(m.dias?.length ? m.dias : null)) await api.upd('ac_alumno_grupo', m.id, { dias: nd });
+        toast('Alumno guardado'); cerrarEditorAl(); recargar();
+      } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+    };
+    const quitar = async () => {
+      if (!await confirmar({ titulo: 'Quitar del grupo', texto: `${nomAp(a)} deja ${g.nombre} (queda la fecha de baja de hoy).`, ok: 'Quitar', peligro: true })) return;
+      try { await api.upd('ac_alumno_grupo', m.id, { fecha_baja: new Date().toISOString().slice(0, 10) }); cerrarEditorAl(); recargar(); } catch (ex) { toast(ex.message, 'error'); }
+    };
+    editorAl = h('div', { class: 'ac-edal', role: 'dialog', 'aria-label': 'Editar alumno', onkeydown: (e) => { if (e.key === 'Escape') cerrarEditorAl(); if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') guardar(); } },
+      h('div', { class: 'ac-edal-f' }, h('label', {}, 'Nombre', F.nombre), h('label', {}, 'Apellidos', F.apellidos)),
+      h('div', { class: 'ac-edal-f' }, h('label', {}, 'Nacimiento', F.nac), diasG.length > 1 ? h('div', { class: 'ac-edal-dias' }, h('span', { class: 'small' }, 'Días'), F.dias) : null),
+      h('div', { class: 'ac-edal-b' }, h('button', { class: 'btn small danger ghost', type: 'button', onclick: quitar }, 'Quitar del grupo'),
+        h('button', { class: 'btn small ghost', type: 'button', onclick: () => { cerrarEditorAl(); import('./alumnos.js').then((mod) => mod.abrirFicha(a, ctx, recargar)); } }, 'Ficha completa'),
+        h('button', { class: 'btn small primary', type: 'button', onclick: guardar }, 'Guardar')));
+    document.body.append(editorAl);
+    const r = li.getBoundingClientRect(); const w = editorAl.getBoundingClientRect();
+    editorAl.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w.width - 8))}px`;
+    editorAl.style.top = `${r.bottom + 4 + w.height > window.innerHeight ? Math.max(8, r.top - w.height - 4) : r.bottom + 4}px`;
+    F.nombre.focus();
+    setTimeout(() => document.addEventListener('mousedown', function fuera(e) { if (editorAl && !editorAl.contains(e.target)) { cerrarEditorAl(); document.removeEventListener('mousedown', fuera); } else if (!editorAl) document.removeEventListener('mousedown', fuera); }), 0);
   }
   const abrirFicha = (g) => { ocultarPop(); abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar }); };
 
@@ -271,7 +357,7 @@ export async function renderHorarios(view, ctx) {
     const dias0 = p ? (p.dias?.length ? p.dias : diasG) : diasG;
     const F = {
       tipo: sel([['alta', 'Apuntado a mano en el grupo (amarillo)'], ['espera', 'Lista de espera']], p?.tipo || tipo0),
-      alumno: sel(alumnos.filter((a) => a.estado !== 'BAJA' || a.id === p?.alumno_id).map((a) => [a.id, nombreAlumno(a)]).sort((a, b) => a[1].localeCompare(b[1], 'es')), p?.alumno_id || '', { vacio: '— Todavía sin ficha —' }),
+      alumno: sel(alumnos.filter((a) => a.estado !== 'BAJA' || a.id === p?.alumno_id).map((a) => [a.id, nomAp(a)]).sort((a, b) => a[1].localeCompare(b[1], 'es')), p?.alumno_id || '', { vacio: '— Todavía sin ficha —' }),
       nombre: h('input', { type: 'text', value: p?.nombre || '', placeholder: 'Nombre y apellidos' }),
       tel: h('input', { type: 'text', value: p?.telefono || '' }),
       nota: h('input', { type: 'text', value: p?.nota || '', placeholder: 'Nuevo, cambio, 2.º día…' }),
@@ -289,7 +375,7 @@ export async function renderHorarios(view, ctx) {
       const v = valores();
       if (!v.alumno_id && !v.nombre) { toast('Escribe el nombre o elige el alumno.', 'error'); return; }
       if (v.tipo === 'alta' && v.alumno_id && (v.alumno_id !== p?.alumno_id || p?.tipo !== 'alta') && !await confirmarAvisos(avisosAlumnoGrupo(aluPor.get(v.alumno_id), g, grupos))) return;
-      try { p ? await api.upd('ac_grupo_pendientes', p.id, v) : await api.ins('ac_grupo_pendientes', { grupo_id: g.id, orden: (g.pendientes || []).length + 1, ...v }); toast('Guardado'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+      try { p ? await api.upd('ac_grupo_pendientes', p.id, v) : await api.ins('ac_grupo_pendientes', { grupo_id: g.id, orden: (g.pendientes || []).length + 1, ...v }); if (v.tipo === 'alta' && !g.activo) await api.upd('ac_grupos', g.id, { activo: true }); toast('Guardado'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
     });
     const pasar = p ? h('button', { class: 'btn', type: 'button', title: 'Lo apunta como alumno del grupo y lo quita de aquí', onclick: async () => {
       const v = valores();
@@ -438,15 +524,14 @@ export async function renderHorarios(view, ctx) {
       const hojas = h('div', { class: 'segmented' }, [['kids', 'Kids'], ['ta', 'Teens & Adults'], ['extra', 'Extraescolares'], ['todos', 'Todo']].map(([k, l]) => h('button', { class: 'seg-btn', type: 'button', 'aria-pressed': String(hoja === k), 'aria-selected': String(hoja === k), onclick: () => { hoja = k; pintar(); } }, l)));
       const dias = h('div', { class: 'segmented' }, [[0, 'Todos'], ...[1, 3, 2, 4, 5].map((d) => [d, DIAS_CORTO[d]])].map(([d, l]) => h('button', { class: 'seg-btn', type: 'button', title: d ? DIAS[d] : 'Todos los días', 'aria-pressed': String(diaSel === d), 'aria-selected': String(diaSel === d), onclick: () => { diaSel = d; pintar(); } }, l)));
       const buscador = h('input', { type: 'search', placeholder: 'Buscar grupo o alumno…', value: busca, 'aria-label': 'Buscar grupo o alumno', oninput: (e) => { busca = e.target.value; clearTimeout(buscador._t); buscador._t = setTimeout(() => { guardaH(); avisoH.actualizar(); clear(cont, franjas()); }, 150); } });
-      const cerr = h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: verCerrados, onchange: (e) => { verCerrados = e.target.checked; pintar(); } }), ' Ver grupos no abiertos');
-      clear(barra, hojas, dias, selProf, selColor, buscador, cerr, leyenda);
+      clear(barra, hojas, dias, selProf, selColor, buscador, leyenda);
     } else if (vista === 'parrilla') clear(barra, selProf, selColor, leyenda);
     else if (vista === 'profesora') clear(barra, selColor, editor ? h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: modoBloq, onchange: (e) => { modoBloq = e.target.checked; } }), ' Clic en un hueco = marcar «no disponible»') : null, h('span', { class: 'small muted' }, h('span', { class: 'ac-punto', style: 'background:#3d3d3d' }), ' no disponible'), leyenda);
     else clear(barra, selColor, leyenda);
   }
 
   function pintar() {
-    ocultarPop();
+    ocultarPop(); cerrarEditorAl();
     clear(aviso);
     guardaH(); avisoH.actualizar();
     pintarBarra();
