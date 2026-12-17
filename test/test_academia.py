@@ -769,6 +769,7 @@ try:
 
         # 17-dic: varios días a la vez y listado de grupos dentro de Horarios
         ir(page, "ac_horarios"); page.get_by_role("tab", name="Por franjas").click(); page.wait_for_timeout(300)
+        check(page.locator(".ac-fr-cod").count() >= 1, "cada tarjeta del horario lleva su código LX-Y")
         page.locator(".seg-btn[title^='Lunes']").click(); page.wait_for_timeout(250)
         page.locator(".seg-btn[title^='Miércoles']").click(); page.wait_for_timeout(250)
         check(page.locator(".segmented[title^='Puedes marcar'] .seg-btn[aria-pressed=true]").count() == 2, "se pueden marcar dos días a la vez")
@@ -776,6 +777,9 @@ try:
         check(page.locator(".tabs .tab", has_text="Grupos").count() == 0, "«Grupos» ya no es una pestaña aparte")
         page.get_by_role("tab", name="Grupos", exact=True).click(); page.wait_for_timeout(500)
         check(page.locator(".ac-grupos-en-horario table, .ac-grupos-en-horario .card").count() > 0, "el listado de grupos está dentro de Horarios, al lado de Uso de aulas")
+        page.locator(".ac-grupos-en-horario").get_by_role("tab", name="Por código").click(); page.wait_for_timeout(400)
+        check(page.locator(".ac-grupos-en-horario tbody tr").count() >= 2 and page.locator(".ac-grupos-en-horario tbody .ac-codigo-g").count() >= 2, "vista por código: cada día de un grupo en su fila, con su código")
+        page.locator(".ac-grupos-en-horario").get_by_role("tab", name="Grupos", exact=True).click(); page.wait_for_timeout(300)
         page.get_by_role("tab", name="Por franjas").click(); page.wait_for_timeout(300)
         print("9c. calendario con varias marcas, Google Calendar, niveles, avisos, programaciones, portal y cambio de curso")
         ir(page, "ac_calendario")

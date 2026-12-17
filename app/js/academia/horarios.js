@@ -28,6 +28,26 @@ const COLOR_MCER = { A1: '#d3f3f6', A2: '#b5e6ee', B1: '#fde2b3', B2: '#f9cdb3',
 const mcer = (n) => (/\b([ABC][12])\b/i.exec(String(n || '')) || [])[1]?.toUpperCase() || null;
 export const colorDeNivel = (g) => colorNivel(g.nivel) || COLOR_MCER[mcer(g.nivel)] || colorGrupo(g);
 export const nivelCorto = (n) => (nivelNum(n) ? `L${nivelNum(n)}` : mcer(n) || (/bab/i.test(n || '') ? 'Babies' : (n || '')));
+// nombre de un grupo: MODALIDAD · DÍAS · HORA · NIVEL (p. ej. «KIDS · L-X · 17:00 · L1»; extraescolares con su colegio)
+export const nombreGrupo = (g, dias, hora) => {
+  const mod = /extra/i.test(g.modalidad || '') ? `EXTRA${g.colegio ? ' ' + String(g.colegio).toUpperCase() : ''}` : String(g.modalidad || 'Grupo').toUpperCase();
+  const ds = [...new Set(dias)].sort((a, b) => a - b).map((k) => DIAS_CORTO[k]).join('-');
+  return [mod, ds, hora, nivelCorto(g.nivel)].filter(Boolean).join(' · ');
+};
+// código LX-Y de las sesiones nuevas de grupos confirmados: siguiente número libre de su tipo (K, T, A, E, B), sin tocar los que ya tienen
+export async function asegurarCodigos(grupos) {
+  const letra = (g) => ({ kids: 'K', teens: 'T', adults: 'A', babies: 'B' }[String(g.modalidad || '').toLowerCase()] || (/extra/i.test(g.modalidad || '') ? 'E' : null));
+  const max = {}; for (const g of grupos) for (const s of g.sesiones || []) if (s.codigo) { const [l, n] = s.codigo.split('-'); max[l[0]] = Math.max(max[l[0]] || 0, Number(n) || 0); }
+  const faltan = grupos.filter((g) => g.activo && letra(g)).flatMap((g) => (g.sesiones || []).filter((s) => !s.codigo).map((s) => ({ g, s })))
+    .sort((a, b) => a.s.dia - b.s.dia || a.s.hora_inicio.localeCompare(b.s.hora_inicio));
+  for (const { g, s } of faltan) {
+    const l = letra(g); max[l] = (max[l] || 0) + 1;
+    const niv = String(nivelCorto(g.nivel) || '').replace(/^L/, '').replace(/^Babies$/, '');
+    s.codigo = `${l}${niv}-${max[l]}`;
+    try { await api.upd('ac_sesiones', s.id, { codigo: s.codigo }); } catch { s.codigo = null; }
+  }
+  return faltan.length;
+}
 const MAX_ALUMNOS = 10; // máximo de alumnos por grupo Kids (y extraescolares): línea roja después del 10.º
 // plazas por grupo: Kids 10, Teens 8, Adults 8 (los demás, 10)
 const maxDe = (g) => (/teens|adults/i.test(g?.modalidad || '') ? 8 : MAX_ALUMNOS);
@@ -106,6 +126,7 @@ export async function renderHorarios(view, ctx) {
   if (profSel && !profes.some((p) => p.id === profSel)) profSel = '';
   const propio = !ctx.ve('ac_calendario');
   const yo = propio ? ctx.miProfesora(profes) : null;
+  if (editor) await asegurarCodigos(todosGrupos).catch(() => 0); // los grupos confirmados nuevos reciben su código LX-Y
   const grupos = todosGrupos;
   const bloqueos = bloqueosTodos.filter((b) => !b.curso_id || b.curso_id === curso.id);
   const pPor = new Map(profes.map((p) => [p.id, p])); const aPor = new Map(aulas.map((a) => [a.id, a]));
@@ -149,6 +170,8 @@ export async function renderHorarios(view, ctx) {
   // nombre corto para la cabecera: sin la profesora, el nivel ni la hora (ya salen dentro del cuadro)
   const sobra = new Set(profes.flatMap((p) => { const n = norm(p.nombre); return [n, n.split(' ')[0], ...(p.siglas ? [norm(p.siglas)] : [])]; }));
   const nombreCab = (g) => { const partes = String(g.nombre || '').split(' · '); return [partes[0], ...partes.slice(1).filter((t) => { const n = norm(t).trim(); return !sobra.has(n) && !/^(mar|mar moreno|mar franco|ana|nuria|fabiana|aroa|paula)$/.test(n) && !/^[abc][12]$/.test(n) && !/^(level|l)\s*\d$/.test(n) && !/^([lmxjvs] )?\d{1,2}:\d\d$/.test(n); })].join(' · '); };
+  // cabecera de la tarjeta: «KIDS · L-X» (la hora y el día ya salen al lado y el nivel es el color); nombres antiguos, como antes
+  const cabCorta = (g) => (/^(KIDS|TEENS|ADULTS|BABIES|EXTRA)\b.* · \d\d:\d\d · /.test(g.nombre || '') ? g.nombre.split(' · ').slice(0, 2).join(' · ') : nombreCab(g));
   const etiqueta = (g) => [g.modalidad, nivelCorto(g.nivel)].filter(Boolean).join(' ');
 
   const seg = h('div', { class: 'segmented', role: 'tablist' }, [['franjas', 'Por franjas'], ['parrilla', 'Parrilla semanal'], ['profesora', 'Por profesora'], ['aula', 'Uso de aulas'], ...(veGrupos ? [['grupos', 'Grupos']] : [])].map(([k, l]) =>
@@ -205,7 +228,7 @@ export async function renderHorarios(view, ctx) {
     const q = norm(busca);
     const base = [...sesiones, ...cerradas]; // los grupos sin alumnos también salen (en blanco) para tenerlos en cuenta al inscribir
     const visibles = base.filter((x) => (hoja === 'todos' || hojaDe(x.g) === hoja) && (!diasSel.length || diasSel.includes(x.s.dia)) && (!profSel || x.prof === profSel) && (!nivelSel || ordenNivel(x.g) === Number(nivelSel))
-      && (!q || norm(x.g.nombre).includes(q) || (veMiembros(x.g) && alumnosDe(x.g).some((a) => norm(a.n).includes(q))) || (x.g.pendientes || []).some((p) => norm(nombrePend(p)).includes(q))));
+      && (!q || norm(x.g.nombre).includes(q) || norm(x.g.nombre_anterior).includes(q) || norm(x.s.codigo).includes(q) || (veMiembros(x.g) && alumnosDe(x.g).some((a) => norm(a.n).includes(q))) || (x.g.pendientes || []).some((p) => norm(nombrePend(p)).includes(q))));
     if (!visibles.length) return h('div', { class: 'card empty' }, base.length ? 'Ninguna sesión coincide con el filtro.' : 'Todavía no hay sesiones. Crea grupos con sus sesiones en «Grupos».');
     const ordenDias = hoja === 'extra' ? [1, 2, 3, 4, 5, 6] : ORDEN_DIAS; // extraescolares: L, M, X, J, V seguidos
     const dias = diasSel.length ? ordenDias.filter((d) => diasSel.includes(d)) : ordenDias.filter((d) => d <= 5 || visibles.some((x) => x.s.dia === d));
@@ -300,7 +323,7 @@ export async function renderHorarios(view, ctx) {
     });
     for (let k = esp.length; k < esperaN; k++) esperaFilas.push(h('div', { class: 'ac-espera-f small vacia' }, h('span', {}, ' ')));
     const el = h('article', { class: 'ac-fr-card' + (g.activo ? '' : ' cerrado'), style: `--c:${colorDe(x)}` },
-      h('header', { class: 'ac-fr-cab', style: `background:${bg};color:${fg}` }, h('strong', { class: 'ac-fr-nombre', title: `${g.nombre} · abrir la ficha del grupo`, onclick: () => abrirFicha(g) }, nombreCab(g)),
+      h('header', { class: 'ac-fr-cab', style: `background:${bg};color:${fg}` }, h('strong', { class: 'ac-fr-nombre', title: `${g.nombre}${g.nombre_anterior ? ` (antes ${g.nombre_anterior})` : ''} · abrir la ficha del grupo`, onclick: () => abrirFicha(g) }, x.s.codigo ? h('span', { class: 'ac-fr-cod' }, x.s.codigo) : null, cabCorta(g)),
         h('span', { class: 'small' }, `${DIAS[d]} ${aHora(x.ini)}-${aHora(x.fin)}`),
         editor ? h('button', { class: 'btn small ghost ac-fr-ed', type: 'button', style: `color:${fg}`, title: 'Editar esta sesión (hora, profesora, aula)', onclick: (e) => { e.stopPropagation(); abrirSesion(x); } }, '✎') : null),
       h('div', { class: 'ac-fr-meta small' },
@@ -322,7 +345,7 @@ export async function renderHorarios(view, ctx) {
   }
   // crea (sin activar) un grupo como g0 un día y hora: mismo nivel, modalidad y años
   async function crearGrupoComo(g0, d, ini, fin) {
-    const nombre = [String(g0.modalidad || 'Grupo').toUpperCase(), nivelCorto(g0.nivel)].filter(Boolean).join(' ') + ` · ${DIAS_CORTO[d]} ${aHora(ini)}`;
+    const nombre = nombreGrupo(g0, [d], aHora(ini)); // «KIDS · V · 17:00 · L1»
     const g = await api.ins('ac_grupos', { curso_id: curso.id, nombre, modalidad: g0.modalidad, nivel: g0.nivel, anios_nacimiento: g0.anios_nacimiento, colegio: g0.colegio || null, capacidad: maxDe(g0), activo: false });
     const s = await api.ins('ac_sesiones', { grupo_id: g.id, dia: d, hora_inicio: aHora(ini), hora_fin: aHora(fin) });
     return { ...g, sesiones: [s], miembros: [], pendientes: [] };

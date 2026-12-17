@@ -852,3 +852,4 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-mis-ev-l li .btn { margin-left: auto; }
 .ac-ev-asig { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .ac-reu-global { display: block; margin-bottom: 6px; }
+.ac-fr-cod { font: 700 11px/1.3 ui-monospace, monospace; background: rgba(255,255,255,.75); color: #1d1d1d; border-radius: 4px; padding: 0 4px; margin-right: 6px; }
