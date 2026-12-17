@@ -8,7 +8,10 @@
 // Clic en una sesión = editarla; arrastrar = moverla (a otro día/hora o, en las rejillas, a otra profesora/aula).
 import { leerV, guardarV, crearAviso, busqueda } from '../vista.js';
 import { h, clear, cargando, toast, confirmar } from '../ui.js';
-import * as api from './api.js';
+import * as apiReal from './api.js';
+import * as B from './borradores.js';
+// dentro de un borrador, Horarios lee y escribe en el borrador (ver borradores.js); si no, en la base real
+let api = apiReal;
 import { campo, sel, drawer, cabecera, hhmm, DIAS, DIAS_CORTO, colorGrupo, colorNivel, nivelNum, COLORES_NIVEL, nombreAlumno, pill, guardarBoton, refrescar } from './kit.js';
 import { abrirGrupo, sesionesTexto, renderGrupos } from './grupos.js';
 import { avisosAlumnoGrupo, confirmarAvisos, fueraDeEdad } from './avisos.js';
@@ -112,6 +115,15 @@ export async function renderHorarios(view, ctx) {
   if (!yaCargadoH) { cargaH(); yaCargadoH = true; } // solo la primera vez tras abrir la página: después manda lo que se vaya eligiendo
   clear(view, cargando());
   const curso = ctx.cursoActual();
+  // borradores (solo administradores): si hay uno abierto, todo lo de Horarios va contra él
+  const admin = !!ctx.esAdmin?.();
+  let borr = null; let listaBorr = [];
+  if (admin) {
+    listaBorr = await B.listar(curso).catch(() => []);
+    const idB = leerV('horarios.borrador', '');
+    if (idB && listaBorr.some((x) => x.id === idB)) borr = await B.leer(idB).catch(() => null);
+  }
+  api = borr ? B.apiBorrador(borr) : apiReal;
   const editor = ctx.edita('ac_calendario');
   const veGrupos = ctx.veAlgo('ac_grupos'); // también la profesora («lo suyo»): ve sus grupos // el listado de grupos va dentro de Horarios
   if (vista === 'grupos' && !veGrupos) vista = 'franjas';
@@ -611,7 +623,7 @@ export async function renderHorarios(view, ctx) {
     F.dias.focus();
     setTimeout(() => document.addEventListener('mousedown', function fuera(e) { if (editorAl && !editorAl.contains(e.target)) { cerrarEditorAl(); document.removeEventListener('mousedown', fuera); } else if (!editorAl) document.removeEventListener('mousedown', fuera); }), 0);
   }
-  const abrirFicha = (g) => { ocultarPop(); abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar }); };
+  const abrirFicha = (g) => { ocultarPop(); if (borr) { toast('En un borrador la ficha del grupo no se abre: cambia los alumnos, días y horas desde el horario.', 'error'); return; } abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar }); };
 
   // ---------- alumno apuntado a mano / lista de espera ----------
   function abrirPendiente(g, p, tipo0 = 'espera', dia0) {
@@ -923,6 +935,7 @@ export async function renderHorarios(view, ctx) {
     if (vista === 'franjas') clear(cont, franjas());
     else if (vista === 'parrilla') clear(cont, parrilla());
     else if (vista === 'profesora') clear(cont, porProfesora());
+    else if (vista === 'grupos' && borr) { clear(barra); clear(cont, h('div', { class: 'card empty' }, 'El listado de grupos muestra el horario real. Sal del borrador para verlo.')); }
     else if (vista === 'grupos') { clear(barra); const caja = h('div', { class: 'ac-grupos-en-horario' }); clear(cont, caja); renderGrupos(caja, ctx); }
     else clear(cont, usoAulas());
   }
@@ -956,6 +969,22 @@ export async function renderHorarios(view, ctx) {
   }
 
   const sub = editor ? 'Arrastra los grupos para moverlos, clic para editarlos; pasa el ratón por encima para ver sus alumnos' : 'Pasa el ratón por encima de un grupo para ver sus alumnos';
-  clear(view, cabecera(`Horarios · ${curso.nombre}`, sub, seg, editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirSesion(null, { dia: diasSel[0] || 1, ini: 17 * 60 }) }, '+ Nueva sesión') : null), barra, avisoH, aviso, cont);
+  // ---- borradores ----
+  const elegirB = (id) => { guardarV('horarios.borrador', id || ''); api = apiReal; refrescar(); };
+  function pedirNombre(titulo, valor, alOk) {
+    const d = drawer({ titulo, ancho: 420 });
+    const i = h('input', { type: 'text', value: valor, 'aria-label': 'Nombre del borrador' });
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Nombre', i, { full: true })));
+    d.pie.append(h('span'), guardarBoton('Guardar', async () => { const n = i.value.trim(); if (!n) { toast('Ponle un nombre.', 'error'); return; } try { await alOk(n); d.cerrar(); } catch (ex) { toast(ex.message, 'error'); } }));
+    setTimeout(() => i.focus(), 30);
+  }
+  const barraB = admin ? B.barraBorradores({ lista: listaBorr, actual: borr,
+    alElegir: elegirB,
+    alCrear: () => pedirNombre(borr ? 'Duplicar borrador' : 'Nuevo borrador', borr ? `${borr.nombre} (copia)` : `Opción ${String.fromCharCode(65 + listaBorr.length)}`, async (n) => { const nb = await B.crear(curso, n, borr); toast('Borrador creado: los cambios que hagas no tocan el horario real'); elegirB(nb.id); }),
+    alRenombrar: () => pedirNombre('Renombrar borrador', borr.nombre, async (n) => { await apiReal.upd('ac_horario_borradores', borr.id, { nombre: n }); elegirB(borr.id); }),
+    alBorrar: async () => { if (!await confirmar({ titulo: 'Borrar borrador', texto: `Se borrará «${borr.nombre}». El horario real no cambia.`, ok: 'Borrar', peligro: true })) return; await apiReal.del('ac_horario_borradores', borr.id); elegirB(null); },
+    alAplicar: async () => { try { if (await B.aplicar(borr, curso, ctx.state?.perfil?.id)) elegirB(null); } catch (ex) { toast('No se ha aplicado del todo: ' + ex.message, 'error'); } },
+  }) : null;
+  clear(view, cabecera(`Horarios · ${curso.nombre}`, sub, seg, editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirSesion(null, { dia: diasSel[0] || 1, ini: 17 * 60 }) }, '+ Nueva sesión') : null), barraB, barra, avisoH, aviso, cont);
   pintar();
 }

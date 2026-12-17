@@ -943,3 +943,7 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-tall-mat { border-left: 4px solid var(--c); padding-left: 8px; }
 .ac-tall-mat h3 { font-size: 14px; margin: 0 0 4px; }
 .ac-tall-nivel { display: flex; flex-direction: column; gap: 8px; }
+/* borradores de horario */
+.ac-borr-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; margin: 6px 0; border: 1px dashed #c9ced6; border-radius: 8px; background: #fafbfc; }
+.ac-borr-barra.activo { background: #fff4c2; border: 2px solid #e0a800; }
+.ac-borr-barra select { max-width: 260px; }

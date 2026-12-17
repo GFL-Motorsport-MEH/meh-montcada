@@ -352,3 +352,6 @@ export function precargar(curso) {
   const siguiente = () => { const f = t[i++]; if (!f) return; Promise.resolve().then(f).catch(() => {}).finally(() => setTimeout(siguiente, 30)); };
   siguiente(); siguiente(); // dos en paralelo para no saturar la conexión
 }
+
+// lectura genérica de una tabla (sin caché), para módulos que guardan sus propias tablas (p. ej. borradores de horario)
+export const filas = (tabla, cols = '*', build) => all(tabla, cols, build);
