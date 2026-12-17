@@ -1048,3 +1048,7 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-prox-l { columns: 2 260px; margin: 4px 0 0; padding-left: 16px; }
 .ac-borr-prox { margin-top: 10px; border: 1px solid #3d7bd9; }
 .ac-aviso-rojo { color: #a11; font-weight: 700; }
+.ac-ag-ptab th, .ac-ag-ptab td { padding: 3px 6px; font-size: 12.5px; text-align: center; }
+.ac-ag-ptab tbody th { text-align: left; white-space: nowrap; }
+.ac-ag-ptab select { font: inherit; font-size: 12px; padding: 1px 3px; }
+.ac-ag-ptab select.on { background: color-mix(in oklab, #3b82f6 14%, var(--surface)); font-weight: 600; }

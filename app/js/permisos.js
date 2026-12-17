@@ -19,7 +19,7 @@ export const GRUPOS_PERMISOS = [
     { k: 'ac_grupos', t: 'Grupos (y sus alumnos)', tipo: 'propio' },
     { k: 'ac_calendario', t: 'Horarios (franjas, parrilla, profesoras y aulas) y Calendario anual', tipo: 'propio' },
     { k: 'ac_recogidas', t: 'Recogidas', tipo: 'todo' },
-    { k: 'ac_tareas', t: 'Tareas (las de dinero solo con permiso de Pagos)', tipo: 'todo' },
+    { k: 'ac_tareas', t: 'Agenda y tareas («lo suyo» = las asignadas a la persona, las que creó y las de quien le hayan dado permiso en Agenda › Quién ve qué; las de dinero solo con permiso de Pagos). Reuniones: las ven todos los que tengan acceso', tipo: 'propio' },
     { k: 'ac_biblioteca', t: 'Biblioteca y Mascotas', tipo: 'todo' },
     { k: 'ac_documentos', t: 'Protocolos', tipo: 'todo' },
     { k: 'ac_programaciones', t: 'Programaciones (talleres, intensivos y cursos)', tipo: 'todo' },
@@ -65,7 +65,7 @@ const todoEdita = (ks) => Object.fromEntries(ks.map((k) => [k, 'todo:1']));
 const ALUMNOS = ['al_ficha', 'al_notas', 'al_tareas', 'al_informes', 'al_comunicaciones', 'al_documentos', 'al_actividades', 'al_studyclub', 'al_teens'];
 export const RECOMENDADOS = {
   direccion: { ac_resumen: 'todo:0', ...todoEdita(ACADEMIA), ...todoEdita(ALUMNOS), ac_portal: 'todo:1', tr_contrato: 'todo:1', tr_horas: 'todo:1', escaner: 'todo:1' },
-  coordinacion: { ac_resumen: 'todo:0', ...todoEdita(ACADEMIA.filter((k) => !['ac_pagos', 'ac_remesas'].includes(k))), ...todoEdita(ALUMNOS), ac_portal: 'propio:0', tr_contrato: 'propio:0', tr_horas: 'propio:0' },
+  coordinacion: { ac_resumen: 'todo:0', ...todoEdita(ACADEMIA.filter((k) => !['ac_pagos', 'ac_remesas'].includes(k))), ac_tareas: 'propio:1', ...todoEdita(ALUMNOS), ac_portal: 'propio:0', tr_contrato: 'propio:0', tr_horas: 'propio:0' },
   // profesora: lo de sus alumnos (sin la documentación de las familias, que lleva DNI)
   profesora: { ac_grupos: 'propio:0', ac_calendario: 'todo:0', ac_tutorias: 'propio:1', ac_seguimiento: 'propio:1', ac_biblioteca: 'todo:1', ac_documentos: 'todo:0', ac_programaciones: 'todo:0', ac_portal: 'propio:0', tr_contrato: 'propio:0', tr_horas: 'propio:0',
     al_ficha: 'propio:0', al_notas: 'propio:1', al_tareas: 'propio:1', al_informes: 'propio:1', al_comunicaciones: 'propio:1', al_actividades: 'todo:0', al_studyclub: 'todo:0', al_teens: 'todo:1' },

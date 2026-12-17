@@ -42,24 +42,37 @@ const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false, sel:
 function cargaS() {
   const g = leerV('agenda.S', {}) || {};
   if (['mes', 'semana', 'dia', 'lista'].includes(g.vista)) S.vista = g.vista;
-  if (Array.isArray(g.off)) S.off = g.off.filter((x) => typeof x === 'string');
+  if (Array.isArray(g.off)) S.off = g.off.filter((x) => typeof x === 'string' && !x.startsWith('p:'));
   else S.off = ['hechas'];
+  S.verP = Array.isArray(g.verP) ? g.verP.filter((x) => typeof x === 'string') : null;
   S.cargado = true;
 }
-const guardaS = () => guardarV('agenda.S', { vista: S.vista, off: S.off });
-const activo = (k) => !S.off.includes(k);
-const conmuta = (k) => { S.off = activo(k) ? [...S.off, k] : S.off.filter((x) => x !== k); guardaS(); };
+// personas visibles (claves «p:…»): se guardan aparte; por defecto solo la persona que ha entrado
+const guardaS = () => guardarV('agenda.S', { vista: S.vista, off: S.off, verP: S.verP });
+const activo = (k) => (k.startsWith('p:') ? (S.verP || []).includes(k) : !S.off.includes(k));
+const conmuta = (k) => {
+  if (k.startsWith('p:')) S.verP = activo(k) ? S.verP.filter((x) => x !== k) : [...(S.verP || []), k];
+  else S.off = activo(k) ? [...S.off, k] : S.off.filter((x) => x !== k);
+  guardaS();
+};
 
 export async function renderAgenda(view, ctx, { conmutador } = {}) {
   if (!S.cargado) cargaS();
   if (!S.ref) S.ref = hoyISO();
   clear(view, cargando());
   const curso = ctx.cursoActual?.();
-  const [tareas, usuarios, reuniones, temas, marcas, eventos] = await Promise.all([
-    api.tareas(), api.usuarios().catch(() => []), api.reuniones().catch(() => []), api.temas().catch(() => []),
+  const [tareas, usuarios, reuniones, temas, compartir, marcas, eventos] = await Promise.all([
+    api.tareas(), api.usuarios().catch(() => []), api.reuniones().catch(() => []), api.temas().catch(() => []), api.tareasCompartir().catch(() => []),
     curso ? api.calendarioDias(curso.id).catch(() => []) : [], curso ? api.calendarioEventos(curso.id).catch(() => []) : []]);
   const yo = ctx.state.perfil;
   const editor = ctx.edita('ac_tareas');
+  const veTodo = ctx.ve('ac_tareas'); // admin y Dirección (o quien tenga «ver todo»): ven las tareas de todos
+  if (!S.verP) { S.verP = ['p:' + ctx.state.perfil.id]; }
+  const misPermisos = compartir.filter((c) => c.usuario_id === ctx.state.perfil.id);
+  const editaDe = new Set(misPermisos.filter((c) => c.editar).map((c) => c.de_usuario));
+  const veDe = new Set([ctx.state.perfil.id, ...misPermisos.map((c) => c.de_usuario)]);
+  // ¿puede cambiar esta tarea? (la base de datos lo comprueba igual)
+  const puede = (t) => editor && (veTodo || t.asignado_a === ctx.state.perfil.id || t.created_by === ctx.state.perfil.id || editaDe.has(t.asignado_a));
   const hoy = hoyISO();
   const miNombre = String(yo.nombre || yo.email || '').trim().split(/\s+/)[0];
   const verDinero = yo.rol === 'admin' || ctx.ve('ac_pagos');
@@ -142,7 +155,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     pintar();
   }
   async function mover(id, f) {
-    const t = tarPor.get(id); if (!t || !editor || t.vence === f) return;
+    const t = tarPor.get(id); if (!t || !puede(t) || t.vence === f) return;
     if (!(await confirmar({ titulo: t.vence ? 'Cambiar la fecha de la tarea' : 'Poner fecha a la tarea', texto: `«${t.titulo}» pasará al ${largo(f)}.`, ok: 'Confirmar' }))) return;
     guardarT(t, { vence: f });
   }
@@ -158,7 +171,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const tarjeta = (it) => {
     const sel = S.sel && ((it.t && S.sel.k === 'tarea' && S.sel.id === it.t.id) || (it.k === 'reu' && S.sel.k === 'reu' && S.sel.tipo === it.tipo && S.sel.fecha === it.fecha));
     const el = h('button', { type: 'button', class: `ac-ag-it ${it.k}${it.hecha ? ' hecha' : ''}${it.venc ? ' venc' : ''}${sel ? ' sel' : ''}`, style: `--c:${it.color}`, title: it.tip || it.txt,
-      draggable: it.k === 'tarea' && editor && !it.hecha ? 'true' : null, onclick: (e) => { e.stopPropagation(); if (it.t) elegir({ k: 'tarea', id: it.t.id }); else if (it.k === 'reu') elegir({ k: 'reu', tipo: it.tipo, fecha: it.fecha, id: it.id }); } },
+      draggable: it.k === 'tarea' && puede(it.t) && !it.hecha ? 'true' : null, onclick: (e) => { e.stopPropagation(); if (it.t) elegir({ k: 'tarea', id: it.t.id }); else if (it.k === 'reu') elegir({ k: 'reu', tipo: it.tipo, fecha: it.fecha, id: it.id }); } },
       it.k === 'reu' ? h('span', { class: 'ac-ag-ico' }, it.ico) : it.k === 'fantasma' || it.t?.repite ? h('span', { class: 'ac-ag-rep' }, '↻') : it.venc ? h('span', { class: 'ac-ag-rep venc' }, '!') : null,
       h('span', { class: 'ac-ag-tx' }, it.txt),
       it.k === 'reu' && it.n ? h('span', { class: 'ac-ag-n2' }, String(it.n)) : null,
@@ -169,9 +182,14 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const pildora = (m) => h('span', { class: 'ac-ag-pil' + (m.cierra ? ' cierra' : ''), style: `--c:${m.color}`, title: m.txt }, h('span', {}, m.ico), h('span', { class: 'ac-ag-pt' }, m.txt));
   const chip = (k, ico, txt, extra = {}) => h('button', { type: 'button', class: 'ac-ag-capa' + (activo(k) ? ' on' : ''), 'aria-pressed': String(activo(k)), style: extra.color ? `--c:${extra.color}` : null, title: extra.tip || txt,
     onclick: () => { conmuta(k); pintar(); } }, ico ? h('span', { class: 'ac-ag-ico' }, ico) : null, txt);
-  const claveP = new Map(); tareas.forEach((t) => claveP.set(quien(t), nombreQuien(t))); personas.forEach((u) => claveP.set('p:' + u.id, u.nombre || u.email));
+  const claveP = new Map(); tareas.forEach((t) => claveP.set(quien(t), nombreQuien(t)));
+  personas.filter((u) => veTodo || veDe.has(u.id)).forEach((u) => claveP.set('p:' + u.id, u.nombre || u.email));
+  const ponerP = (lista) => { S.verP = lista; guardaS(); pintar(); };
   const capas = () => h('div', { class: 'ac-ag-capas' },
     h('span', { class: 'ac-ag-capa-t' }, 'Qué se ve'),
+    h('button', { type: 'button', class: 'btn small', title: 'Ver solo mis tareas', onclick: () => ponerP(['p:' + yo.id]) }, '👤 Solo yo'),
+    veTodo && editor ? h('button', { type: 'button', class: 'btn small', title: 'Dar permiso a una persona para ver las tareas de otra', onclick: () => { S.permisos = !S.permisos; pintar(); } }, '👁 Quién ve qué') : null,
+    claveP.size > 1 ? h('button', { type: 'button', class: 'btn small', title: 'Ver las tareas de todas las personas que puedo ver', onclick: () => ponerP([...claveP.keys()]) }, '👥 Todos') : null,
     [...claveP.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([k, n]) => { const u = uPor.get(k.slice(2)); return chip(k, null, k === 'p:' ? '?' : u ? siglasDe(u) : iniciales(n), { color: colorDe(n), tip: n }); }),
     h('span', { class: 'ac-ag-sep' }),
     chip('reu', '🤝', 'Reuniones'), chip('cal', '🏖️', 'Festivos'), chip('act', '🎈', 'Fun days y camps'), chip('ev', '🎓', 'Formaciones'), chip('rep', '🔁', 'Repeticiones'), chip('hechas', '✅', 'Hechas'),
@@ -267,8 +285,8 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function listado(titulo, ico, lista, vacio, pie) {
     return h('section', { class: 'ac-ag-list' }, h('h4', {}, `${ico} ${titulo}`, h('span', { class: 'ac-ag-n' }, String(lista.length))),
       lista.length ? lista.slice().sort((a, b) => (b.prioridad || 0) - (a.prioridad || 0) || a.titulo.localeCompare(b.titulo, 'es')).map((t) => {
-        const f = h('div', { class: 'ac-ag-li' + (S.sel?.id === t.id ? ' sel' : ''), draggable: editor ? 'true' : null, style: `--c:${colorDe(nombreQuien(t))}` },
-          h('input', { type: 'checkbox', class: 'ac-cb', disabled: !editor, 'aria-label': 'Marcar como hecha', onchange: () => estadoT(t, 'hecha') }),
+        const f = h('div', { class: 'ac-ag-li' + (S.sel?.id === t.id ? ' sel' : ''), draggable: puede(t) ? 'true' : null, style: `--c:${colorDe(nombreQuien(t))}` },
+          h('input', { type: 'checkbox', class: 'ac-cb', disabled: !puede(t), 'aria-label': 'Marcar como hecha', onchange: () => estadoT(t, 'hecha') }),
           h('button', { type: 'button', class: 'ac-ag-lt', title: t.titulo, onclick: () => elegir({ k: 'tarea', id: t.id }) }, t.prioridad ? h('b', { class: 'ac-ag-prio' }, t.prioridad > 1 ? '!!' : '!') : null, t.titulo),
           t.repite ? h('small', { class: 'muted' }, `↻ ${REP_TXT[t.repite]}${t.repite_hasta ? ' hasta ' + corto(t.repite_hasta) : ''}${t.vence ? ' · próxima ' + corto(t.vence) : ''}`) : null,
           h('small', { class: 'ac-ag-ar', title: AREAS[t.area] }, AREA_ICO[t.area] || ''), av(t));
@@ -287,7 +305,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const selS = (ops, v, extra, on) => { const s = h('select', extra, ops.map(([k, l]) => h('option', { value: k, selected: k === v }, l))); s.addEventListener('change', () => on(s.value)); return s; };
   const respOps = (actual) => { const o = [['', 'Sin asignar'], ...personas.map((u) => ['u:' + u.id, u.nombre || u.email])]; const v = actual.asignado_a ? 'u:' + actual.asignado_a : actual.responsable ? 'r:' + actual.responsable : ''; if (v.startsWith('r:')) o.push([v, actual.responsable]); return [o, v]; };
   function detTarea(t) {
-    const dis = !editor; const items = Array.isArray(t.items) ? t.items : (t.items = []);
+    const dis = !puede(t); const items = Array.isArray(t.items) ? t.items : (t.items = []);
     const [ops, v] = respOps(t);
     const com = h('input', { type: 'text', placeholder: 'Añadir un comentario de seguimiento… (Enter)', 'aria-label': 'Comentario', disabled: dis });
     com.addEventListener('keydown', (e) => { if (e.key === 'Enter' && com.value.trim()) guardarT(t, { comentarios: [...(t.comentarios || []), { by: yo.id, n: miNombre, t: com.value.trim(), at: ahora() }] }); });
@@ -305,7 +323,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         selS([['0', 'Normal'], ['1', 'Importante'], ['2', 'Urgente']], String(t.prioridad || 0), { disabled: dis, 'aria-label': 'Prioridad' }, (x) => guardarT(t, { prioridad: Number(x) })),
         selS([['', 'No se repite'], ...Object.entries(REP_TXT).map(([k, l]) => [k, l[0].toUpperCase() + l.slice(1)])], t.repite || '', { disabled: dis, 'aria-label': 'Repetición' }, (x) => guardarT(t, { repite: x || null, ...(x ? {} : { repite_hasta: null }) })),
         t.repite ? h('input', { type: 'date', value: t.repite_hasta || '', disabled: dis, 'aria-label': 'Repetir hasta', title: 'Repetir hasta (opcional)', onchange: (e) => guardarT(t, { repite_hasta: e.target.value || null }) }) : null,
-        editor ? h('button', { class: 'ac-x', type: 'button', title: 'Borrar tarea', 'aria-label': 'Borrar tarea', onclick: async () => { if (await confirmar({ titulo: 'Borrar tarea', texto: t.titulo, ok: 'Borrar', peligro: true })) { try { await api.del('ac_tareas', t.id); tareas.splice(tareas.indexOf(t), 1); tarPor.delete(t.id); S.sel = null; pintar(); } catch (ex) { err(ex); } } } }, '✕') : null),
+        (veTodo && editor) || (editor && t.created_by === yo.id) ? h('button', { class: 'ac-x', type: 'button', title: 'Borrar tarea', 'aria-label': 'Borrar tarea', onclick: async () => { if (await confirmar({ titulo: 'Borrar tarea', texto: t.titulo, ok: 'Borrar', peligro: true })) { try { await api.del('ac_tareas', t.id); tareas.splice(tareas.indexOf(t), 1); tarPor.delete(t.id); S.sel = null; pintar(); } catch (ex) { err(ex); } } } }, '✕') : null),
       h('textarea', { rows: 2, placeholder: 'Notas…', disabled: dis, 'aria-label': 'Notas', onchange: (e) => guardarT(t, { notas: e.target.value.trim() || null }) }, t.notas || ''),
       items.length || editor ? h('div', { class: 'ac-ag-items' }, items.map((it, i) => h('label', { class: 'ac-ag-item' + (it.ok ? ' ok' : '') }, h('input', { type: 'checkbox', checked: !!it.ok, disabled: dis, onchange: (e) => { items[i] = { ...it, ok: e.target.checked }; guardarT(t, { items: [...items] }); } }), ' ', it.t)), nuevoIt) : null,
       h('div', { class: 'ac-ag-com' }, (t.comentarios || []).slice(-6).map((c) => h('div', { class: 'ac-ag-c' + (c.sys ? ' sys' : '') }, c.sys ? '' : h('b', {}, `${c.n || ''} `), c.t, h('small', { class: 'muted' }, ` · ${corto(String(c.at).slice(0, 10))}`))), com),
@@ -354,6 +372,36 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       atras.length ? h('div', { class: 'ac-ag-atras' }, h('b', { class: 'small' }, `Sin tratar de reuniones anteriores (${atras.length})`), atras.map((t) => h('div', { class: 'ac-ag-tl' }, h('span', { class: 'ac-ag-tx' }, t.texto),
         editor ? h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const r = await asegurarReunion(sel); await guardarTema(t, { reunion_id: r.id }); } catch (ex) { err(ex); } } }, 'Traer aquí') : null))) : null);
   }
+  // «Quién ve qué»: admin y Dirección dan permiso a una persona para ver (o ver y editar) las tareas de otra
+  function quienVe() {
+    if (!S.permisos || !(veTodo && editor)) return null;
+    const filas = personas.filter((u) => !['admin', 'direccion'].includes(u.rol)).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+    const cols = personas.slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+    const fila = (u, d) => compartir.find((c) => c.usuario_id === u.id && c.de_usuario === d.id);
+    async function cambiar(u, d, v) {
+      const c = fila(u, d);
+      try {
+        if (!v) { if (c) { await api.del('ac_tareas_compartir', c.id); compartir.splice(compartir.indexOf(c), 1); } }
+        else if (c) Object.assign(c, await api.upd('ac_tareas_compartir', c.id, { editar: v === 'editar' }));
+        else compartir.push(await api.ins('ac_tareas_compartir', { usuario_id: u.id, de_usuario: d.id, editar: v === 'editar' }));
+        toast('Permiso guardado');
+      } catch (ex) { err(ex); }
+      pintar();
+    }
+    return h('div', { class: 'ac-ag-det ac-ag-perm', style: '--c:#475569' },
+      h('div', { class: 'ac-ag-dh' }, h('b', { class: 'ac-ag-dt2' }, '👁 Quién ve las tareas de quién'), h('button', { class: 'btn small', type: 'button', onclick: () => { S.permisos = false; pintar(); } }, 'Cerrar')),
+      h('p', { class: 'small muted' }, 'Administración y Dirección ven todas las tareas. El resto ve las suyas (asignadas o creadas por ella) y, además, las de las personas que marques aquí. Solo sirve si su rol tiene «Agenda y tareas» en Usuarios › Permisos de los roles. Las de Contabilidad y Domiciliaciones siguen necesitando permiso de Pagos.'),
+      filas.length ? h('div', { class: 'tabla-wrap' }, h('table', { class: 'tabla ac-ag-ptab' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Puede ver las tareas de →'), cols.map((d) => h('th', { title: d.nombre || d.email }, siglasDe(d))))),
+        h('tbody', {}, filas.map((u) => h('tr', {}, h('th', { scope: 'row' }, `${siglasDe(u)} · ${u.nombre || u.email}`),
+          cols.map((d) => {
+            if (d.id === u.id) return h('td', { class: 'muted', title: 'Sus propias tareas: siempre' }, '✓');
+            const c = fila(u, d); const v = c ? (c.editar ? 'editar' : 'ver') : '';
+            const sl = h('select', { 'aria-label': `${u.nombre} ve las tareas de ${d.nombre}`, class: v ? 'on' : '' }, [['', '—'], ['ver', '👁 Ver'], ['editar', '✏️ Ver y editar']].map(([k, l]) => h('option', { value: k, selected: k === v }, l)));
+            sl.addEventListener('change', () => cambiar(u, d, sl.value));
+            return h('td', {}, sl);
+          })))))) : h('p', { class: 'small muted' }, 'No hay más personas en el equipo.'));
+  }
   function detalle() {
     if (!S.sel) return null;
     if (S.sel.k === 'tarea') { const t = tarPor.get(S.sel.id); return t ? detTarea(t) : null; }
@@ -363,7 +411,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const cuerpo = h('div', { class: 'ac-ag-cuerpo' });
   function pintar() {
     calcular();
-    clear(cuerpo, barra(), formNuevo(), capas(), S.vista === 'mes' ? vMes() : S.vista === 'semana' ? vSemana() : S.vista === 'dia' ? vDia() : vLista(), detalle(),
+    clear(cuerpo, barra(), formNuevo(), capas(), quienVe(), S.vista === 'mes' ? vMes() : S.vista === 'semana' ? vSemana() : S.vista === 'dia' ? vDia() : vLista(), detalle(),
       h('div', { class: 'ac-ag-abajo' },
         listado('Sin fecha o generales', '📥', sinFecha, 'Nada con estas capas.', rapida()),
         listado('Periódicas', '🔁', periodicas, 'Ninguna.', null)), tira());

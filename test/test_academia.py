@@ -1091,6 +1091,8 @@ try:
         page.evaluate("() => { const d = window.__mock.db; d.ac_tareas.length = 0; const f = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); }; const base = { notas: null, items: [], hecha: false, prioridad: 0, etiqueta: null, estado: 'pend', area: 'aca', repite: null, responsable: null, origen: null, comentarios: [], created_at: new Date().toISOString(), asignado_a: null }; d.ac_tareas.push({ ...base, id: 'ag1', titulo: 'Tarea con fecha agenda', vence: f(1) }, { ...base, id: 'ag2', titulo: 'Tarea general agenda', vence: null }, { ...base, id: 'ag3', titulo: 'Tarea semanal agenda', vence: f(2), repite: 'semanal' }); return import('/js/academia/api.js').then((m) => m.invalidar()); }")
         ir(page, "ac_tareas"); page.wait_for_timeout(500); page.locator(".ac-conm [data-k=agenda]").click(); page.wait_for_timeout(700)
         check(page.locator(".ac-ag-mes").count() == 1, "Agenda: vista mensual")
+        check(page.locator(".ac-ag-dia .ac-ag-it", has_text="Tarea con fecha agenda").count() == 0, "Agenda: por defecto solo se ven las tareas de quien ha entrado")
+        page.locator(".ac-ag-capas button", has_text="Todos").click(); page.wait_for_timeout(300)
         check(page.locator(".ac-ag-dia .ac-ag-it", has_text="Tarea con fecha agenda").count() >= 1, "Agenda: la tarea con fecha sale en su día")
         check(page.locator(".ac-ag-abajo .ac-ag-li", has_text="Tarea general agenda").count() == 1, "Agenda: la tarea sin fecha va a la bandeja")
         check(page.locator(".ac-ag-abajo .ac-ag-li", has_text="Tarea semanal agenda").count() == 1, "Agenda: la periódica va a la bandeja de periódicas")
@@ -1123,6 +1125,12 @@ try:
             check(page.locator(".ac-ag-det input[aria-label='Nuevo tema']").count() == 1, "Agenda: la reunión se abre dentro de la Agenda")
             page.locator(".ac-ag-det input[aria-label='Nuevo tema']").fill("Tema desde la agenda"); page.keyboard.press("Enter"); page.wait_for_timeout(500)
             check(any(t["texto"] == "Tema desde la agenda" for t in db(page, "ac_reunion_temas")), "Agenda: se añade un tema a la reunión")
+        page.locator(".ac-ag-capas button", has_text="Quién ve qué").click(); page.wait_for_timeout(300)
+        if page.locator(".ac-ag-ptab tbody select").count():
+            page.locator(".ac-ag-ptab tbody select").first.select_option("ver"); page.wait_for_timeout(400)
+            check(len(db(page, "ac_tareas_compartir")) == 1, "Agenda: se da permiso para ver las tareas de otra persona")
+        else:
+            check(page.locator(".ac-ag-perm").count() == 1, "Agenda: panel Quién ve qué")
         page.evaluate("() => { window.__mock.db.ac_reuniones.length = 0; window.__mock.db.ac_reunion_temas.length = 0; return import('/js/academia/api.js').then((m) => m.invalidar()); }")
         page.locator(".ac-conm [data-k=tareas]").click(); page.wait_for_timeout(300)
 
@@ -1157,6 +1165,7 @@ try:
         check(len(mj) == 1 and mj[0]["modulo"] == "trabajadores" and mj[0]["pestana"] == "Bolsa de horas", "mejora software guardada con módulo y pestaña")
         check(page.locator(".ac-mej").count() == 1, "la mejora aparece en el listado")
         page.locator(".ac-conm [data-k=tareas]").click(); page.wait_for_timeout(400)
+        page.get_by_role("button", name="Todas", exact=True).click(); page.wait_for_timeout(200)
         page.get_by_role("button", name="Por persona").click(); page.wait_for_timeout(300)
         check(page.locator(".ac-col").count() >= 1, "vista por persona con columnas")
         orden = lambda: page.evaluate("() => [...document.querySelectorAll('.ac-col[data-persona]')].map((c) => c.dataset.persona)")

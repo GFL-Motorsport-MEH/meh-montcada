@@ -355,3 +355,6 @@ export function precargar(curso) {
 
 // lectura genérica de una tabla (sin caché), para módulos que guardan sus propias tablas (p. ej. borradores de horario)
 export const filas = (tabla, cols = '*', build) => all(tabla, cols, build);
+
+// Agenda: quién puede ver (y editar) las tareas de quién, además de las suyas (ver 0175)
+export const tareasCompartir = () => memo('tareas_compartir', () => all('ac_tareas_compartir'));

@@ -14,12 +14,13 @@ const AREAS = { aca: 'Académica', centro: 'Centro', conta: 'Contabilidad', pago
 const AREAS_DINERO = ['conta', 'pagos'];
 const ESTADOS = { pend: 'Pendiente', curso: 'En curso', hecha: 'Hecha' };
 const GRUPOS = [['venc', 'Vencidas'], ['hoy', 'Hoy'], ['sem', 'Próximos 7 días'], ['des', 'Más adelante'], ['sin', 'Sin fecha'], ['hecha', 'Hechas']];
-const S = { seccion: 'agenda', quien: 'todas', area: 'all', vista: 'lista', q: '', hechas: false, spec: null, sem: 0 };
+const S = { seccion: 'agenda', quien: 'mias', area: 'all', vista: 'lista', q: '', hechas: false, spec: null, sem: 0 };
 // filtros y vista elegidos: se recuerdan al refrescar la página (se leen una sola vez al abrir)
 let cargadoS = false;
-const guardaS = () => guardarV('tareas.S', { ...S });
+// clave v2: desde el 17-dic la vista empieza en «Mías» (la persona que ha entrado)
+const guardaS = () => guardarV('tareas.S2', { ...S });
 function cargaS() {
-  const g = leerV('tareas.S', {}) || {};
+  const g = leerV('tareas.S2', null) || { seccion: (leerV('tareas.S', {}) || {}).seccion };
   if (['agenda', 'tareas', 'reuniones'].includes(g.seccion)) S.seccion = g.seccion;
   if (typeof g.quien === 'string') S.quien = g.quien;
   if (typeof g.area === 'string') S.area = g.area;
