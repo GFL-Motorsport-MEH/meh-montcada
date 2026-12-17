@@ -293,7 +293,8 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
       head.addEventListener('dragstart', (e) => { arrastrando = i; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', String(i)); } catch { /* */ } });
       tarjeta.addEventListener('dragover', (e) => { if (arrastrando >= 0) { e.preventDefault(); tarjeta.classList.add('sobre'); } });
       tarjeta.addEventListener('dragleave', () => tarjeta.classList.remove('sobre'));
-      tarjeta.addEventListener('drop', (e) => { e.preventDefault(); if (arrastrando < 0 || arrastrando === i) { arrastrando = -1; return; } const [m] = def.campos.splice(arrastrando, 1); def.campos.splice(i, 0, m); abierto = i; arrastrando = -1; pintarLista(); marcar(); });
+      tarjeta.addEventListener('drop', async (e) => { e.preventDefault(); tarjeta.classList.remove('sobre'); if (arrastrando < 0 || arrastrando === i) { arrastrando = -1; return; } const de = arrastrando; arrastrando = -1;
+        if (!(await confirmar({ titulo: 'Mover bloque', texto: `¿Mover «${def.campos[de].etiqueta || NOMBRE[def.campos[de].tipo]}» a la posición ${i + 1}?`, ok: 'Mover' }))) return; arrastrando = de; const [m] = def.campos.splice(arrastrando, 1); def.campos.splice(i, 0, m); abierto = i; arrastrando = -1; pintarLista(); marcar(); });
       tarjeta.addEventListener('dragend', () => { arrastrando = -1; });
       lista.append(tarjeta);
     });

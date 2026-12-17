@@ -149,7 +149,7 @@ async function renderPlantillas(cont, ctx) {
       e.preventDefault();
       const abajo = tr.classList.contains('suelta-despues');
       const mov = arrastrada; arrastrada = null;
-      mover(mov, p, abajo);
+      confirmar({ titulo: 'Mover plantilla', texto: `¿Mover «${mov.empresa}${mov.concepto ? ` · ${mov.concepto}` : ''}» ${abajo ? 'debajo' : 'encima'} de «${p.empresa}»?`, ok: 'Mover' }).then((ok) => { if (ok) mover(mov, p, abajo); else document.querySelectorAll('.tabla-plantillas tr').forEach((r) => r.classList.remove('suelta-antes', 'suelta-despues')); });
     });
   }
 

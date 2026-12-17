@@ -299,10 +299,10 @@ async function renderLista(view, ctx, conmutador) {
     const esCol = (e) => [...(e.dataTransfer?.types || [])].includes('text/ac-persona');
     col.addEventListener('dragover', (e) => { if (esCol(e) ? reord : editor) { e.preventDefault(); col.classList.add('sobre'); } });
     col.addEventListener('dragleave', () => col.classList.remove('sobre'));
-    col.addEventListener('drop', (e) => {
+    col.addEventListener('drop', async (e) => {
       e.preventDefault(); col.classList.remove('sobre');
-      if (esCol(e)) { const k = e.dataTransfer.getData('text/ac-persona'); if (reord && k !== reord.clave) { const o = claves(); moverPersona(k, reord.clave, o.indexOf(k) < o.indexOf(reord.clave)); } return; }
-      const t = tareas.find((x) => x.id === e.dataTransfer.getData('text/plain')); if (t && editor) onDrop(t);
+      if (esCol(e)) { const k = e.dataTransfer.getData('text/ac-persona'); if (reord && k !== reord.clave) { const o = claves(); if (await confirmar({ titulo: 'Mover columna', texto: `¿Cambiar de sitio la columna «${k}»?`, ok: 'Mover' })) moverPersona(k, reord.clave, o.indexOf(k) < o.indexOf(reord.clave)); } return; }
+      const t = tareas.find((x) => x.id === e.dataTransfer.getData('text/plain')); if (t && editor && await confirmar({ titulo: 'Mover tarea', texto: `¿Mover «${t.titulo}» a «${titulo}»?`, ok: 'Mover' })) onDrop(t);
     });
     return col;
   }

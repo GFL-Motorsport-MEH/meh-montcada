@@ -814,3 +814,16 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-fr-alu li.conflicto.no-matr { background: #fff34d; box-shadow: inset 5px 0 0 #d63c3c; }
 .ac-fr-alu li.conflicto.fuera-edad { box-shadow: inset 5px 0 0 #ff9a3c; }
 .ac-cas-turno.cole { background: #d9d2ec; color: #2d2350; }
+.ac-codigos { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.ac-codigo-g { font: 600 11px/1.4 ui-monospace, monospace; background: #eef1f6; border: 1px solid #cfd6e2; border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+/* 17-dic: línea vertical entre días en las rejillas (parrilla, profesoras, aulas) */
+.ac-cal .sep-dia { border-left: 2px solid #4a4a4a; }
+.ac-parrilla .ac-cal .sep-dia { border-left-width: 3px; }
+/* horas de trabajo que no son clase (reunión, coordinación, marketing, otro): suman horas */
+.ac-cal-bloq.trabajo { background: #dbe7f7; color: #18324f; border: 1px dashed #7fa7d9; }
+.ac-cal-bloq.t-reunion { background: #e4dcf5; border-color: #9a86cf; color: #2d2350; }
+.ac-cal-bloq.t-marketing { background: #fde2cf; border-color: #e3a073; color: #5a2c0d; }
+.ac-cal-tot { font-size: 11px; font-weight: 700; text-align: center; padding: 3px 0; border-top: 2px solid #4a4a4a; background: #f3f4f6; }
+/* bloques del uso de aulas (como el Excel) */
+.ac-uso { color: #1d1d1d; border: 1px solid rgba(0,0,0,.25); }
+.ac-uso.choque { outline: 2px solid #d63c3c; }

@@ -8,6 +8,9 @@ import { campo, txt, area, numero, sel, drawer, cabecera, tabla, pill, nombreAlu
 
 let vistaActual = 'lista';
 let verAlumnos = true;
+// código LX-Y de cada sesión (K/T/A/E/B + nivel + número), uno por día; solo los grupos activos lo tienen
+const codigosDe = (g) => (g.sesiones || []).filter((x) => x.codigo).sort((a, b) => a.dia - b.dia || a.hora_inicio.localeCompare(b.hora_inicio));
+const codigosOrden = (g) => { const c = codigosDe(g)[0]?.codigo; if (!c) return 'zzz'; const [l, n] = c.split('-'); return `${'KTAEB'.indexOf(l[0])}${String(n).padStart(4, '0')}`; };
 export const sesionesTexto = (g) => (g.sesiones || []).slice().sort((a, b) => a.dia - b.dia || a.hora_inicio.localeCompare(b.hora_inicio)).map((s) => `${DIAS_CORTO[s.dia]} ${hhmm(s.hora_inicio)}-${hhmm(s.hora_fin)}`).join(' · ');
 const activos = (g) => g.miembros.filter((m) => !m.fecha_baja);
 
@@ -33,6 +36,7 @@ export async function renderGrupos(view, ctx) {
   function pintar() {
     if (vistaActual === 'lista') {
       clear(cont, tabla([
+        { t: 'Código', s: (g) => codigosOrden(g), v: (g) => h('span', { class: 'ac-codigos' }, codigosDe(g).map((c) => h('span', { class: 'ac-codigo-g', title: `${DIAS_CORTO[c.dia]} ${hhmm(c.hora_inicio)}` }, c.codigo))) },
         { t: 'Grupo', v: (g) => h('strong', {}, g.nombre) },
         { t: 'Modalidad · nivel', s: (g) => [g.modalidad, g.nivel].filter(Boolean).join(' · '), v: (g) => h('span', {}, g.modalidad || '', g.modalidad && g.nivel ? ' · ' : '', pillNivel(g.nivel)) },
         { t: 'Profesora', v: (g) => (pPor.get(g.profesora_id) ? h('span', {}, h('span', { class: 'ac-punto', style: `background:${pPor.get(g.profesora_id).color}` }), pPor.get(g.profesora_id).nombre) : '') },

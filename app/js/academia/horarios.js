@@ -20,6 +20,8 @@ const TODOS = '*'; // «recurso» de las vistas que no separan por profesora ni 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const PASO = 5; // las rejillas van de 5 en 5 minutos (hay clases a las 16:05, 18:05, 19:10…)
 const PX = 4; // alto de cada tramo de 5 minutos
+// horas marcadas en el horario de una profesora: «no disponible» (gris oscuro, no suma) u horas de trabajo que no son clase (sí suman)
+const TIPOS_BLOQ = { no_disponible: 'No disponible', reunion: 'Reunión', coordinacion: 'Coordinación', marketing: 'Marketing', otro: 'Otro trabajo' };
 const ORDEN_DIAS = [1, 3, 2, 4, 5, 6]; // como el Excel: L y X juntos, M y J juntos, luego V
 // colores de nivel: L1–L5 como en el resto de la app; A1–C2 (Teens y Adults) con su propio color
 const COLOR_MCER = { A1: '#d3f3f6', A2: '#b5e6ee', B1: '#fde2b3', B2: '#f9cdb3', C1: '#f3c4d6', C2: '#dfcdef' }; // pastel
@@ -91,7 +93,7 @@ export async function renderHorarios(view, ctx) {
   const editor = ctx.edita('ac_calendario');
   const veGrupos = ctx.ve('ac_grupos') || ctx.edita('ac_grupos'); // el listado de grupos va dentro de Horarios
   if (vista === 'grupos' && !veGrupos) vista = 'franjas';
-  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos, insc, docs, cuotasCurso] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => []), api.inscripciones(curso.id).catch(() => []), api.alumnoDocs().catch(() => []), api.cuotas(curso.id).catch(() => [])]);
+  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos, insc, docs, cuotasCurso, aulaUsos] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => []), api.inscripciones(curso.id).catch(() => []), api.alumnoDocs().catch(() => []), api.cuotas(curso.id).catch(() => []), api.aulaUsos(curso.id).catch(() => [])]);
   // código de colores de los alumnos: rojo = apuntado pero no matriculado · verde = falta la ficha de inscripción · naranja = fuera de edad
   const matriculados = new Set(insc.filter((i) => i.activa !== false).map((i) => i.alumno_id));
   const conFicha = new Set(docs.filter((d) => d.tipo === 'Ficha de inscripción' && d.curso_id === curso.id).map((d) => d.alumno_id));
@@ -624,9 +626,17 @@ export async function renderHorarios(view, ctx) {
   }
 
   // ---------- 2-4) rejillas de tiempo, rellenas de inicio a fin ----------
-  function solapes(lista) {
+  // solape = dos clases a la vez. Las horas se cuentan a la media hora como en el Excel (18:05-19:05 es 18-19, 19:10 es 19:00):
+  // si una acaba a una hora y la otra empieza a esa misma hora, no es solape.
+  // Con mismoRecurso (parrilla de toda la semana) solo cuenta si es la misma profesora o la misma aula.
+  function solapes(lista, mismoRecurso = false) {
     const out = new Set();
-    for (let i = 0; i < lista.length; i++) for (let j = i + 1; j < lista.length; j++) { const a = lista[i], b = lista[j]; if (a.s.dia === b.s.dia && a.ini < b.fin && b.ini < a.fin) { out.add(a); out.add(b); } }
+    for (let i = 0; i < lista.length; i++) for (let j = i + 1; j < lista.length; j++) {
+      const a = lista[i], b = lista[j];
+      if (a.s.dia !== b.s.dia || !(nom(a.ini) < nom(b.fin) && nom(b.ini) < nom(a.fin))) continue;
+      if (mismoRecurso && !((a.prof && a.prof === b.prof) || (a.aula && a.aula === b.aula))) continue;
+      out.add(a); out.add(b);
+    }
     return out;
   }
   // sesiones que se pisan el mismo día: se colocan una al lado de otra
@@ -643,20 +653,21 @@ export async function renderHorarios(view, ctx) {
     return info;
   }
   const fila = (m, min) => Math.round((m - min) / PASO) + 2;
+  const nom = (m) => Math.round(m / 30) * 30; // hora «del Excel»: a la media hora más cercana
   function rejilla(titulo, lista, recurso, { extra, bloq = [], prof = null, clase = '', rango } = {}) {
     if (!lista.length && !(editor && recurso) && !bloq.length) return null;
     const todos = [...lista.map((x) => [x.ini, x.fin]), ...bloq.map((b) => [aMin(b.hora_inicio), aMin(b.hora_fin)])];
     const min = rango ? rango[0] : Math.min(14 * 60, ...todos.map(([a]) => Math.floor(a / 30) * 30)); const max = rango ? rango[1] : Math.max(21 * 60, ...todos.map(([, b]) => Math.ceil(b / 30) * 30));
-    const filas = (max - min) / PASO; const choque = solapes(lista); const car = carriles(lista);
-    const fueraHora = new Set(lista.filter((x) => bloq.some((b) => b.dia === x.s.dia && aMin(b.hora_inicio) < x.fin && x.ini < aMin(b.hora_fin))));
+    const filas = (max - min) / PASO; const choque = solapes(lista, recurso === TODOS); const car = carriles(lista);
+    const fueraHora = new Set(lista.filter((x) => bloq.some((b) => b.dia === x.s.dia && aMin(b.hora_inicio) < nom(x.fin) && nom(x.ini) < aMin(b.hora_fin))));
     const dias = lista.some((x) => x.s.dia === 6) || bloq.some((b) => b.dia === 6) ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
     const g = h('div', { class: 'ac-cal', style: `grid-template-columns: 42px repeat(${dias.length}, minmax(0, 1fr)); grid-template-rows: 24px repeat(${filas}, ${PX}px)` }, h('div', { class: 'ac-cal-h' }),
-      dias.map((d, i) => h('div', { class: 'ac-cal-h', style: `grid-column:${i + 2}` }, clase.includes('excel') && !clase.includes('sin-aula') ? DIAS_CORTO[d] : DIAS[d])));
+      dias.map((d, i) => h('div', { class: 'ac-cal-h' + (i ? ' sep-dia' : ''), style: `grid-column:${i + 2}` }, clase.includes('excel') && !clase.includes('sin-aula') ? DIAS_CORTO[d] : DIAS[d])));
     for (let m = min; m < max; m += 30) {
       const r = fila(m, min);
       g.append(h('div', { class: 'ac-cal-hora' + (m % 60 ? ' media' : ''), style: `grid-row:${r} / span 6` }, m % 60 === 0 ? aHora(m) : ''));
       dias.forEach((d, i) => {
-        const c = h('div', { class: 'ac-cal-vacio' + (m % 60 ? ' media' : '') + (editor ? ' ed' : ''), style: `grid-column:${i + 2}; grid-row:${r} / span 6`, 'data-dia': d, 'data-min': m,
+        const c = h('div', { class: 'ac-cal-vacio' + (m % 60 ? ' media' : '') + (editor ? ' ed' : '') + (i ? ' sep-dia' : ''), style: `grid-column:${i + 2}; grid-row:${r} / span 6`, 'data-dia': d, 'data-min': m,
           onclick: editor ? () => (modoBloq && prof ? abrirBloqueo(prof, null, { dia: d, ini: m }) : abrirSesion(null, { dia: d, ini: m, recurso })) : null });
         if (recurso !== null) soltable(c, (id, e) => { const off = Math.round((e.offsetY || 0) / PX) * PASO - agarre; mover(id, d, Math.max(min, Math.round((m + off) / PASO) * PASO), recurso); });
         g.append(c);
@@ -664,8 +675,14 @@ export async function renderHorarios(view, ctx) {
     }
     for (const b of bloq) {
       const i = dias.indexOf(b.dia); if (i < 0) continue;
-      g.append(h('div', { class: 'ac-cal-bloq' + (editor ? ' ed' : ''), title: `No disponible ${hhmm(b.hora_inicio)}–${hhmm(b.hora_fin)}${b.nota ? ` · ${b.nota}` : ''}`,
-        style: `grid-column:${i + 2}; grid-row:${fila(aMin(b.hora_inicio), min)} / ${fila(aMin(b.hora_fin), min)}`, onclick: editor && prof ? (e) => { e.stopPropagation(); abrirBloqueo(prof, b); } : null }, b.nota || 'No disponible'));
+      const tipo = b.tipo || 'no_disponible'; const tTipo = TIPOS_BLOQ[tipo] || TIPOS_BLOQ.otro;
+      g.append(h('div', { class: 'ac-cal-bloq' + (tipo === 'no_disponible' ? '' : ` trabajo t-${tipo}`) + (editor ? ' ed' : ''), title: `${tTipo} ${hhmm(b.hora_inicio)}–${hhmm(b.hora_fin)}${b.nota ? ` · ${b.nota}` : ''}`,
+        style: `grid-column:${i + 2}; grid-row:${fila(aMin(b.hora_inicio), min)} / ${fila(aMin(b.hora_fin), min)}`, onclick: editor && prof ? (e) => { e.stopPropagation(); abrirBloqueo(prof, b); } : null }, b.nota || tTipo));
+    }
+    if (prof) { // total de horas de cada día (clases + reuniones y otras horas de trabajo)
+      const porDia = horasDe(lista, bloq).dias;
+      g.append(h('div', { class: 'ac-cal-hora ac-cal-tot', style: `grid-row:${filas + 2}` }, 'Total'),
+        ...dias.map((d, i) => h('div', { class: 'ac-cal-tot' + (i ? ' sep-dia' : ''), style: `grid-column:${i + 2}; grid-row:${filas + 2}` }, porDia[d] ? `${hNum(porDia[d])} h` : '—')));
     }
     for (const x of lista) {
       const i = dias.indexOf(x.s.dia); if (i < 0) continue;
@@ -684,7 +701,9 @@ export async function renderHorarios(view, ctx) {
     return h('div', { class: 'card ac-cal-card ' + clase }, h('h3', { class: 'sub-titulo' }, titulo, h('span', { class: 'ac-horas small' }, extra ? extra(total) : horasTxt(total)),
       choque.size ? h('span', { class: 'pill warn', style: 'margin-left:8px' }, `${Math.max(1, choque.size / 2 | 0)} solape(s)`) : null,
       fueraHora.size ? h('span', { class: 'pill warn', style: 'margin-left:8px' }, `${fueraHora.size} en horas no disponibles`) : null,
-      editor && prof ? h('button', { class: 'btn small ghost', type: 'button', style: 'margin-left:auto', title: 'Marcar horas en que no está disponible (salen en gris oscuro)', onclick: () => abrirBloqueo(prof, null, {}) }, '+ No disponible') : null), g);
+      editor && prof ? h('span', { class: 'ac-fila', style: 'margin-left:auto' },
+        h('button', { class: 'btn small ghost', type: 'button', title: 'Coordinación, marketing, reunión u otras horas de trabajo (suman en sus horas)', onclick: () => abrirBloqueo(prof, null, { tipo: 'coordinacion' }) }, '+ Horas de trabajo'),
+        h('button', { class: 'btn small ghost', type: 'button', title: 'Marcar horas en que no está disponible (salen en gris oscuro)', onclick: () => abrirBloqueo(prof, null, {}) }, '+ No disponible')) : null), g);
   }
 
   function parrilla() {
@@ -696,10 +715,12 @@ export async function renderHorarios(view, ctx) {
   // horas de cada profesora: las clases fuera del centro (extraescolares en colegios y clases de empresa) se pagan ×1,5
   const FACTOR_FUERA = 1.5;
   const fueraCentro = (g) => /empresa|extra/i.test(`${g.modalidad} ${g.nombre}`) || !!g.colegio; // extraescolares en colegios (Mas Rampinyo, Elvira Cuyàs, FEDAC…) y empresas
-  const horasDe = (l) => {
-    const r = { dias: {}, centro: 0, fuera: 0 };
-    for (const x of l) { const hh = (x.fin - x.ini) / 60; r.dias[x.s.dia] = (r.dias[x.s.dia] || 0) + hh; if (fueraCentro(x.g)) r.fuera += hh; else r.centro += hh; }
-    r.total = r.centro + r.fuera; r.pagar = r.centro + r.fuera * FACTOR_FUERA;
+  // horas de clase (redondeadas a la media hora como en el Excel) + reuniones, coordinación, marketing y otras horas de trabajo
+  const horasDe = (l, bl = []) => {
+    const r = { dias: {}, centro: 0, fuera: 0, otras: 0 };
+    for (const x of l) { const hh = (nom(x.fin) - nom(x.ini)) / 60; r.dias[x.s.dia] = (r.dias[x.s.dia] || 0) + hh; if (fueraCentro(x.g)) r.fuera += hh; else r.centro += hh; }
+    for (const b of bl) if ((b.tipo || 'no_disponible') !== 'no_disponible') { const hh = (aMin(b.hora_fin) - aMin(b.hora_inicio)) / 60; r.dias[b.dia] = (r.dias[b.dia] || 0) + hh; r.otras += hh; }
+    r.total = r.centro + r.fuera + r.otras; r.pagar = r.centro + r.otras + r.fuera * FACTOR_FUERA;
     return r;
   };
   const hNum = (n) => (n ? n.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '');
@@ -707,59 +728,113 @@ export async function renderHorarios(view, ctx) {
     const tarjetas = []; let hayChoque = false; const filas = [];
     for (const p of profes.filter((x) => x.activa)) {
       const l = sesiones.filter((x) => x.prof === p.id); const bl = bloqueos.filter((b) => b.profesora_id === p.id);
-      const hp = horasDe(l);
-      if (l.length) filas.push([p, hp]);
-      const r = rejilla(p.nombre, l, p.id, { bloq: bl, prof: p, extra: () => `${hNum(hp.total)} h${hp.fuera ? ` (${hNum(hp.fuera)} fuera ×1,5) · a pagar ${hNum(hp.pagar)} h` : ''}${p.horas_semana ? ` / contrato ${hNum(Number(p.horas_semana))} h` : ''}` });
+      const hp = horasDe(l, bl);
+      if (l.length || hp.otras) filas.push([p, hp]);
+      const r = rejilla(p.nombre, l, p.id, { bloq: bl, prof: p, extra: () => `${hNum(hp.total)} h${hp.otras ? ` (${hNum(hp.otras)} reunión y otras)` : ''}${hp.fuera ? ` (${hNum(hp.fuera)} fuera ×1,5) · a pagar ${hNum(hp.pagar)} h` : ''}${p.horas_semana ? ` / contrato ${hNum(Number(p.horas_semana))} h` : ''}` });
       if (r) tarjetas.push(r); if (solapes(l).size) hayChoque = true;
     }
     const sin = sesiones.filter((x) => !x.prof || !pPor.get(x.prof)?.activa); const r = rejilla('Sin profesora asignada', sin, null); if (r) tarjetas.push(r);
     clear(aviso, hayChoque ? h('div', { class: 'banner warn' }, 'Hay sesiones solapadas (marcadas en rojo): una profesora con dos clases a la vez.') : null);
-    const tot = filas.reduce((a, [, x]) => ({ centro: a.centro + x.centro, fuera: a.fuera + x.fuera, total: a.total + x.total, pagar: a.pagar + x.pagar }), { centro: 0, fuera: 0, total: 0, pagar: 0 });
+    const tot = filas.reduce((a, [, x]) => ({ centro: a.centro + x.centro, fuera: a.fuera + x.fuera, otras: a.otras + x.otras, total: a.total + x.total, pagar: a.pagar + x.pagar }), { centro: 0, fuera: 0, otras: 0, total: 0, pagar: 0 });
     const resumen = filas.length ? h('div', { class: 'card ac-horas-prof' }, h('h3', { class: 'sub-titulo' }, 'Horas por profesora', h('span', { class: 'small muted' }, ' · horas de clase a la semana; fuera del centro (extraescolares en colegios y clases de empresa) 1 h cuenta 1,5 h por el desplazamiento')),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data ac-horas-t' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Profesora'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, DIAS_CORTO[d])), h('th', { class: 'num' }, 'En el centro'), h('th', { class: 'num' }, 'Fuera (×1,5)'), h('th', { class: 'num' }, 'Total clase'), h('th', { class: 'num' }, 'A pagar'), h('th', { class: 'num' }, 'Contrato'))),
+        h('thead', {}, h('tr', {}, h('th', {}, 'Profesora'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, DIAS_CORTO[d])), h('th', { class: 'num' }, 'En el centro'), h('th', { class: 'num' }, 'Fuera (×1,5)'), h('th', { class: 'num' }, 'Reunión y otras'), h('th', { class: 'num' }, 'Total'), h('th', { class: 'num' }, 'A pagar'), h('th', { class: 'num' }, 'Contrato'))),
         h('tbody', {}, filas.map(([p, x]) => h('tr', {}, h('td', {}, h('span', { class: 'ac-punto', style: `background:${p.color}` }), p.nombre), [1, 2, 3, 4, 5].map((d) => h('td', { class: 'num' }, hNum(x.dias[d]))),
-          h('td', { class: 'num' }, hNum(x.centro)), h('td', { class: 'num' }, hNum(x.fuera)), h('td', { class: 'num' }, h('strong', {}, hNum(x.total))), h('td', { class: 'num' }, h('strong', {}, hNum(x.pagar))),
+          h('td', { class: 'num' }, hNum(x.centro)), h('td', { class: 'num' }, hNum(x.fuera)), h('td', { class: 'num' }, hNum(x.otras)), h('td', { class: 'num' }, h('strong', {}, hNum(x.total))), h('td', { class: 'num' }, h('strong', {}, hNum(x.pagar))),
           h('td', { class: 'num' + (p.horas_semana && x.pagar > Number(p.horas_semana) ? ' ac-mal' : '') }, p.horas_semana ? hNum(Number(p.horas_semana)) : '—')))),
         h('tfoot', {}, h('tr', {}, h('th', {}, 'Total'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, hNum(filas.reduce((a, [, x]) => a + (x.dias[d] || 0), 0)))),
-          h('th', { class: 'num' }, hNum(tot.centro)), h('th', { class: 'num' }, hNum(tot.fuera)), h('th', { class: 'num' }, hNum(tot.total)), h('th', { class: 'num' }, hNum(tot.pagar)), h('th'))))),
-      h('p', { class: 'small muted' }, 'Solo cuenta las clases de los grupos abiertos. Las reuniones, la gestión, el marketing y las clases 1to1 no están en el horario de grupos, así que no suman aquí.')) : null;
+          h('th', { class: 'num' }, hNum(tot.centro)), h('th', { class: 'num' }, hNum(tot.fuera)), h('th', { class: 'num' }, hNum(tot.otras)), h('th', { class: 'num' }, hNum(tot.total)), h('th', { class: 'num' }, hNum(tot.pagar)), h('th'))))),
+      h('p', { class: 'small muted' }, 'Cuenta las clases de los grupos abiertos (a la media hora, como el Excel) y las horas de trabajo que añadas a cada profesora: reunión semanal, coordinación, marketing u otras. Las horas «no disponible» no suman.')) : null;
     return tarjetas.length ? [resumen, h('div', { class: 'ac-cal-cont' }, tarjetas)] : h('div', { class: 'card empty' }, 'Todavía no hay profesoras ni sesiones. Créalas en «Grupos».');
   }
 
-  // ---------- uso de aulas (como el Excel) ----------
+  // ---------- uso de aulas (como el Excel «Uso clases 2026») ----------
+  // Cada aula tiene sus bloques (ac_aula_usos) tal cual el Excel; los Kids rotan por las aulas, así que no salen de las sesiones.
+  let usoArrastrado = null;
   function usoAulas() {
     const act = aulas.filter((a) => a.activa);
-    const todos = sesiones.map((x) => [x.ini, x.fin]);
+    const todos = [...sesiones.map((x) => [x.ini, x.fin]), ...aulaUsos.map((u) => [aMin(u.hora_inicio), aMin(u.hora_fin)])];
     const rango = [Math.min(10 * 60, ...todos.map(([a]) => Math.floor(a / 30) * 30)), Math.max(21 * 60, ...todos.map(([, b]) => Math.ceil(b / 30) * 30))];
-    // ocupación: cuántos grupos hay a la vez en cada media hora frente al número de aulas
+    // ocupación: cuántos grupos hay a la vez en cada media hora (horas a la media hora como el Excel: si uno acaba a las 19 y otro empieza a las 19, no coinciden)
     const dias = [1, 2, 3, 4, 5];
-    const cuenta = (d, m) => sesiones.filter((x) => x.s.dia === d && x.ini < m + 30 && m < x.fin);
+    const cuenta = (d, m) => sesiones.filter((x) => x.s.dia === d && nom(x.ini) < m + 30 && m < nom(x.fin));
     const ocup = h('div', { class: 'card ac-ocup' }, h('h3', { class: 'sub-titulo' }, 'Ocupación', h('span', { class: 'small muted' }, ` grupos a la vez / ${act.length} aulas · verde: caben más · ámbar: justo · rojo: no caben`)),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data ac-ocup-t' }, h('thead', {}, h('tr', {}, h('th', {}, ''), dias.map((d) => h('th', {}, DIAS[d])))),
         h('tbody', {}, (() => { const out = []; for (let m = rango[0]; m < rango[1]; m += 30) {
           const fs = dias.map((d) => cuenta(d, m)); if (!fs.some((l) => l.length)) continue;
           out.push(h('tr', {}, h('th', {}, `${aHora(m)}`), fs.map((l) => { const n = l.length; const cls = !n ? '' : n < act.length ? 'ok' : n === act.length ? 'justo' : 'mal';
-            const td = h('td', { class: 'ac-ocup-c ' + cls }, n ? `${n}/${act.length}` : ''); if (n) conInfo(td, () => [h('strong', {}, `${n} grupo(s) a la vez`), h('ul', { class: 'small' }, l.map((x) => h('li', {}, `${x.g.nombre} · ${aPor.get(x.aula)?.nombre || 'sin aula'}`)))]); return td; })));
+            const td = h('td', { class: 'ac-ocup-c ' + cls }, n ? `${n}/${act.length}` : ''); if (n) conInfo(td, () => [h('strong', {}, `${n} grupo(s) a la vez`), h('ul', { class: 'small' }, l.map((x) => h('li', {}, `${x.g.nombre} · ${aHora(x.ini)}-${aHora(x.fin)}`)))]); return td; })));
         } return out; })()))));
-    const tarjetas = act.map((a) => rejilla(a.nombre, sesiones.filter((x) => x.aula === a.id), a.id, { clase: 'excel', rango, extra: (m) => horasTxt(m) }));
-    const sin = sesiones.filter((x) => !x.aula || !aPor.get(x.aula)?.activa);
-    const rs = rejilla('Sin aula (Kids en rotación y el resto por asignar)', sin, null, { clase: 'excel sin-aula', rango });
-    return [h('p', { class: 'small muted' }, 'Arrastra un grupo de «Sin aula» a un aula para probar si cabe; clic en un grupo para cambiar su aula. Los Kids rotan por las aulas: de momento no se asignan.'),
-      ocup, act.length ? h('div', { class: 'ac-aulas-cont' }, tarjetas.filter(Boolean)) : h('div', { class: 'card empty' }, 'No hay aulas: créalas en «Grupos» › «Profesoras y aulas».'), rs];
+    const tarjetas = act.map((a) => rejillaAula(a, aulaUsos.filter((u) => u.aula_id === a.id), rango));
+    return [h('p', { class: 'small muted' }, editor ? 'Uso de cada aula como en el Excel. Clic en un hueco para añadir, clic en un bloque para cambiarlo y arrastra un bloque para moverlo (pide confirmación).' : 'Uso de cada aula como en el Excel.'),
+      ocup, act.length ? h('div', { class: 'ac-aulas-cont' }, tarjetas) : h('div', { class: 'card empty' }, 'No hay aulas: créalas en «Grupos» › «Profesoras y aulas».')];
+  }
+  function rejillaAula(a, usos, [min, max]) {
+    const dias = [1, 2, 3, 4, 5]; const filas = (max - min) / PASO;
+    const g = h('div', { class: 'ac-cal', style: `grid-template-columns: 42px repeat(${dias.length}, minmax(0, 1fr)); grid-template-rows: 24px repeat(${filas}, ${PX}px)` }, h('div', { class: 'ac-cal-h' }),
+      dias.map((d, i) => h('div', { class: 'ac-cal-h' + (i ? ' sep-dia' : ''), style: `grid-column:${i + 2}` }, DIAS_CORTO[d])));
+    for (let m = min; m < max; m += 30) {
+      const r = fila(m, min);
+      g.append(h('div', { class: 'ac-cal-hora' + (m % 60 ? ' media' : ''), style: `grid-row:${r} / span 6` }, m % 60 === 0 ? aHora(m) : ''));
+      dias.forEach((d, i) => {
+        const c = h('div', { class: 'ac-cal-vacio' + (m % 60 ? ' media' : '') + (editor ? ' ed' : '') + (i ? ' sep-dia' : ''), style: `grid-column:${i + 2}; grid-row:${r} / span 6`, onclick: editor ? () => abrirUso(null, { aula: a.id, dia: d, ini: m }) : null });
+        if (editor) {
+          c.addEventListener('dragover', (e) => { if (usoArrastrado) { e.preventDefault(); c.classList.add('drop'); } });
+          c.addEventListener('dragleave', () => c.classList.remove('drop'));
+          c.addEventListener('drop', async (e) => {
+            e.preventDefault(); c.classList.remove('drop'); const u = usoArrastrado; usoArrastrado = null; if (!u) return;
+            const dur = aMin(u.hora_fin) - aMin(u.hora_inicio);
+            if (u.aula_id === a.id && u.dia === d && aMin(u.hora_inicio) === m) return;
+            if (!(await confirmar({ titulo: 'Confirmar cambio', texto: `¿Mover «${u.etiqueta}» (${aPor.get(u.aula_id)?.nombre || ''} ${DIAS[u.dia].toLowerCase()} ${hhmm(u.hora_inicio)}) a ${a.nombre} el ${DIAS[d].toLowerCase()} ${aHora(m)}-${aHora(m + dur)}?`, ok: 'Mover' }))) return;
+            try { await api.upd('ac_aula_usos', u.id, { aula_id: a.id, dia: d, hora_inicio: aHora(m), hora_fin: aHora(m + dur) }); toast('Movido'); recargar(); } catch (ex) { toast('No se ha movido: ' + ex.message, 'error'); }
+          });
+        }
+        g.append(c);
+      });
+    }
+    // bloques que se pisan en la misma aula: uno al lado del otro y en rojo
+    const choca = (u) => usos.some((v) => v !== u && v.dia === u.dia && aMin(v.hora_inicio) < aMin(u.hora_fin) && aMin(u.hora_inicio) < aMin(v.hora_fin));
+    for (const u of usos) {
+      const i = dias.indexOf(u.dia); if (i < 0) continue;
+      const el = h('div', { class: 'ac-cal-ses ac-uso' + (choca(u) ? ' choque' : '') + (editor ? ' ed' : ''), draggable: editor ? 'true' : null, title: `${u.etiqueta} · ${hhmm(u.hora_inicio)}-${hhmm(u.hora_fin)}${u.nota && u.nota !== 'Excel Uso clases 2026' ? ` · ${u.nota}` : ''}`,
+        style: `grid-column:${i + 2}; grid-row:${fila(aMin(u.hora_inicio), min)} / ${fila(aMin(u.hora_fin), min)}; background:${u.color || '#ffffff'}`, onclick: editor ? (e) => { e.stopPropagation(); abrirUso(u); } : null },
+      h('strong', {}, u.etiqueta), h('span', {}, `${hhmm(u.hora_inicio)}-${hhmm(u.hora_fin)}`));
+      if (editor) { el.addEventListener('dragstart', (e) => { usoArrastrado = u; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', ''); } catch { /* */ } }); el.addEventListener('dragend', () => { setTimeout(() => { usoArrastrado = null; }, 0); }); }
+      g.append(el);
+    }
+    const horas = usos.reduce((t, u) => t + aMin(u.hora_fin) - aMin(u.hora_inicio), 0);
+    return h('div', { class: 'card ac-cal-card excel' }, h('h3', { class: 'sub-titulo' }, a.nombre, h('span', { class: 'ac-horas small' }, horasTxt(horas))), g);
+  }
+  const COLORES_USO = [['#FFFF93', 'Kids (amarillo)'], ['#C6E0B4', 'Teens (verde)'], ['#F4CCCC', 'Adults (rosa)'], ['#D9D9D9', 'Gris'], ['', 'Sin color']];
+  function abrirUso(u, { aula, dia, ini } = {}) {
+    const d = drawer({ titulo: u ? `Uso del aula · ${u.etiqueta}` : 'Nuevo uso del aula', ancho: 420 });
+    const i0 = u ? hhmm(u.hora_inicio) : aHora(ini ?? 17 * 60); const f0 = u ? hhmm(u.hora_fin) : aHora((ini ?? 17 * 60) + 60);
+    const F = { aula: sel(aulas.filter((x) => x.activa).map((x) => [x.id, x.nombre]), u ? u.aula_id : aula), dia: sel(DIAS.slice(1, 6).map((n, k) => [String(k + 1), n]), String(u ? u.dia : dia ?? 1)),
+      ini: h('input', { type: 'time', value: i0, step: 300 }), fin: h('input', { type: 'time', value: f0, step: 300 }),
+      etiqueta: h('input', { type: 'text', value: u?.etiqueta || '', placeholder: 'KIDS, Teens A2 #3, ADULTS B1…' }), color: sel(COLORES_USO, (u?.color || '').toUpperCase()) };
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Texto', F.etiqueta, { full: true }), campo('Aula', F.aula), campo('Día', F.dia), campo('Desde', F.ini), campo('Hasta', F.fin), campo('Color', F.color)));
+    const guardar = guardarBoton('Guardar', async () => {
+      if (!F.etiqueta.value.trim()) { toast('Escribe el texto del bloque.', 'error'); return; }
+      if (!F.ini.value || !F.fin.value || F.fin.value <= F.ini.value) { toast('El fin debe ser posterior al inicio.', 'error'); return; }
+      const fila_ = { curso_id: curso.id, aula_id: F.aula.value, dia: Number(F.dia.value), hora_inicio: F.ini.value, hora_fin: F.fin.value, etiqueta: F.etiqueta.value.trim(), color: F.color.value || null };
+      try { u ? await api.upd('ac_aula_usos', u.id, fila_) : await api.ins('ac_aula_usos', fila_); toast('Guardado'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+    });
+    const borrar = u ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (!(await confirmar({ titulo: 'Quitar del aula', texto: `${u.etiqueta} · ${DIAS[u.dia]} ${hhmm(u.hora_inicio)}`, ok: 'Quitar', peligro: true }))) return; try { await api.del('ac_aula_usos', u.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Quitar') : h('span');
+    d.pie.append(borrar, guardar);
   }
 
   // ---------- horas no disponibles de una profesora ----------
-  function abrirBloqueo(p, b, { dia, ini } = {}) {
-    const d = drawer({ titulo: `${p.nombre} · no disponible`, ancho: 420 });
+  function abrirBloqueo(p, b, { dia, ini, tipo } = {}) {
+    const tipo0 = b?.tipo || tipo || 'no_disponible';
+    const d = drawer({ titulo: `${p.nombre} · ${tipo0 === 'no_disponible' ? 'no disponible' : 'horas de trabajo'}`, ancho: 420 });
     const i0 = b ? hhmm(b.hora_inicio) : aHora(ini ?? 15 * 60); const f0 = b ? hhmm(b.hora_fin) : aHora((ini ?? 15 * 60) + 60);
     const F = { dia: sel(DIAS.slice(1, 7).map((n, k) => [String(k + 1), n]), String(b ? b.dia : dia ?? 1)), ini: h('input', { type: 'time', value: i0, step: 300 }), fin: h('input', { type: 'time', value: f0, step: 300 }),
-      nota: h('input', { type: 'text', value: b?.nota || '', placeholder: 'Motivo (opcional)' }), siempre: h('input', { type: 'checkbox', checked: b ? !b.curso_id : false }) };
-    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Día', F.dia), campo('Desde', F.ini), campo('Hasta', F.fin), campo('Motivo', F.nota, { full: true }),
+      tipo: sel(Object.entries(TIPOS_BLOQ), tipo0), nota: h('input', { type: 'text', value: b?.nota || '', placeholder: 'Motivo o detalle (opcional)' }), siempre: h('input', { type: 'checkbox', checked: b ? !b.curso_id : false }) };
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Tipo', F.tipo, { full: true }), campo('Día', F.dia), campo('Desde', F.ini), campo('Hasta', F.fin), campo('Motivo', F.nota, { full: true }),
       h('label', { class: 'check small' }, F.siempre, ' Todos los cursos (si no, solo este curso)')));
     const guardar = guardarBoton('Guardar', async () => {
       if (!F.ini.value || !F.fin.value || F.fin.value <= F.ini.value) { toast('El fin debe ser posterior al inicio.', 'error'); return; }
-      const fila_ = { profesora_id: p.id, dia: Number(F.dia.value), hora_inicio: F.ini.value, hora_fin: F.fin.value, nota: F.nota.value.trim() || null, curso_id: F.siempre.checked ? null : curso.id };
+      const fila_ = { profesora_id: p.id, dia: Number(F.dia.value), hora_inicio: F.ini.value, hora_fin: F.fin.value, nota: F.nota.value.trim() || null, tipo: F.tipo.value, curso_id: F.siempre.checked ? null : curso.id };
       try { b ? await api.upd('ac_profesora_bloqueos', b.id, fila_) : await api.ins('ac_profesora_bloqueos', fila_); toast('Guardado'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
     });
     const borrar = b ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { try { await api.del('ac_profesora_bloqueos', b.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Quitar') : h('span');
@@ -785,7 +860,7 @@ export async function renderHorarios(view, ctx) {
       const codigo = h('div', { class: 'ac-leyenda small ac-codigo' }, [['no-matr', 'No matriculado (falta ficha o material)'], ['conflicto', 'En 3 grupos o 2 el mismo día'], ['fuera-edad', 'Fuera de edad'], ['ac-amarillo', 'Apuntado a mano']].map(([c, t]) => h('span', { class: c }, t)));
       clear(barra, hojas, dias, selProf, selNivel, selColor, buscador, leyenda, codigo);
     } else if (vista === 'parrilla') clear(barra, selProf, selColor, leyenda);
-    else if (vista === 'profesora') clear(barra, selColor, editor ? h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: modoBloq, onchange: (e) => { modoBloq = e.target.checked; } }), ' Clic en un hueco = marcar «no disponible»') : null, h('span', { class: 'small muted' }, h('span', { class: 'ac-punto', style: 'background:#3d3d3d' }), ' no disponible'), leyenda);
+    else if (vista === 'profesora') clear(barra, selColor, editor ? h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: modoBloq, onchange: (e) => { modoBloq = e.target.checked; } }), ' Clic en un hueco = marcar «no disponible»') : null, h('span', { class: 'small muted' }, h('span', { class: 'ac-punto', style: 'background:#3d3d3d' }), ' no disponible ', h('span', { class: 'ac-punto', style: 'background:#7fa7d9' }), ' reunión / coordinación / marketing / otro'), leyenda);
     else clear(barra, selColor, leyenda);
   }
 

@@ -385,12 +385,19 @@ function ordenarTabs(modulo) {
     const pos = (t) => { const i = guardado.indexOf(nombreTab(t)); return i < 0 ? 1e6 : i; };
     [...tabs].sort((a, b) => pos(a) - pos(b)).forEach((t) => tabsEl.insertBefore(t, tabsEl.querySelector('.tab.disabled') || tabsEl.querySelector('.tab-reset')));
   }
-  let arrastrada = null;
+  let arrastrada = null; let ordenAntes = null;
   const guardar = () => { const o = [...tabsEl.querySelectorAll('.tab:not(.disabled)')].map(nombreTab); try { localStorage.setItem(clave, JSON.stringify(o)); } catch { /* */ } guardarPrefsTabs(modulo, o); };
   tabsEl.querySelectorAll('.tab:not(.disabled)').forEach((t) => {
     t.draggable = true; t.title = t.title || 'Arrastra para cambiar el orden de las pestañas';
-    t.addEventListener('dragstart', (e) => { arrastrada = t; t.classList.add('arrastrando'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', nombreTab(t)); });
-    t.addEventListener('dragend', () => { t.classList.remove('arrastrando'); arrastrada = null; guardar(); pintarReset(); });
+    t.addEventListener('dragstart', (e) => { ordenAntes = [...tabsEl.querySelectorAll('.tab:not(.disabled)')]; arrastrada = t; t.classList.add('arrastrando'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', nombreTab(t)); });
+    t.addEventListener('dragend', async () => {
+      t.classList.remove('arrastrando'); arrastrada = null;
+      const antes = ordenAntes; ordenAntes = null;
+      if (!antes || antes.every((x, i) => x === tabsEl.querySelectorAll('.tab:not(.disabled)')[i])) return;
+      const { confirmar } = await import('./ui.js');
+      if (!(await confirmar({ titulo: 'Cambiar el orden', texto: `¿Mover la pestaña «${nombreTab(t)}» aquí?`, ok: 'Mover' }))) { antes.forEach((x) => tabsEl.insertBefore(x, tabsEl.querySelector('.tab.disabled') || tabsEl.querySelector('.tab-reset'))); return; }
+      guardar(); pintarReset();
+    });
     t.addEventListener('dragover', (e) => {
       if (!arrastrada || arrastrada === t) return;
       e.preventDefault();

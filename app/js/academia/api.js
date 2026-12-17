@@ -94,7 +94,7 @@ const CLAVES = {
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|tutorias|anot|rec|rpag|ag)/,
   al_actividades: /^alact$/,
-  ac_grupo_pendientes: /^grupos/, ac_profesora_bloqueos: /^bloqueos$/,
+  ac_grupo_pendientes: /^grupos/, ac_profesora_bloqueos: /^bloqueos$/, ac_aula_usos: /^aulaUsos/,
   al_teens_grupos: /^teens$/, al_teens_alumnos: /^teens$/, al_teens_notas: /^teens$/, al_teens_config: /^teens$/,
 };
 // tablas cuyas filas se parchean en la propia caché sin volver a descargar nada (la fila ya viene completa de la escritura)
@@ -161,6 +161,7 @@ export const gruposDeAlumnos = (curso) => memo('ag' + curso, async () => {
   return m;
 });
 export const bloqueos = () => memo('bloqueos', () => all('ac_profesora_bloqueos'));
+export const aulaUsos = (curso) => memo('aulaUsos' + curso, () => all('ac_aula_usos', '*', (q) => q.eq('curso_id', curso))); // uso de aulas como el Excel
 export const calendarioDias = (curso) => memo('cal' + curso, () => all('ac_calendario_marcas', '*', (q) => q.eq('curso_id', curso)));
 export const calendarioEventos = (curso) => memo('cal-ev' + curso, () => all('ac_calendario_eventos', '*', (q) => q.eq('curso_id', curso)));
 export const inscripciones = (curso) => memo('ins' + curso, async () => delCentro(await all('ac_inscripciones', '*', (q) => q.eq('curso_id', curso))));
