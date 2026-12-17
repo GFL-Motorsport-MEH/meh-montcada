@@ -360,3 +360,6 @@ export const filas = (tabla, cols = '*', build) => all(tabla, cols, build);
 export const tareasCompartir = () => memo('tareas_compartir', () => all('ac_tareas_compartir'));
 // llamada a una función de la base de datos (RPC)
 export const rpc = (fn, args) => supabase.rpc(fn, args).then(chk);
+// Agenda: grupos para asignar tareas y puntos fijos de las reuniones (0177)
+export const tareasGrupos = () => memo('tareas_grupos', () => all('ac_tareas_grupos'));
+export const reunionPlantilla = () => memo('reunion_plantilla', () => all('ac_reunion_plantilla'));

@@ -1104,3 +1104,37 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 .ac-ag-diap .ac-ag-fila .ac-ag-it { flex: 1 1 320px; }
 .ac-ag-filtros .ac-ag-capas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
 .ac-ag-filtros .ac-ag-capa, .ac-ag-filtros .btn { flex: none; }
+
+/* Agenda 18-dic: fecha más grande, listados y carga a todo el ancho, varias personas, grupos, puntos fijos, buscador, pirámide */
+.ac-ag-cuerpo .ac-cum-barra { padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; gap: 10px; flex-wrap: wrap; }
+.ac-ag-cuerpo .ac-cum-barra h3 { font-size: 22px; margin: 0 4px 0 6px; text-transform: capitalize; }
+.ac-ag-cuerpo .ac-cum-nav .btn { min-height: 34px; min-width: 34px; font-size: 15px; }
+.ac-ag-busca { flex: 0 1 280px; min-width: 160px; font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: inherit; }
+.ac-ag-abajo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; }
+.ac-ag-list h4 { justify-content: center; }
+.ac-ag-cuerpo .ac-cum-tira { width: 100%; }
+.ac-ag-cuerpo .ac-cum-tira h4 { text-align: center; }
+.ac-ag-cuerpo .ac-cum-semanas { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.ac-ag-avs { display: inline-flex; flex: none; }
+.ac-ag-avs .ac-ag-av + .ac-ag-av { margin-left: -5px; box-shadow: 0 0 0 1.5px var(--surface); }
+.ac-ag-av.mas { background: #64748b; }
+.ac-ag-selt { display: block; padding: 4px 6px 2px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.ac-ag-chk { width: 16px; text-align: center; }
+.ac-ag-gico { width: 22px; text-align: center; }
+.ac-ag-selm { max-height: 360px; overflow-y: auto; min-width: 220px; }
+.ac-ag-selm .ac-ag-selg { color: var(--accent, #4f7cff); border-top: 1px solid var(--border); border-radius: 0; margin-top: 4px; padding-top: 6px; }
+.ac-ag-fresp { display: inline-flex; align-items: center; gap: 4px; }
+.ac-ag-grp { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.ac-ag-gm { display: flex; flex-wrap: wrap; gap: 4px; }
+.ac-ag-gp { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px 2px 3px; border: 1px solid var(--border); border-radius: 999px; background: none; font: inherit; font-size: 12px; color: var(--text-muted); cursor: pointer; opacity: .55; }
+.ac-ag-gp.on { opacity: 1; color: var(--text-primary); background: color-mix(in oklab, #3b82f6 12%, var(--surface)); border-color: #3b82f6; font-weight: 600; }
+.ac-ag-fijos { display: flex; flex-direction: column; padding: 4px 8px; border-radius: 8px; background: color-mix(in oklab, var(--c) 6%, var(--surface)); }
+.ac-ag-tema.fijo .ac-ag-tl input[type=text] { font-weight: 700; letter-spacing: .01em; }
+.ac-ag-pin { flex: none; background: none; border: 0; cursor: pointer; font-size: 13px; opacity: .3; filter: grayscale(1); padding: 2px; }
+.ac-ag-pin.on, .ac-ag-pin:hover { opacity: 1; filter: none; }
+.ac-ag-calg { align-self: flex-start; }
+.ac-ag-piramide { display: flex; flex-direction: column; gap: 8px; }
+.ac-ag-piramide .ac-ag-diap + .ac-ag-det { margin-left: 18px; width: calc(100% - 18px); }
+@media (max-width: 1000px) { .ac-ag-abajo { grid-template-columns: 1fr; } .ac-ag-cuerpo .ac-cum-semanas { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.ac-ag-piramide { width: 100%; align-self: stretch; }
+.ac-ag-busca { flex: 0 1 210px; }

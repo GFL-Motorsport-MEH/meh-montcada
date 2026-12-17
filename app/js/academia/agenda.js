@@ -19,6 +19,7 @@ const MARCA = {
   inicio_clases: ['🔔', '#2a5bd7', 'act'], fun_day: ['🎈', '#e08a3c', 'act'], storytime: ['📖', '#8c6bc8', 'act'], camp: ['⛺', '#2f9e44', 'act'], tematica: ['🎨', '#d76f9a', 'act'], evento: ['⭐', '#d9a21b', 'act'],
 };
 const EV_ICO = { formacion: '🎓' };
+const normalizarTxt = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const pad = (n) => String(n).padStart(2, '0');
 const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const aD = (s) => new Date(`${s}T00:00`);
@@ -38,7 +39,7 @@ export function siguienteRep(f, rep) {
   let n = suma(f, 1); while (dsem(n) >= 5) n = suma(n, 1);
   return n;
 }
-const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false, sel: null, tareaEn: null, ficha: null, fichaEv: null, crear: null, notas: new Set() };
+const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false, sel: null, tareaEn: null, ficha: null, fichaEv: null, crear: null, dia: null, q: '', notas: new Set() };
 function cargaS() {
   const g = leerV('agenda.S', {}) || {};
   if (['mes', 'semana', 'lista'].includes(g.vista)) S.vista = g.vista; // la vista «Día» ya no existe: el día se abre debajo
@@ -61,8 +62,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   if (!S.ref) S.ref = hoyISO();
   clear(view, cargando());
   const curso = ctx.cursoActual?.();
-  const [tareas, usuarios, reuniones, temas, compartir, asignados, marcas, eventos] = await Promise.all([
+  const [tareas, usuarios, reuniones, temas, compartir, asignados, grupos, plantilla, marcas, eventos] = await Promise.all([
     api.tareas(), api.usuarios().catch(() => []), api.reuniones().catch(() => []), api.temas().catch(() => []), api.tareasCompartir().catch(() => []), api.eventoAsignados().catch(() => []),
+    api.tareasGrupos().catch(() => []), api.reunionPlantilla().catch(() => []),
     curso ? api.calendarioDias(curso.id).catch(() => []) : [], curso ? api.calendarioEventos(curso.id).catch(() => []) : []]);
   const yo = ctx.state.perfil;
   const editor = ctx.edita('ac_tareas');
@@ -74,7 +76,10 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const editaDe = new Set(misPermisos.filter((c) => c.editar).map((c) => c.de_usuario));
   const veDe = new Set([ctx.state.perfil.id, ...misPermisos.map((c) => c.de_usuario)]);
   // ¿puede cambiar esta tarea? (la base de datos lo comprueba igual)
-  const puede = (t) => editor && (veTodo || t.asignado_a === ctx.state.perfil.id || t.created_by === ctx.state.perfil.id || editaDe.has(t.asignado_a));
+  // personas asignadas a una tarea (varias desde 0177; asignado_a = la primera)
+  const asigs = (t) => (Array.isArray(t.asignados) && t.asignados.length ? t.asignados : t.asignado_a ? [t.asignado_a] : []);
+  const puede = (t) => editor && (veTodo || asigs(t).includes(ctx.state.perfil.id) || t.created_by === ctx.state.perfil.id || asigs(t).some((x) => editaDe.has(x)));
+  const parcheAsig = (ids) => ({ asignados: ids, asignado_a: ids[0] || null, responsable: null });
   const hoy = hoyISO();
   const miNombre = String(yo.nombre || yo.email || '').trim().split(/\s+/)[0];
   const verDinero = yo.rol === 'admin' || ctx.ve('ac_pagos');
@@ -82,9 +87,12 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const personas = [...new Map([...usuarios, yo].filter(Boolean).map((u) => [u.id, u])).values()];
   const uPor = new Map(personas.map((u) => [u.id, u]));
   const siglasDe = (u) => (u?.siglas || iniciales(u?.nombre || u?.email || '?')).toUpperCase();
-  const quien = (t) => (t.asignado_a ? 'p:' + t.asignado_a : t.responsable ? 'p:r:' + t.responsable : 'p:');
-  const nombreQuien = (t) => (t.asignado_a ? (uPor.get(t.asignado_a)?.nombre || 'Usuario') : t.responsable || 'Sin asignar');
-  const sigQuien = (t) => (t.asignado_a ? siglasDe(uPor.get(t.asignado_a)) : t.responsable ? iniciales(t.responsable) : '?');
+  const quienes = (t) => (asigs(t).length ? asigs(t).map((x) => 'p:' + x) : [t.responsable ? 'p:r:' + t.responsable : 'p:']);
+  const quien = (t) => quienes(t)[0];
+  const nombreUno = (id) => uPor.get(id)?.nombre || 'Usuario';
+  const nombreQuien = (t) => (asigs(t).length ? asigs(t).map(nombreUno).join(', ') : t.responsable || 'Sin asignar');
+  const colorQuien = (t) => colorDe(asigs(t).length ? nombreUno(asigs(t)[0]) : t.responsable || 'Sin asignar');
+  const sigQuien = (t) => (asigs(t).length ? asigs(t).map((x) => siglasDe(uPor.get(x))).join('·') : t.responsable ? iniciales(t.responsable) : '?');
   const evFilas = eventos.filter((e) => e.en_tareas !== false && !e.reunion_id);
   const tarPor = new Map(tareas.map((t) => [t.id, t]));
   const temasDe = (rid) => temas.filter((t) => t.reunion_id === rid).sort((a, b) => (a.orden || 0) - (b.orden || 0) || String(a.created_at).localeCompare(String(b.created_at)));
@@ -96,7 +104,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const poner = (f, it) => (porFecha.get(f) || porFecha.set(f, []).get(f)).push(it);
   const ponerMarca = (f, m) => (marcasDia.get(f) || marcasDia.set(f, []).get(f)).push(m);
   const pendientes = () => tareas.filter((t) => t.estado !== 'hecha');
-  const visibleT = (t) => activo(quien(t)) && activo('a:' + (t.area || 'aca')) && (t.estado !== 'hecha' || activo('hechas'));
+  const visibleT = (t) => quienes(t).some(activo) && activo('a:' + (t.area || 'aca')) && (t.estado !== 'hecha' || activo('hechas'));
   function calcular() {
     porFecha.clear(); marcasDia.clear();
     sinFecha = pendientes().filter((t) => !t.vence && !t.repite && visibleT(t));
@@ -104,7 +112,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     vencidas = pendientes().filter((t) => t.vence && t.vence < hoy && visibleT(t));
     tareas.filter((t) => t.vence && visibleT(t)).forEach((t) => {
       const venc = t.estado !== 'hecha' && t.vence < hoy;
-      poner(t.vence, { k: 'tarea', ord: 4 - (t.prioridad || 0) * 0.1, t, color: colorDe(nombreQuien(t)), txt: t.titulo, sig: sigQuien(t), hecha: t.estado === 'hecha', venc,
+      poner(t.vence, { k: 'tarea', ord: 4 - (t.prioridad || 0) * 0.1, t, color: colorQuien(t), txt: t.titulo, sig: sigQuien(t), hecha: t.estado === 'hecha', venc,
         tip: `${t.titulo} · ${nombreQuien(t)} · ${AREAS[t.area] || ''}${t.repite ? ' · ' + REP_TXT[t.repite] : ''}` });
     });
     if (activo('rep')) {
@@ -113,7 +121,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         for (let i = 0; i < max; i++) {
           f = siguienteRep(f, t.repite);
           if (t.repite_hasta && f > t.repite_hasta) break;
-          poner(f, { k: 'fantasma', ord: 6, t, color: colorDe(nombreQuien(t)), txt: t.titulo, sig: sigQuien(t), tip: `Próxima repetición de «${t.titulo}» (${REP_TXT[t.repite]}). Se crea al marcar la anterior como hecha.` });
+          poner(f, { k: 'fantasma', ord: 6, t, color: colorQuien(t), txt: t.titulo, sig: sigQuien(t), tip: `Próxima repetición de «${t.titulo}» (${REP_TXT[t.repite]}). Se crea al marcar la anterior como hecha.` });
         }
       });
     }
@@ -151,7 +159,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         const base = t.vence && t.vence > hoy ? t.vence : hoy; const sig = siguienteRep(base, t.repite);
         if (t.repite_hasta && sig > t.repite_hasta) toast('Hecha. Era la última repetición.');
         else { const n = await api.ins('ac_tareas', { titulo: t.titulo, notas: t.notas, items: (t.items || []).map((i) => ({ ...i, ok: false })), vence: sig, repite_hasta: t.repite_hasta || null,
-          prioridad: t.prioridad, etiqueta: t.etiqueta, asignado_a: t.asignado_a, responsable: t.responsable, area: t.area, repite: t.repite, origen: t.origen }); tareas.push(n); tarPor.set(n.id, n); toast('Hecha. Se ha creado la siguiente repetición.'); }
+          prioridad: t.prioridad, etiqueta: t.etiqueta, asignados: asigs(t), asignado_a: asigs(t)[0] || null, responsable: t.responsable, area: t.area, repite: t.repite, origen: t.origen }); tareas.push(n); tarPor.set(n.id, n); toast('Hecha. Se ha creado la siguiente repetición.'); }
       }
     } catch (ex) { err(ex); }
     pintar();
@@ -167,10 +175,12 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('sobre'); const v = e.dataTransfer.getData('text/plain'); if (v.startsWith('tarea:')) mover(v.slice(6), f); });
   };
   const abrirFicha = (id) => { S.ficha = id; S.fichaEv = null; pintar(); };
-  const elegir = (sel) => { S.sel = sel; S.tareaEn = null; pintar(); setTimeout(() => cuerpo.querySelector('.ac-ag-det')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); };
+  const elegir = (sel) => { S.sel = sel; if (sel?.fecha) S.dia = sel.fecha; S.tareaEn = null; pintar(); setTimeout(() => cuerpo.querySelector('.ac-ag-det')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); };
 
   // ---- piezas ----
-  const av = (t) => h('span', { class: 'ac-ag-av', style: `background:${colorDe(nombreQuien(t))}`, title: nombreQuien(t) }, sigQuien(t));
+  const av1 = (id) => { const u = uPor.get(id); return h('span', { class: 'ac-ag-av', style: `background:${colorDe(u?.nombre || '?')}`, title: u?.nombre || '' }, u ? siglasDe(u) : '?'); };
+  const av = (t) => (asigs(t).length > 1 ? h('span', { class: 'ac-ag-avs', title: nombreQuien(t) }, asigs(t).slice(0, 3).map(av1), asigs(t).length > 3 ? h('span', { class: 'ac-ag-av mas' }, `+${asigs(t).length - 3}`) : null)
+    : h('span', { class: 'ac-ag-av', style: `background:${colorQuien(t)}`, title: nombreQuien(t) }, asigs(t).length ? siglasDe(uPor.get(asigs(t)[0])) : t.responsable ? iniciales(t.responsable) : '?'));
   const tarjeta = (it) => {
     const sel = (it.t && S.ficha === it.t.id) || (S.sel && ((it.k === 'reu' && S.sel.k === 'reu' && S.sel.tipo === it.tipo && S.sel.fecha === it.fecha)));
     const el = h('button', { type: 'button', class: `ac-ag-it ${it.k}${it.hecha ? ' hecha' : ''}${it.venc ? ' venc' : ''}${sel ? ' sel' : ''}`, style: `--c:${it.color}`, title: it.tip || it.txt,
@@ -189,7 +199,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const linea1 = (ms) => ms.filter((m) => !m.cierra && !m.ev); const linea2 = (ms) => ms.filter((m) => m.cierra || m.ev);
   const chip = (k, ico, txt, extra = {}) => h('button', { type: 'button', class: 'ac-ag-capa' + (activo(k) ? ' on' : ''), 'aria-pressed': String(activo(k)), style: extra.color ? `--c:${extra.color}` : null, title: extra.tip || txt,
     onclick: () => { conmuta(k); pintar(); } }, ico ? h('span', { class: 'ac-ag-ico' }, ico) : null, txt);
-  const claveP = new Map(); tareas.forEach((t) => claveP.set(quien(t), nombreQuien(t)));
+  const claveP = new Map(); tareas.forEach((t) => quienes(t).forEach((k) => claveP.set(k, k.startsWith('p:r:') ? t.responsable : k === 'p:' ? 'Sin asignar' : nombreUno(k.slice(2)))));
   personas.filter((u) => veTodo || veDe.has(u.id)).forEach((u) => claveP.set('p:' + u.id, u.nombre || u.email));
   const ponerP = (lista) => { S.verP = lista; guardaS(); pintar(); };
   // filtros: 1.ª línea personas, 2.ª línea categorías
@@ -214,19 +224,21 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       h('div', { class: 'segmented', role: 'group', 'aria-label': 'Vista' }, [['mes', '🗓️ Mes'], ['semana', '📆 Semana'], ['lista', '☰ Lista']].map(([k, l]) =>
         h('button', { class: 'seg-btn', type: 'button', 'aria-selected': String(S.vista === k), onclick: () => { S.vista = k; guardaS(); pintar(); } }, l))),
       vencidas.length ? h('span', { class: 'ac-ag-venc' }, `⚠️ ${vencidas.length} vencida${vencidas.length === 1 ? '' : 's'}`) : h('span', { class: 'ac-cum-total' }, '✅ Nada vencido'),
+      h('input', { type: 'search', class: 'ac-ag-busca', placeholder: '🔎 Buscar tareas y temas (también hechas)', 'aria-label': 'Buscar tareas y temas', value: S.q,
+        oninput: (e) => { const pos = e.target.selectionStart; S.q = e.target.value; pintar(); const n = cuerpo.querySelector('.ac-ag-busca'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* */ } } } }),
       h('span', { class: 'sp' }),
-      editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => nuevo('tarea') }, '＋ Nueva tarea') : null,
-      puedeReunion ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevo('reu') }, '🤝 ＋ Reunión') : null,
-      puedeFormacion ? h('button', { class: 'btn small', type: 'button', title: 'Se guarda también en el Calendario', onclick: () => formularioEvento({ curso, tipo0: 'formacion', f0: S.sel?.k === 'dia' ? S.sel.fecha : hoy, alGuardar: () => { api.invalidar(); refrescar(); } }) }, '🎓 ＋ Formación') : null);
+      editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => nuevo('tarea') }, '＋ Tarea') : null,
+      puedeReunion ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevo('reu') }, '＋ Reunión') : null,
+      puedeFormacion ? h('button', { class: 'btn small', type: 'button', title: 'Se guarda también en el Calendario', onclick: () => formularioEvento({ curso, tipo0: 'formacion', f0: S.dia || hoy, alGuardar: () => { api.invalidar(); refrescar(); } }) }, '＋ Formación') : null);
   };
   // ---- altas en el panel lateral ----
-  const nuevo = (k, fecha) => { S.crear = { k, fecha: fecha ?? (S.sel?.k === 'dia' ? S.sel.fecha : hoy) }; S.ficha = null; S.fichaEv = null; pintar(); };
+  const nuevo = (k, fecha) => { S.crear = { k, fecha: fecha ?? (S.dia || hoy) }; S.ficha = null; S.fichaEv = null; pintar(); };
   const cabLat = (ico, titulo, color) => h('div', { class: 'ac-ag-dh' }, h('div', { style: 'flex:1' }, h('small', { class: 'muted' }, ico), h('div', { class: 'ac-ag-evt' }, titulo)),
     h('button', { class: 'ac-x', type: 'button', title: 'Cerrar (Esc)', 'aria-label': 'Cerrar', onclick: () => { S.crear = null; pintar(); } }, '✕'));
   function crearTarea(c) {
     const campo = (et, el) => h('label', { class: 'ac-ag-fc' }, h('small', {}, et), el);
     const tit = h('textarea', { rows: 2, class: 'ac-ag-dt', placeholder: 'Qué hay que hacer…', 'aria-label': 'Título' });
-    let quien = yo.id;
+    let quien = [yo.id];
     const fec = h('input', { type: 'date', value: c.fecha === 'sin' ? '' : c.fecha || '', 'aria-label': 'Fecha (vacía = tarea general)' });
     const are = h('select', { 'aria-label': 'Área' }, areasPropias.map((a) => h('option', { value: a }, `${AREA_ICO[a]} ${AREAS[a]}`)));
     const pri = h('select', { 'aria-label': 'Prioridad' }, [['0', 'Normal'], ['1', 'Importante'], ['2', 'Urgente']].map(([v, l]) => h('option', { value: v }, l)));
@@ -235,8 +247,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     const nota = h('textarea', { rows: 3, placeholder: 'Notas (opcional)', 'aria-label': 'Notas' });
     async function crear() {
       if (!tit.value.trim()) { tit.focus(); return; }
+      if (!quien.length) { toast('Elige para quién es la tarea.', 'error'); return; }
       try {
-        const n = await api.ins('ac_tareas', { titulo: tit.value.trim(), area: are.value, vence: fec.value || null, prioridad: Number(pri.value), repite: rep.value || null, repite_hasta: rep.value && fin.value ? fin.value : null, asignado_a: quien || null, notas: nota.value.trim() || null });
+        const n = await api.ins('ac_tareas', { titulo: tit.value.trim(), area: are.value, vence: fec.value || null, prioridad: Number(pri.value), repite: rep.value || null, repite_hasta: rep.value && fin.value ? fin.value : null, ...parcheAsig(quien), notas: nota.value.trim() || null });
         tareas.push(n); tarPor.set(n.id, n); S.crear = null; S.ficha = n.id; toast('Tarea creada'); pintar();
       } catch (ex) { err(ex); }
     }
@@ -244,22 +257,44 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     setTimeout(() => tit.focus(), 0);
     return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Nueva tarea', style: '--c:#3b82f6' }, cabLat('📌 Nueva tarea', 'Nueva tarea'), tit,
       h('div', { class: 'ac-ag-df' },
-        campo('Para quién', selPersona(quien, (x) => { quien = x; S.crear = { ...c, fecha: fec.value || 'sin' }; const b = tit.closest('aside').querySelector('.ac-ag-selb .ac-ag-av'); const u = uPor.get(x); if (b) { b.textContent = u ? siglasDe(u) : '?'; b.style.background = u ? colorDe(u.nombre) : '#9aa3ad'; } }, false, 'Para quién')),
+        campo('Para quién', selPersonas(quien, (ids) => { quien = ids; }, false, 'Para quién')),
         campo('Fecha', fec), campo('Área', are), campo('Prioridad', pri), campo('Se repite', rep), campo('Hasta', fin)),
-      nota, h('small', { class: 'muted' }, 'Sin fecha = tarea general (va a «Tareas generales»). Asignar es libre: puedes poner la tarea a cualquier persona.'),
+      nota, h('small', { class: 'muted' }, 'Sin fecha = tarea general (va a «Tareas generales»). Asignar es libre: puedes ponerla a una o varias personas, o a un grupo.'),
       h('div', { class: 'ac-ag-fpie' }, h('button', { class: 'btn', type: 'button', onclick: () => { S.crear = null; pintar(); } }, 'Cancelar'), h('button', { class: 'btn primary', type: 'button', onclick: crear }, 'Crear tarea')));
+  }
+  // grupos para asignar tareas (los crea Administración / Dirección)
+  function panelGrupos() {
+    const nuevoG = h('input', { type: 'text', placeholder: 'Nombre del grupo nuevo… (Enter)', 'aria-label': 'Nombre del grupo nuevo' });
+    nuevoG.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !nuevoG.value.trim()) return; try { grupos.push(await api.ins('ac_tareas_grupos', { nombre: nuevoG.value.trim(), miembros: [], orden: grupos.length + 1 })); pintar(); } catch (ex) { err(ex); } });
+    const guardarG = async (g, parche) => { try { Object.assign(g, await api.upd('ac_tareas_grupos', g.id, parche)); } catch (ex) { err(ex); } pintar(); };
+    setTimeout(() => nuevoG.focus(), 0);
+    return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Grupos para asignar tareas', style: '--c:#475569' }, cabLat('👥 Grupos', 'Grupos para asignar tareas'),
+      h('small', { class: 'muted' }, 'Al asignar una tarea, elegir un grupo pone a todas sus personas. Pulsa en una persona para meterla o sacarla del grupo.'),
+      grupos.map((g) => h('div', { class: 'ac-ag-grp' },
+        h('div', { class: 'ac-ag-tl' }, h('input', { type: 'text', value: g.nombre, 'aria-label': 'Nombre del grupo', onchange: (e) => { if (e.target.value.trim()) guardarG(g, { nombre: e.target.value.trim() }); } }),
+          h('button', { class: 'ac-x', type: 'button', title: 'Borrar grupo', 'aria-label': `Borrar el grupo ${g.nombre}`, onclick: async () => { if (!(await confirmar({ titulo: 'Borrar grupo', texto: `Se borrará el grupo «${g.nombre}». Las tareas ya asignadas no cambian.`, ok: 'Borrar', peligro: true }))) return; try { await api.del('ac_tareas_grupos', g.id); grupos.splice(grupos.indexOf(g), 1); pintar(); } catch (ex) { err(ex); } } }, '✕')),
+        h('div', { class: 'ac-ag-gm' }, personas.filter((u) => u.activo !== false).map((u) => { const dentro = g.miembros.includes(u.id);
+          return h('button', { type: 'button', class: 'ac-ag-gp' + (dentro ? ' on' : ''), 'aria-pressed': String(dentro), title: u.nombre, onclick: () => guardarG(g, { miembros: dentro ? g.miembros.filter((x) => x !== u.id) : [...g.miembros, u.id] }) }, av1(u.id), ' ', String(u.nombre || u.email).split(' ')[0]); })))),
+      nuevoG);
   }
   function crearReu(c) {
     const ti = h('input', { type: 'text', placeholder: 'Reunión con… / de qué es', 'aria-label': 'Título de la reunión' });
     const fe = h('input', { type: 'date', value: c.fecha || hoy, 'aria-label': 'Fecha de la reunión' });
+    const tms = h('textarea', { rows: 6, placeholder: 'Un tema por línea (opcional)', 'aria-label': 'Temas a tratar' });
     const crear = async () => {
       if (!ti.value.trim() || !fe.value) { ti.focus(); return; }
-      try { const r0 = await api.ins('ac_reuniones', { tipo: 'otra', titulo: ti.value.trim(), fecha: fe.value }); reuniones.push(r0); S.crear = null; S.ref = fe.value; elegir({ k: 'reu', tipo: 'otra', fecha: r0.fecha, id: r0.id }); } catch (ex) { err(ex); }
+      try {
+        const r0 = await api.ins('ac_reuniones', { tipo: 'otra', titulo: ti.value.trim(), fecha: fe.value }); reuniones.push(r0);
+        const lineas = tms.value.split('\n').map((x) => x.replace(/^[-•*\s]+/, '').trim()).filter(Boolean);
+        for (const [i, texto] of lineas.entries()) temas.push(await api.ins('ac_reunion_temas', { reunion_id: r0.id, texto, orden: i + 1 }));
+        S.crear = null; S.ref = fe.value; elegir({ k: 'reu', tipo: 'otra', fecha: r0.fecha, id: r0.id });
+      } catch (ex) { err(ex); }
     };
     ti.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
     setTimeout(() => ti.focus(), 0);
     return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Nueva reunión', style: `--c:${REU.otra.c}` }, cabLat('🤝 Nueva reunión', 'Nueva reunión'),
       h('label', { class: 'ac-ag-fc' }, h('small', {}, 'Título'), ti), h('label', { class: 'ac-ag-fc' }, h('small', {}, 'Fecha'), fe),
+      h('label', { class: 'ac-ag-fc' }, h('small', {}, 'Temas a tratar'), tms),
       h('small', { class: 'muted' }, 'Coordinación (lunes) y Profesoras (martes) ya salen solas. Al crearla se abre debajo del calendario para apuntar los temas.'),
       h('div', { class: 'ac-ag-fpie' }, h('button', { class: 'btn', type: 'button', onclick: () => { S.crear = null; pintar(); } }, 'Cancelar'), h('button', { class: 'btn primary', type: 'button', onclick: crear }, 'Crear reunión')));
   }
@@ -267,8 +302,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   // ---- vistas del calendario ----
   const nuevoEn = (f) => (editor ? h('button', { class: 'ac-cum-mas', type: 'button', title: `Añadir una tarea el ${corto(f)}`, 'aria-label': `Añadir una tarea el ${corto(f)}`, onclick: (e) => { e.stopPropagation(); nuevo('tarea', f); } }, '＋') : null);
   // clic en un día: se abre debajo del calendario (igual en mes y en semana)
-  const dia = (f) => { S.sel = S.sel?.k === 'dia' && S.sel.fecha === f ? null : { k: 'dia', fecha: f }; S.tareaEn = null; pintar(); if (S.sel) setTimeout(() => cuerpo.querySelector('.ac-ag-det')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); };
-  const esDiaSel = (f) => S.sel?.k === 'dia' && S.sel.fecha === f;
+  // modo pirámide: el día queda abierto y, debajo, la reunión que se pinche (las tareas se abren en el panel lateral)
+  const dia = (f) => { S.dia = S.dia === f ? null : f; if (S.sel && S.sel.fecha !== S.dia) S.sel = null; S.tareaEn = null; pintar(); if (S.dia) setTimeout(() => cuerpo.querySelector('.ac-ag-diap')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); };
+  const esDiaSel = (f) => S.dia === f;
   function vMes() {
     const p = aD(S.ref.slice(0, 7) + '-01'); const ini = lunes(fmt(p)); const celdas = [];
     for (let i = 0; i < 42; i++) {
@@ -297,14 +333,34 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       soltable(col, f); return col;
     }));
   }
+  function vBuscar() {
+    const q = normalizarTxt(S.q); const caja = h('div', { class: 'ac-ag-lista ac-ag-res' });
+    const ts = tareas.filter((t) => normalizarTxt(`${t.titulo} ${t.notas || ''} ${t.etiqueta || ''}`).includes(q) && activo('a:' + (t.area || 'aca')))
+      .sort((a, b) => (a.estado === 'hecha') - (b.estado === 'hecha') || String(b.vence || b.created_at).localeCompare(String(a.vence || a.created_at)));
+    const tms = temas.filter((t) => normalizarTxt(`${t.texto} ${t.notas || ''}`).includes(q));
+    caja.append(h('h4', {}, `🔎 «${S.q}»: ${ts.length} tarea${ts.length === 1 ? '' : 's'} y ${tms.length} tema${tms.length === 1 ? '' : 's'} de reunión`, h('button', { class: 'btn small', type: 'button', style: 'margin-left:8px', onclick: () => { S.q = ''; pintar(); } }, 'Quitar búsqueda')));
+    ts.slice(0, 200).forEach((t) => caja.append(h('div', { class: 'ac-ag-fila' }, tarjeta({ k: 'tarea', t, color: colorQuien(t), txt: t.titulo, sig: 1, hecha: t.estado === 'hecha', venc: t.estado !== 'hecha' && t.vence && t.vence < hoy }),
+      h('span', { class: 'ac-ag-meta' }, `${t.estado === 'hecha' ? '✅ hecha' + (t.hecha_at ? ' el ' + corto(String(t.hecha_at).slice(0, 10)) : '') : t.vence ? '📅 ' + corto(t.vence) : '📥 general'} · ${nombreQuien(t)} · ${AREAS[t.area] || ''}`))));
+    if (ts.length > 200) caja.append(h('p', { class: 'small muted' }, `Y ${ts.length - 200} más: afina la búsqueda.`));
+    tms.slice(0, 60).forEach((t) => { const r0 = reuniones.find((x) => x.id === t.reunion_id); if (!r0) return;
+      caja.append(h('div', { class: 'ac-ag-fila' }, tarjeta({ k: 'reu', color: REU[r0.tipo]?.c || '#888', ico: REU[r0.tipo]?.ico || '🤝', txt: t.texto, tipo: r0.tipo, fecha: r0.fecha, id: r0.tipo === 'otra' ? r0.id : undefined }),
+        h('span', { class: 'ac-ag-meta' }, `${r0.tipo === 'otra' ? r0.titulo || 'Reunión' : 'Reunión ' + REU[r0.tipo].n} · ${corto(r0.fecha)}${t.tratado ? ' · tratado' : ''}`))); });
+    if (!ts.length && !tms.length) caja.append(h('p', { class: 'muted' }, 'No hay nada con ese texto.'));
+    return caja;
+  }
   function vLista() {
     const caja = h('div', { class: 'ac-ag-lista' }); let hay = false;
-    if (vencidas.length) { hay = true; caja.append(h('h4', { class: 'venc' }, '⚠️ Vencidas'), ...vencidas.slice().sort((a, b) => a.vence.localeCompare(b.vence)).map((t) => h('div', { class: 'ac-ag-fila' }, tarjeta({ k: 'tarea', t, color: colorDe(nombreQuien(t)), txt: t.titulo, sig: 1, venc: true }), h('span', { class: 'ac-ag-meta' }, corto(t.vence))))); }
+    if (vencidas.length) { hay = true; caja.append(h('h4', { class: 'venc' }, '⚠️ Vencidas'), ...vencidas.slice().sort((a, b) => a.vence.localeCompare(b.vence)).map((t) => h('div', { class: 'ac-ag-fila' }, tarjeta({ k: 'tarea', t, color: colorQuien(t), txt: t.titulo, sig: 1, venc: true }), h('span', { class: 'ac-ag-meta' }, corto(t.vence))))); }
     for (let i = 0; i < 30; i++) {
       const f = suma(hoy, i); const its = itemsDe(f).filter((x) => !x.venc); const ms = marcasDe(f); if (!its.length && !ms.length) continue; hay = true;
       caja.append(h('h4', { class: f === hoy ? 'hoy' : '' }, `${f === hoy ? '📍 Hoy · ' : ''}${largo(f)}`, ms.length ? h('span', { class: 'ac-ag-marcas' }, ms.map(pildora)) : null), ...its.map((x) => h('div', { class: 'ac-ag-fila' }, tarjeta(x))));
     }
     if (!hay) caja.append(h('p', { class: 'muted' }, 'Nada en los próximos 30 días con las capas activas.'));
+    if (activo('hechas')) {
+      const hechas = tareas.filter((t) => t.estado === 'hecha' && visibleT(t)).sort((a, b) => String(b.hecha_at || '').localeCompare(String(a.hecha_at || ''))).slice(0, 50);
+      caja.append(h('h4', {}, `✅ Hechas recientemente (${hechas.length}${hechas.length === 50 ? ', las últimas 50; usa el buscador para las demás' : ''})`),
+        ...hechas.map((t) => h('div', { class: 'ac-ag-fila' }, tarjeta({ k: 'tarea', t, color: colorQuien(t), txt: t.titulo, sig: 1, hecha: true }), h('span', { class: 'ac-ag-meta' }, `${t.hecha_at ? corto(String(t.hecha_at).slice(0, 10)) : ''} · ${nombreQuien(t)}`))));
+    }
     return caja;
   }
   function tira() {
@@ -319,7 +375,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function listado(titulo, ico, lista, vacio, pie) {
     return h('section', { class: 'ac-ag-list' }, h('h4', {}, `${ico} ${titulo}`, h('span', { class: 'ac-ag-n' }, String(lista.length))),
       lista.length ? lista.slice().sort((a, b) => (b.prioridad || 0) - (a.prioridad || 0) || a.titulo.localeCompare(b.titulo, 'es')).map((t) => {
-        const f = h('div', { class: 'ac-ag-li' + (S.ficha === t.id ? ' sel' : ''), draggable: puede(t) ? 'true' : null, style: `--c:${colorDe(nombreQuien(t))}` },
+        const f = h('div', { class: 'ac-ag-li' + (S.ficha === t.id ? ' sel' : ''), draggable: puede(t) ? 'true' : null, style: `--c:${colorQuien(t)}` },
           h('input', { type: 'checkbox', class: 'ac-cb', disabled: !puede(t), 'aria-label': 'Marcar como hecha', onchange: () => estadoT(t, 'hecha') }),
           h('button', { type: 'button', class: 'ac-ag-lt', title: t.titulo, onclick: () => abrirFicha(t.id) }, t.prioridad ? h('b', { class: 'ac-ag-prio' }, t.prioridad > 1 ? '!!' : '!') : null, t.titulo),
           t.repite ? h('small', { class: 'muted' }, `↻ ${REP_TXT[t.repite]}${t.repite_hasta ? ' hasta ' + corto(t.repite_hasta) : ''}${t.vence ? ' · próxima ' + corto(t.vence) : ''}`) : null,
@@ -331,7 +387,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function rapida() {
     if (!editor) return null;
     const i = h('input', { type: 'text', class: 'ac-tarea-nueva', placeholder: 'Nueva tarea general… (Enter)', 'aria-label': 'Nueva tarea general' });
-    i.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !i.value.trim()) return; try { const n = await api.ins('ac_tareas', { titulo: i.value.trim(), area: areasPropias[0], asignado_a: yo.id }); tareas.push(n); tarPor.set(n.id, n); pintar(); } catch (ex) { err(ex); } });
+    i.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !i.value.trim()) return; try { const n = await api.ins('ac_tareas', { titulo: i.value.trim(), area: areasPropias[0], ...parcheAsig([yo.id]) }); tareas.push(n); tarPor.set(n.id, n); pintar(); } catch (ex) { err(ex); } });
     return i;
   }
 
@@ -350,23 +406,52 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         document.addEventListener('pointerdown', fuera, true); } }, ficha(u), h('span', { class: 'ac-ag-car' }, '▾')));
     return caja;
   }
+  // selector de VARIAS personas (tareas): grupos arriba, personas con casilla. Siempre al menos una.
+  function selPersonas(ids, on, dis, etiqueta) {
+    let sel = [...ids];
+    const caja = h('span', { class: 'ac-ag-selp' });
+    const boton = () => h('button', { type: 'button', class: 'ac-ag-selb', disabled: dis, title: `${etiqueta}: ${sel.map(nombreUno).join(', ') || 'nadie'}`, 'aria-label': `${etiqueta}: ${sel.map(nombreUno).join(', ') || 'nadie'}`, onclick: abrir },
+      sel.length ? h('span', { class: 'ac-ag-avs' }, sel.slice(0, 4).map(av1), sel.length > 4 ? h('span', { class: 'ac-ag-av mas' }, `+${sel.length - 4}`) : null) : h('span', { class: 'ac-ag-av', style: 'background:#9aa3ad' }, '?'), h('span', { class: 'ac-ag-car' }, '▾'));
+    const repinta = () => { caja.querySelector('.ac-ag-selb').replaceWith(boton()); };
+    const cerrar = () => { caja.querySelector('.ac-ag-selm')?.remove(); document.removeEventListener('pointerdown', fuera, true); };
+    const fuera = (e) => { if (!caja.contains(e.target)) cerrar(); };
+    const poner = (nuevos) => {
+      if (!nuevos.length) { toast('Una tarea tiene que estar asignada a alguien.', 'error'); return false; }
+      sel = nuevos; repinta(); on(sel); return true;
+    };
+    function menu() {
+      const m = h('div', { class: 'ac-ag-selm', role: 'menu' });
+      const pinta = () => clear(m,
+        grupos.length ? h('small', { class: 'ac-ag-selt' }, 'Grupos') : null,
+        grupos.map((g) => { const todos = g.miembros.length && g.miembros.every((x) => sel.includes(x));
+          return h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(todos), class: todos ? 'on' : '', title: g.miembros.map(nombreUno).join(', '),
+            onclick: () => { if (poner(todos ? sel.filter((x) => !g.miembros.includes(x)) : [...new Set([...sel, ...g.miembros])])) pinta(); } }, h('span', { class: 'ac-ag-gico' }, '👥'), g.nombre, h('small', { class: 'muted' }, ` ${g.miembros.length}`)); }),
+        h('small', { class: 'ac-ag-selt' }, 'Personas'),
+        personas.filter((u) => u.activo !== false).map((u) => { const on1 = sel.includes(u.id);
+          return h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(on1), class: on1 ? 'on' : '',
+            onclick: () => { if (poner(on1 ? sel.filter((x) => x !== u.id) : [...sel, u.id])) pinta(); } }, h('span', { class: 'ac-ag-chk' }, on1 ? '☑' : '☐'), av1(u.id), u.nombre || u.email); }),
+        veTodo && editor ? h('button', { type: 'button', class: 'ac-ag-selg', onclick: () => { cerrar(); nuevo('grupos'); } }, '⚙ Crear o cambiar grupos…') : null);
+      pinta(); return m;
+    }
+    function abrir(e) { e.stopPropagation(); if (caja.querySelector('.ac-ag-selm')) return cerrar(); caja.append(menu()); document.addEventListener('pointerdown', fuera, true); }
+    caja.append(boton());
+    return caja;
+  }
   const selS = (ops, v, extra, on) => { const s = h('select', extra, ops.map(([k, l]) => h('option', { value: k, selected: k === v }, l))); s.addEventListener('change', () => on(s.value)); return s; };
-  const respOps = (actual) => { const o = [['', 'Sin asignar'], ...personas.map((u) => ['u:' + u.id, u.nombre || u.email])]; const v = actual.asignado_a ? 'u:' + actual.asignado_a : actual.responsable ? 'r:' + actual.responsable : ''; if (v.startsWith('r:')) o.push([v, actual.responsable]); return [o, v]; };
   function detTarea(t) {
     const dis = !puede(t); const items = Array.isArray(t.items) ? t.items : (t.items = []);
-    const [ops, v] = respOps(t);
     const com = h('input', { type: 'text', placeholder: 'Añadir un comentario de seguimiento… (Enter)', 'aria-label': 'Comentario', disabled: dis });
     com.addEventListener('keydown', (e) => { if (e.key === 'Enter' && com.value.trim()) guardarT(t, { comentarios: [...(t.comentarios || []), { by: yo.id, n: miNombre, t: com.value.trim(), at: ahora() }] }); });
     const nuevoIt = h('input', { type: 'text', placeholder: '+ Elemento de la lista (Enter)', disabled: dis, 'aria-label': 'Nuevo elemento' });
     nuevoIt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && nuevoIt.value.trim()) guardarT(t, { items: [...items, { t: nuevoIt.value.trim(), ok: false }] }); });
     const campo = (et, el) => h('label', { class: 'ac-ag-fc' }, h('small', {}, et), el);
-    return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Ficha de la tarea', style: `--c:${colorDe(nombreQuien(t))}` },
+    return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Ficha de la tarea', style: `--c:${colorQuien(t)}` },
       h('div', { class: 'ac-ag-dh' },
         h('textarea', { rows: 2, class: 'ac-ag-dt', disabled: dis, 'aria-label': 'Título', onchange: (e) => { if (e.target.value.trim()) guardarT(t, { titulo: e.target.value.trim() }); else e.target.value = t.titulo; } }, t.titulo),
         h('button', { class: 'ac-x', type: 'button', title: 'Cerrar (Esc)', 'aria-label': 'Cerrar', onclick: () => { S.ficha = null; pintar(); } }, '✕')),
       h('div', { class: 'ac-ag-df' },
         campo('Estado', selS([['pend', 'Pendiente'], ['curso', 'En curso'], ['hecha', 'Hecha']], t.estado, { disabled: dis, 'aria-label': 'Estado' }, (x) => estadoT(t, x))),
-        campo('Responsable', selS(ops, v, { disabled: dis, 'aria-label': 'Responsable' }, (x) => guardarT(t, x === '' ? { asignado_a: null, responsable: null } : x.startsWith('u:') ? { asignado_a: x.slice(2), responsable: null } : { asignado_a: null, responsable: x.slice(2) }))),
+        campo('Para quién', h('span', { class: 'ac-ag-fresp' }, selPersonas(asigs(t), (ids) => guardarT(t, parcheAsig(ids)), dis, 'Para quién'), !asigs(t).length && t.responsable ? h('small', { class: 'muted' }, ` ${t.responsable}`) : null)),
         campo('Área', selS(areasPropias.concat(areasPropias.includes(t.area) ? [] : [t.area]).map((a) => [a, `${AREA_ICO[a]} ${AREAS[a]}`]), t.area, { disabled: dis, 'aria-label': 'Área' }, (x) => guardarT(t, { area: x }))),
         campo('Fecha', h('input', { type: 'date', value: t.vence || '', disabled: dis, 'aria-label': 'Fecha', onchange: (e) => guardarT(t, { vence: e.target.value || null }) })),
         campo('Prioridad', selS([['0', 'Normal'], ['1', 'Importante'], ['2', 'Urgente']], String(t.prioridad || 0), { disabled: dis, 'aria-label': 'Prioridad' }, (x) => guardarT(t, { prioridad: Number(x) }))),
@@ -386,40 +471,76 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   }
   function detReunion(sel) {
     const fila = reuniones.find((x) => (sel.id ? x.id === sel.id : x.tipo === sel.tipo && x.fecha === sel.fecha));
-    const lista = fila ? temasDe(fila.id) : [];
+    const todos = fila ? temasDe(fila.id) : [];
+    // puntos fijos (se tratan siempre): salen aunque la reunión aún no tenga temas; el tema se guarda al tocarlo
+    const fijos = plantilla.filter((p) => p.tipo === sel.tipo && p.activo !== false).sort((a, b) => (a.orden || 0) - (b.orden || 0));
+    const lFijos = fijos.map((p) => todos.find((t) => t.plantilla_id === p.id) || { id: 'v:' + p.id, virtual: true, plantilla_id: p.id, texto: p.texto, tratado: false });
+    const lista = todos.filter((t) => !t.plantilla_id || !fijos.some((p) => p.id === t.plantilla_id));
     const prevIds = new Set(reuniones.filter((r) => r.tipo === sel.tipo && r.fecha < sel.fecha).map((r) => r.id));
-    const atras = sel.tipo === 'otra' ? [] : temas.filter((t) => prevIds.has(t.reunion_id) && !t.tratado);
-    const guardarTema = async (t, parche) => { try { Object.assign(t, await api.upd('ac_reunion_temas', t.id, parche)); } catch (ex) { err(ex); } pintar(); };
+    const atras = sel.tipo === 'otra' ? [] : temas.filter((t) => prevIds.has(t.reunion_id) && !t.tratado && !t.plantilla_id);
+    async function guardarTema(t, parche, sinPintar) {
+      try {
+        if (t.virtual) { const r0 = await asegurarReunion(sel); const n = await api.ins('ac_reunion_temas', { reunion_id: r0.id, texto: t.texto, plantilla_id: t.plantilla_id, orden: 0, ...parche }); temas.push(n);
+          if (S.notas.has(t.id)) S.notas.add(n.id); if (S.tareaEn === t.id) S.tareaEn = n.id; Object.assign(t, n, { virtual: false }); }
+        else Object.assign(t, await api.upd('ac_reunion_temas', t.id, parche));
+      } catch (ex) { err(ex); }
+      if (!sinPintar) pintar();
+    }
+    // marcar / desmarcar un tema como punto fijo de este tipo de reunión
+    async function fijar(t) {
+      try {
+        if (t.plantilla_id) {
+          if (!(await confirmar({ titulo: 'Quitar de los puntos fijos', texto: `«${t.texto}» dejará de salir solo en las próximas reuniones de ${REU[sel.tipo].n}. En esta reunión se queda.`, ok: 'Quitar' }))) return;
+          const p = plantilla.find((x) => x.id === t.plantilla_id); if (p) Object.assign(p, await api.upd('ac_reunion_plantilla', p.id, { activo: false }));
+          if (!t.virtual) await guardarTema(t, { plantilla_id: null }, true);
+        } else {
+          const p = await api.ins('ac_reunion_plantilla', { tipo: sel.tipo, texto: t.texto, orden: fijos.length + 1 }); plantilla.push(p);
+          await guardarTema(t, { plantilla_id: p.id }, true); toast('Será un punto fijo en todas las reuniones de ' + REU[sel.tipo].n);
+        }
+      } catch (ex) { err(ex); }
+      pintar();
+    }
+    const evR = fila ? eventos.find((e) => e.reunion_id === fila.id) : null;
+    async function alCalendario(si, chk) {
+      try {
+        if (si) { const r0 = await asegurarReunion(sel); eventos.push(await api.ins('ac_calendario_eventos', { curso_id: curso.id, tipo: 'evento', titulo: nombreR, fecha: sel.fecha, audiencia: 'equipo', en_tareas: false, reunion_id: r0.id })); toast('La reunión sale ahora en el Calendario'); }
+        else if (evR) { await api.del('ac_calendario_eventos', evR.id); eventos.splice(eventos.indexOf(evR), 1); toast('Quitada del Calendario'); }
+      } catch (ex) { chk.checked = !si; err(ex); }
+    }
     const nombreR = sel.tipo === 'otra' ? (fila?.titulo || 'Reunión') : `Reunión ${REU[sel.tipo].n}`;
     const nuevo = h('input', { type: 'text', placeholder: 'Añadir un tema a tratar… (Enter)', disabled: !editor, 'aria-label': 'Nuevo tema' });
-    nuevo.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !nuevo.value.trim()) return; try { const r = await asegurarReunion(sel); const t = await api.ins('ac_reunion_temas', { reunion_id: r.id, texto: nuevo.value.trim(), orden: lista.length }); temas.push(t); pintar(); } catch (ex) { err(ex); } });
+    nuevo.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !nuevo.value.trim()) return; try { const r = await asegurarReunion(sel); const t = await api.ins('ac_reunion_temas', { reunion_id: r.id, texto: nuevo.value.trim(), orden: todos.length + 1 }); temas.push(t); pintar(); } catch (ex) { err(ex); } });
     const tema = (t) => {
       const tar = t.tarea_id ? tarPor.get(t.tarea_id) : null;
       const form = S.tareaEn === t.id ? (() => {
         const ti = h('input', { type: 'text', value: t.texto, 'aria-label': 'Título de la tarea' });
-        const q = h('select', { 'aria-label': 'Responsable' }, [h('option', { value: '' }, 'Sin asignar'), ...personas.map((u) => h('option', { value: u.id, selected: u.id === t.asignado_a }, u.nombre || u.email))]);
+        let quienT = [t.asignado_a || yo.id];
+        const q = selPersonas(quienT, (ids) => { quienT = ids; }, false, 'Para quién');
         const a = h('select', { 'aria-label': 'Área' }, areasPropias.map((k) => h('option', { value: k }, AREAS[k])));
         const f = h('input', { type: 'date', 'aria-label': 'Fecha' });
         return h('div', { class: 'ac-ag-tf' }, ti, q, a, f, h('button', { class: 'btn small primary', type: 'button', onclick: async () => {
           if (!ti.value.trim()) return;
-          try { const n = await api.ins('ac_tareas', { titulo: ti.value.trim(), notas: t.notas || null, area: a.value, vence: f.value || null, asignado_a: q.value || null, comentarios: [{ sys: true, t: `Creada desde la ${nombreR.toLowerCase()} del ${corto(sel.fecha)}`, at: ahora() }] });
-            tareas.push(n); tarPor.set(n.id, n); Object.assign(t, await api.upd('ac_reunion_temas', t.id, { tarea_id: n.id })); S.tareaEn = null; toast('Tarea creada y enlazada'); } catch (ex) { err(ex); } pintar(); } }, 'Crear tarea'),
+          try { const n = await api.ins('ac_tareas', { titulo: ti.value.trim(), notas: t.notas || null, area: a.value, vence: f.value || null, ...parcheAsig(quienT), comentarios: [{ sys: true, t: `Creada desde la ${nombreR.toLowerCase()} del ${corto(sel.fecha)}`, at: ahora() }] });
+            tareas.push(n); tarPor.set(n.id, n); await guardarTema(t, { tarea_id: n.id }, true); S.tareaEn = null; toast('Tarea creada y enlazada'); } catch (ex) { err(ex); } pintar(); } }, 'Crear tarea'),
           h('button', { class: 'btn small', type: 'button', onclick: () => { S.tareaEn = null; pintar(); } }, 'Cancelar'));
       })() : null;
-      return h('div', { class: 'ac-ag-tema' + (t.tratado ? ' hecho' : '') },
+      return h('div', { class: 'ac-ag-tema' + (t.tratado ? ' hecho' : '') + (t.plantilla_id ? ' fijo' : '') },
         h('div', { class: 'ac-ag-tl' },
           h('input', { type: 'checkbox', class: 'ac-cb', checked: t.tratado, disabled: !editor, 'aria-label': 'Tratado', onchange: (e) => guardarTema(t, { tratado: e.target.checked }) }),
-          h('input', { type: 'text', value: t.texto, disabled: !editor, 'aria-label': 'Tema', onchange: (e) => { if (e.target.value.trim()) guardarTema(t, { texto: e.target.value.trim() }); else e.target.value = t.texto; } }),
+          h('input', { type: 'text', value: t.texto, disabled: !editor || !!t.virtual, 'aria-label': 'Tema', onchange: (e) => { if (e.target.value.trim()) guardarTema(t, { texto: e.target.value.trim() }); else e.target.value = t.texto; } }),
           selPersona(t.asignado_a, (x) => guardarTema(t, { asignado_a: x }), !editor, 'Responsable del tema'),
           tar ? h('button', { type: 'button', class: 'ac-ag-lnk', title: 'Abrir la tarea enlazada aquí mismo', onclick: () => abrirFicha(tar.id) }, `${tar.estado === 'hecha' ? '✅' : '📌'} ${tar.titulo.slice(0, 40)}`)
             : editor ? h('button', { class: 'btn small', type: 'button', onclick: () => { S.tareaEn = t.id; pintar(); } }, '＋ Tarea') : null,
           editor && !t.notas && !S.notas.has(t.id) ? h('button', { class: 'btn small', type: 'button', title: 'Añadir seguimiento, notas o lo que se acordó', onclick: () => { S.notas.add(t.id); pintar(); setTimeout(() => cuerpo.querySelector(`textarea[data-tema="${t.id}"]`)?.focus(), 0); } }, '＋ Notas') : null,
-          editor ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar tema', 'aria-label': 'Quitar tema', onclick: async () => { if (!(await confirmar({ titulo: 'Quitar tema', texto: t.texto, ok: 'Quitar', peligro: true }))) return; try { await api.del('ac_reunion_temas', t.id); temas.splice(temas.indexOf(t), 1); pintar(); } catch (ex) { err(ex); } } }, '✕') : null),
+          editor && sel.tipo !== 'otra' ? h('button', { class: 'ac-ag-pin' + (t.plantilla_id ? ' on' : ''), type: 'button', title: t.plantilla_id ? 'Punto fijo: sale en todas las reuniones. Pulsa para quitarlo.' : 'Marcar como punto fijo (saldrá en todas las reuniones de este tipo)', 'aria-label': t.plantilla_id ? 'Quitar de puntos fijos' : 'Marcar como punto fijo', onclick: () => fijar(t) }, '📌') : null,
+          editor && !t.virtual ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar tema', 'aria-label': 'Quitar tema', onclick: async () => { if (!(await confirmar({ titulo: 'Quitar tema', texto: t.texto, ok: 'Quitar', peligro: true }))) return; try { await api.del('ac_reunion_temas', t.id); temas.splice(temas.indexOf(t), 1); pintar(); } catch (ex) { err(ex); } } }, '✕') : null),
         t.notas || S.notas.has(t.id) ? h('textarea', { rows: 2, class: 'ac-ag-tn', 'data-tema': t.id, placeholder: 'Seguimiento, notas, lo que se acordó…', disabled: !editor, 'aria-label': 'Notas del tema', onchange: (e) => guardarTema(t, { notas: e.target.value.trim() || null }) }, t.notas || '') : null, form);
     };
     return h('div', { class: 'ac-ag-det', style: `--c:${sel.tipo === 'otra' ? REU.otra.c : REU[sel.tipo].c}` },
       h('div', { class: 'ac-ag-dh' }, h('b', { class: 'ac-ag-dt2' }, `${REU[sel.tipo].ico} ${nombreR} · ${largo(sel.fecha)}`), h('button', { class: 'btn small', type: 'button', onclick: () => { S.sel = null; pintar(); } }, 'Cerrar')),
-      lista.length ? lista.map(tema) : h('p', { class: 'small muted' }, 'Todavía no hay temas. Añade lo que hay que hablar.'), nuevo,
+      editor && curso ? h('label', { class: 'check small ac-ag-calg' }, h('input', { type: 'checkbox', checked: !!evR, onchange: (e) => alCalendario(e.target.checked, e.target) }), ' Mostrar esta reunión en el Calendario') : null,
+      lFijos.length ? h('div', { class: 'ac-ag-fijos' }, h('small', { class: 'ac-ag-selt' }, '📌 Puntos fijos (se tratan siempre)'), lFijos.map(tema)) : null,
+      lista.length ? lista.map(tema) : !lFijos.length ? h('p', { class: 'small muted' }, 'Todavía no hay temas. Añade lo que hay que hablar.') : null, nuevo,
       atras.length ? h('div', { class: 'ac-ag-atras' }, h('b', { class: 'small' }, `Sin tratar de reuniones anteriores (${atras.length})`), atras.map((t) => h('div', { class: 'ac-ag-tl' }, h('span', { class: 'ac-ag-tx' }, t.texto),
         editor ? h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const r = await asegurarReunion(sel); await guardarTema(t, { reunion_id: r.id }); } catch (ex) { err(ex); } } }, 'Traer aquí') : null))) : null);
   }
@@ -431,10 +552,10 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     const escribe = (veTodo && editor) || puedeFormacion || soyAsig;
     const marcar = async (a, si) => { try { Object.assign(a, await api.upd('ac_evento_asignados', a.id, { asistio: si, marcado_at: si ? ahora() : null })); } catch (ex) { err(ex); } pintar(); };
     const nt = h('input', { type: 'text', placeholder: 'Tarea que sale de la formación… (Enter)', 'aria-label': 'Nueva tarea de la formación', disabled: !editor });
-    let quienN = yo.id;
+    let quienN = [yo.id];
     nt.addEventListener('keydown', async (e) => {
       if (e.key !== 'Enter' || !nt.value.trim()) return;
-      try { const n = await api.ins('ac_tareas', { titulo: nt.value.trim(), area: 'aca', asignado_a: quienN, evento_id: ev.id, comentarios: [{ sys: true, t: `Creada desde la formación «${ev.titulo}» (${corto(ev.fecha)})`, at: ahora() }] });
+      try { const n = await api.ins('ac_tareas', { titulo: nt.value.trim(), area: 'aca', ...parcheAsig(quienN), evento_id: ev.id, comentarios: [{ sys: true, t: `Creada desde la formación «${ev.titulo}» (${corto(ev.fecha)})`, at: ahora() }] });
         tareas.push(n); tarPor.set(n.id, n); toast('Tarea creada'); } catch (ex) { err(ex); }
       pintar();
     });
@@ -454,13 +575,13 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       h('textarea', { rows: 5, placeholder: 'Qué se aprendió, ideas para aplicar, materiales…', disabled: !escribe, 'aria-label': 'Notas y aprendizajes',
         onchange: async (e) => { try { await api.rpc('evento_aprendizajes', { p_id: ev.id, p_texto: e.target.value }); ev.aprendizajes = e.target.value.trim() || null; toast('Guardado'); } catch (ex) { err(ex); } } }, ev.aprendizajes || ''),
       h('h4', { class: 'ac-ag-fh' }, `📌 Tareas de esta formación (${susTareas.length})`),
-      susTareas.map((t) => h('div', { class: 'ac-ag-li', style: `--c:${colorDe(nombreQuien(t))}` },
+      susTareas.map((t) => h('div', { class: 'ac-ag-li', style: `--c:${colorQuien(t)}` },
         h('input', { type: 'checkbox', class: 'ac-cb', checked: t.estado === 'hecha', disabled: !puede(t), 'aria-label': 'Hecha', onchange: (e) => estadoT(t, e.target.checked ? 'hecha' : 'pend') }),
         h('button', { type: 'button', class: 'ac-ag-lt' + (t.estado === 'hecha' ? ' hecha' : ''), onclick: () => { S.fichaEv = null; abrirFicha(t.id); } }, t.titulo), av(t))),
-      editor ? h('div', { class: 'ac-ag-tl' }, nt, selPersona(quienN, (x) => { quienN = x; const b = nt.parentNode.querySelector('.ac-ag-selb .ac-ag-av'); const u = uPor.get(x); if (b) { b.textContent = u ? siglasDe(u) : '?'; b.style.background = u ? colorDe(u.nombre) : '#9aa3ad'; } }, false, 'Para quién')) : null);
+      editor ? h('div', { class: 'ac-ag-tl' }, nt, selPersonas(quienN, (ids) => { quienN = ids; }, false, 'Para quién')) : null);
   }
   function ficha() {
-    if (S.crear) return S.crear.k === 'reu' ? crearReu(S.crear) : crearTarea(S.crear);
+    if (S.crear) return S.crear.k === 'reu' ? crearReu(S.crear) : S.crear.k === 'grupos' ? panelGrupos() : crearTarea(S.crear);
     if (S.fichaEv) { const ev = eventos.find((x) => x.id === S.fichaEv); if (ev) return detEvento(ev); S.fichaEv = null; }
     const t = S.ficha ? tarPor.get(S.ficha) : null; return t ? detTarea(t) : null;
   }
@@ -471,21 +592,21 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     const caja = h('div', { class: 'ac-ag-det ac-ag-diap', style: '--c:var(--accent, #4f7cff)' },
       h('div', { class: 'ac-ag-dh' }, h('b', { class: 'ac-ag-dt2' }, `📅 ${largo(f)}${f === hoy ? ' · hoy' : ''}`),
         editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevo('tarea', f) }, '＋ Tarea este día') : null,
-        h('button', { class: 'btn small', type: 'button', onclick: () => { S.sel = null; pintar(); } }, 'Cerrar')),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { S.dia = null; S.sel = null; pintar(); } }, 'Cerrar')),
       ms.length ? h('div', { class: 'ac-ag-marcas' }, [...linea1(ms), ...linea2(ms)].map(pildora)) : null,
       its.length ? its.map((x) => h('div', { class: 'ac-ag-fila' }, tarjeta(x), h('span', { class: 'ac-ag-meta' }, meta(x)))) : h('p', { class: 'small muted' }, 'Nada este día con los filtros activos.'));
     soltable(caja, f); return caja;
   }
   function detalle() {
-    if (!S.sel) return null;
-    if (S.sel.k === 'dia') return detDia(S.sel.fecha);
-    return detReunion(S.sel);
+    const reu = S.sel?.k === 'reu' ? detReunion(S.sel) : null;
+    if (!S.dia && !reu) return null;
+    return h('div', { class: 'ac-ag-piramide' }, S.dia ? detDia(S.dia) : null, reu);
   }
 
   const cuerpo = h('div', { class: 'ac-ag-cuerpo' });
   function pintar() {
     calcular();
-    clear(cuerpo, ficha(), capas(), barra(), S.vista === 'mes' ? vMes() : S.vista === 'semana' ? vSemana() : vLista(), detalle(),
+    clear(cuerpo, ficha(), capas(), barra(), S.q.trim() ? vBuscar() : S.vista === 'mes' ? vMes() : S.vista === 'semana' ? vSemana() : vLista(), detalle(),
       h('div', { class: 'ac-ag-abajo' },
         listado('Tareas generales', '📥', sinFecha, 'Nada con estas capas.', rapida()),
         listado('Periódicas', '🔁', periodicas, 'Ninguna.', null)), tira());

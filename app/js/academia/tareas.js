@@ -21,7 +21,7 @@ let cargadoS = false;
 const guardaS = () => guardarV('tareas.S2', { ...S });
 function cargaS() {
   const g = leerV('tareas.S2', null) || { seccion: (leerV('tareas.S', {}) || {}).seccion };
-  if (['agenda', 'tareas', 'reuniones'].includes(g.seccion)) S.seccion = g.seccion;
+  if (['agenda', 'mejoras'].includes(g.seccion)) S.seccion = g.seccion; // Tareas y Reuniones ya están dentro de la Agenda (18-dic)
   if (typeof g.quien === 'string') S.quien = g.quien;
   if (typeof g.area === 'string') S.area = g.area;
   if (VISTAS.some(([k]) => k === g.vista)) S.vista = g.vista;
@@ -78,8 +78,9 @@ const sel = (opciones, valor, extra = {}) => h('select', extra, opciones.map(([v
 export async function renderTareas(view, ctx) {
   if (!cargadoS) { cargaS(); cargadoS = true; }
   const ir = (seccion, q) => { S.seccion = seccion; if (q != null) { S.q = q; S.hechas = true; S.quien = 'todas'; S.area = 'all'; S.spec = null; } refrescar(); };
-  const conmutador = h('div', { class: 'segmented ac-conm', role: 'group', 'aria-label': 'Sección' }, [['agenda', '📅 Agenda'], ['tareas', '✅ Tareas'], ['reuniones', '🤝 Reuniones'], ['mejoras', 'Mejoras software']].map(([k, l]) =>
+  const conmutador = h('div', { class: 'segmented ac-conm', role: 'group', 'aria-label': 'Sección' }, [['agenda', '📅 Agenda'], ['mejoras', 'Mejoras software']].map(([k, l]) =>
     h('button', { class: 'seg-btn', type: 'button', dataset: { k }, 'aria-selected': String(S.seccion === k), onclick: () => ir(k) }, l)));
+  if (S.seccion !== 'mejoras') S.seccion = 'agenda';
   if (S.seccion === 'agenda') return renderAgenda(view, ctx, { conmutador });
   if (S.seccion === 'reuniones') return renderReuniones(view, ctx, { conmutador, verTarea: (titulo) => ir('tareas', titulo) });
   if (S.seccion === 'mejoras') return renderMejoras(view, ctx, { conmutador });
