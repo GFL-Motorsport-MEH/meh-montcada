@@ -31,7 +31,7 @@ export function faltantesAlumno(a, priv = null) {
     if (priv && !v(priv.dni)) m.push('DNI del responsable');
   }
   if (!v(a.metodo_pago)) m.push('Modo de pago');
-  if (!v(a.intolerancias)) m.push('Alergias (si no tiene, poner «No tienen»)');
+  // alergias: vacío = no tiene; no es un dato que falte
   return m;
 }
 
