@@ -6,20 +6,21 @@ import { h, clear, cargando, toast, confirmar, hoyISO, normalizar } from '../ui.
 import * as api from './api.js';
 import { cabecera, refrescar, colorDe, iniciales } from './kit.js';
 import { renderMejoras } from './mejoras.js';
-import { renderReuniones, llevarAReunion, nombreReunion, proxima, fechaCorta as fechaReu } from './reuniones.js';
+import { renderAgenda } from './agenda.js';
+import { renderReuniones, abrirReunion, llevarAReunion, nombreReunion, proxima, fechaCorta as fechaReu } from './reuniones.js';
 
 const PRIO = ['Normal', 'Importante', 'Urgente'];
 const AREAS = { aca: 'Académica', centro: 'Centro', conta: 'Contabilidad', pagos: 'Domiciliaciones y pagos' };
 const AREAS_DINERO = ['conta', 'pagos'];
 const ESTADOS = { pend: 'Pendiente', curso: 'En curso', hecha: 'Hecha' };
 const GRUPOS = [['venc', 'Vencidas'], ['hoy', 'Hoy'], ['sem', 'Próximos 7 días'], ['des', 'Más adelante'], ['sin', 'Sin fecha'], ['hecha', 'Hechas']];
-const S = { seccion: 'tareas', quien: 'todas', area: 'all', vista: 'lista', q: '', hechas: false, spec: null, sem: 0 };
+const S = { seccion: 'agenda', quien: 'todas', area: 'all', vista: 'lista', q: '', hechas: false, spec: null, sem: 0 };
 // filtros y vista elegidos: se recuerdan al refrescar la página (se leen una sola vez al abrir)
 let cargadoS = false;
 const guardaS = () => guardarV('tareas.S', { ...S });
 function cargaS() {
   const g = leerV('tareas.S', {}) || {};
-  if (['tareas', 'reuniones'].includes(g.seccion)) S.seccion = g.seccion;
+  if (['agenda', 'tareas', 'reuniones'].includes(g.seccion)) S.seccion = g.seccion;
   if (typeof g.quien === 'string') S.quien = g.quien;
   if (typeof g.area === 'string') S.area = g.area;
   if (VISTAS.some(([k]) => k === g.vista)) S.vista = g.vista;
@@ -76,8 +77,9 @@ const sel = (opciones, valor, extra = {}) => h('select', extra, opciones.map(([v
 export async function renderTareas(view, ctx) {
   if (!cargadoS) { cargaS(); cargadoS = true; }
   const ir = (seccion, q) => { S.seccion = seccion; if (q != null) { S.q = q; S.hechas = true; S.quien = 'todas'; S.area = 'all'; S.spec = null; } refrescar(); };
-  const conmutador = h('div', { class: 'segmented ac-conm', role: 'group', 'aria-label': 'Sección' }, [['tareas', 'Tareas'], ['reuniones', 'Reuniones'], ['mejoras', 'Mejoras software']].map(([k, l]) =>
+  const conmutador = h('div', { class: 'segmented ac-conm', role: 'group', 'aria-label': 'Sección' }, [['agenda', '📅 Agenda'], ['tareas', '✅ Tareas'], ['reuniones', '🤝 Reuniones'], ['mejoras', 'Mejoras software']].map(([k, l]) =>
     h('button', { class: 'seg-btn', type: 'button', dataset: { k }, 'aria-selected': String(S.seccion === k), onclick: () => ir(k) }, l)));
+  if (S.seccion === 'agenda') return renderAgenda(view, ctx, { conmutador, irTarea: (titulo) => ir('tareas', titulo), irReunion: (tipo, fecha, id) => { abrirReunion(tipo, fecha, id); ir('reuniones'); } });
   if (S.seccion === 'reuniones') return renderReuniones(view, ctx, { conmutador, verTarea: (titulo) => ir('tareas', titulo) });
   if (S.seccion === 'mejoras') return renderMejoras(view, ctx, { conmutador });
   return renderLista(view, ctx, conmutador);

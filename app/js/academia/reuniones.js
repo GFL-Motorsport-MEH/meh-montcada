@@ -35,6 +35,8 @@ export async function llevarAReunion(tipo, tarea) {
   await api.ins('ac_reunion_temas', { reunion_id: r.id, texto: tarea.titulo, tarea_id: tarea.id });
   return fecha;
 }
+// abre una reunión concreta (desde la Agenda)
+export function abrirReunion(tipo, fecha, id) { R.tipo = tipo; R.fecha = fecha; R.mes = fecha.slice(0, 7); if (tipo === 'otra') R.otraId = id; }
 export const nombreReunion = (tipo) => TIPOS[tipo]?.nombre || 'Reunión';
 
 export async function renderReuniones(view, ctx, { conmutador, verTarea } = {}) {
