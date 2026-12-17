@@ -10,6 +10,7 @@ import { crearGastos, moverGastosACentro, actualizarGasto, getListas, agrupar, g
 import { generarGastosDelMes } from './plantillas.js';
 import { abrirEscaner } from './escaner.js';
 import { abrirFactura, esArchivoSubido, botonSubirFactura, carpetaFacturaOD } from '../factura-archivo.js';
+import { esGastoB } from '../gasto-b.js';
 
 const POR_PAGINA = 100;
 const esVerdad = (v) => /^(true|1|x|verdadero|s[ií])$/i.test(String(v ?? '').trim());
@@ -334,6 +335,7 @@ export async function renderGastos(view, ctx) {
     const cmpCol = (k, a, b) => { const o = COLDEF[k].orden; const va = o(a), vb = o(b); return typeof va === 'string' ? va.localeCompare(vb, 'es', { sensitivity: 'base', numeric: true }) : va - vb; };
     const porPila = om.comparar(pila, cmpCol);
     return gastos.filter((g) => {
+      if (esGastoB(g)) return false; // efectivo sin factura: están en «Gastos B»
       if (!enCentro.has(g)) return false;
       if (f.estado === 'revisar' && g.revisado !== false) return false;
       if (f.estado === 'resaltados' && !g.resaltado) return false;
@@ -361,9 +363,11 @@ export async function renderGastos(view, ctx) {
   async function guardar(g, cambios, el) {
     el?.classList.add('saving');
     try {
+      const eraB = esGastoB(g);
       const nuevo = await actualizarGasto(g.id, cambios);
       Object.assign(g, nuevo);
       el?.classList.remove('saving');
+      if (!eraB && esGastoB(g)) { toast('Pagado en efectivo y sin factura: pasa a la hoja «Gastos B»'); ctx.refrescarResumen?.(); pintar(); return true; }
       if (el) { el.classList.add('saved'); setTimeout(() => el.classList.remove('saved'), 900); }
       actualizarTotales();
       if (['revisado', 'check_banca', 'fiscontal', 'link_factura', 'sin_factura', 'resaltado'].some((k) => k in cambios)) { ctx.refrescarResumen?.(); const tr = el?.closest('tr'); if (tr) { tr.className = ['clickable', ...clasesColor(g)].join(' '); tr.title = tituloColor(g) || ''; } }
@@ -551,13 +555,14 @@ export async function renderGastos(view, ctx) {
   let listaActual = [];
   function actualizarTotales() {
     const total = listaActual.reduce((s, g) => s + num(g.cantidad), 0);
-    titulo.textContent = `${listaActual.length} de ${gastos.length} gastos · total ${fmtEUR2(total)}`;
+    const generales = gastos.filter((g) => !esGastoB(g));
+    titulo.textContent = `${listaActual.length} de ${generales.length} gastos · total ${fmtEUR2(total)}`;
     // Pendiente de pago: gastos metidos y no marcados como pagados (los abonos, con importe negativo, restan)
     const sinPagar = (l) => l.filter((g) => !esVerdad(g.pago));
     const suma = (l) => l.reduce((a, g) => a + num(g.cantidad), 0);
-    const todos = sinPagar(ctx.filtrarCentro(gastos)), vista = sinPagar(listaActual);
+    const todos = sinPagar(ctx.filtrarCentro(generales)), vista = sinPagar(listaActual);
     pendPago.replaceChildren(h('strong', {}, `Falta por pagar: ${fmtEUR2(suma(todos))}`), ` en ${todos.length} ${todos.length === 1 ? 'gasto' : 'gastos'} sin marcar como pagados`,
-      vista.length !== todos.length || listaActual.length !== gastos.length ? ` · en la vista actual: ${fmtEUR2(suma(vista))} (${vista.length})` : '');
+      vista.length !== todos.length || listaActual.length !== generales.length ? ` · en la vista actual: ${fmtEUR2(suma(vista))} (${vista.length})` : '');
   }
 
   function pintar() {
@@ -593,6 +598,7 @@ export async function renderGastos(view, ctx) {
     gastos = gastos.filter((x) => x.id !== (viejo && viejo.id));
     if (nuevo.curso_id === curso.id) gastos.unshift(nuevo);
     else ctx.invalidar(nuevo.curso_id);
+    if (esGastoB(nuevo) && !esGastoB(viejo)) toast('Pagado en efectivo y sin factura: está en la hoja «Gastos B»');
     ctx.setGastos(curso.id, gastos);
     pintar();
   }
@@ -652,7 +658,8 @@ export async function renderGastos(view, ctx) {
     avisoRevision,
     h('div', { class: 'banner' }, h('span', {}, 'Los cambios de la tabla se guardan al salir de cada celda. ', h('strong', {}, 'Deshacer'), ' (arriba, o Ctrl+Z fuera de un campo) vuelve atrás el último cambio.')),
     h('div', { class: 'section-head' },
-      h('div', {}, h('h2', {}, `Gastos · ${curso.nombre}`), titulo, pendPago, btnUltimo),
+      h('div', {}, h('h2', {}, `Gastos · ${curso.nombre}`), titulo, pendPago, btnUltimo,
+        gastos.some(esGastoB) ? h('div', { class: 'count small muted' }, `Los pagos en efectivo sin factura (${gastos.filter(esGastoB).length} este curso) están aparte, en `, h('a', { href: '#/gastos_b' }, 'Gastos B'), '.') : null),
       h('div', { class: 'section-actions' },
         btnSuma,
         btnReg,

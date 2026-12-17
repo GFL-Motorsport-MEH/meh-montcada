@@ -2,6 +2,7 @@
 // conciliación gasto-pago resaltada, balance y resumen), extractos bancarios (PDF y N43, o N43 generado desde los movimientos importados),
 // comprobación de que no falta nada (con el detalle al dejar el ratón quieto sobre el icono), notas y registro de envíos.
 import { leerV, guardarV } from '../vista.js';
+import { sinGastosB } from '../gasto-b.js';
 import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, num, hoyISO } from '../ui.js';
 import * as db from '../db.js';
 import { registrarSeccion } from './control.js';
@@ -30,7 +31,8 @@ async function renderGestoria(cont, ctx) {
   if (!ctx.state.movGastos) ctx.state.movGastos = await db.getMovGastos();
   const gastosPorCurso = new Map();
   for (const c of ctx.state.cursosVisibles) gastosPorCurso.set(c.id, await ctx.gastos(c.id));
-  const todosGastos = () => [...gastosPorCurso.values()].flat();
+  // los «Gastos B» (efectivo sin factura) no se envían a la gestoría
+  const todosGastos = () => sinGastosB([...gastosPorCurso.values()].flat());
 
   // qué se envía: un mes, varios meses sueltos o un trimestre (se recuerda mientras la app está abierta)
   const sel = ctx.state.gestoriaSel || (ctx.state.gestoriaSel = { modo: 'mes', meses: [periodoAnterior()] });

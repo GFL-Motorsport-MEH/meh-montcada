@@ -1,4 +1,5 @@
 import { authHash } from './hash.js'; // debe ir el primero
+import { sinGastosB } from './gasto-b.js';
 import { h, clear, cargando, toast, hoyISO } from './ui.js';
 import { cargarOrdenes } from './orden-compartido.js';
 import { fijarUsuario } from './vista.js';
@@ -6,6 +7,7 @@ import { ordenAutomatico } from './tabla-auto.js';
 import * as db from './db.js';
 import { renderLogin, renderNuevaPassword, renderPendiente } from './views/auth.js';
 import { renderPanel } from './views/panel.js';
+import { renderGastosB } from './views/gastos-b.js';
 import { renderGastos } from './views/gastos.js';
 import { renderIngresos, ingresosConPagos } from './views/ingresos.js';
 import { renderUsuarios } from './views/usuarios.js';
@@ -127,6 +129,7 @@ let ultimoModulo = 'facturacion';
 const RUTAS = {
   panel: { titulo: 'Panel', render: renderPanel, modulo: 'facturacion', perm: 'fact' },
   gastos: { titulo: 'Gastos', render: renderGastos, modulo: 'facturacion', perm: 'fact' },
+  gastos_b: { titulo: 'Gastos B', render: renderGastosB, modulo: 'facturacion', perm: 'fact' },
   escaner: { titulo: 'Escáner', render: renderEscanerVista, modulo: 'facturacion', perm: 'escaner' },
   ingresos: { titulo: 'Ingresos', render: renderIngresos, modulo: 'facturacion', perm: 'fact' },
   balance: { titulo: 'Balance', render: renderBalance, modulo: 'facturacion', perm: 'fact' },
@@ -153,7 +156,7 @@ function puedeRuta(r) {
 }
 // primera pantalla de un módulo a la que este usuario puede entrar
 function primeraRuta(modulo) {
-  const orden = modulo === 'academia' ? TABS_ACADEMIA.map((t) => t[0]) : modulo === 'trabajadores' ? TABS_TRABAJADORES.map((t) => t[0]) : modulo === 'alumnos' ? TABS_ALUMNOS.map((t) => t[0]) : ['panel', 'gastos', 'escaner', 'ingresos', 'ac_pagos', 'ac_remesas', 'facturacion', 'balance', 'control', 'config', 'usuarios'];
+  const orden = modulo === 'academia' ? TABS_ACADEMIA.map((t) => t[0]) : modulo === 'trabajadores' ? TABS_TRABAJADORES.map((t) => t[0]) : modulo === 'alumnos' ? TABS_ALUMNOS.map((t) => t[0]) : ['panel', 'gastos', 'gastos_b', 'escaner', 'ingresos', 'ac_pagos', 'ac_remesas', 'facturacion', 'balance', 'control', 'config', 'usuarios'];
   return orden.find(puedeRuta) || null;
 }
 // Ingresos tiene dos sub-pestañas: Resumen de Pagos (la cuadrícula, que se rellena con los pagos marcados en Pagos) y Facturación.
@@ -253,7 +256,7 @@ const resumenEl = h('div', { class: 'mini-resumen', 'aria-label': 'Resumen de ga
 async function refrescarResumen() {
   if (!state.cursoId || !ctx.veAlgo('fact')) return;
   let l;
-  try { l = ctx.filtrarCentro(await ctx.gastos(state.cursoId)); } catch { return; }
+  try { l = sinGastosB(ctx.filtrarCentro(await ctx.gastos(state.cursoId))); } catch { return; } // los Gastos B van aparte
   const si = (v) => /^(true|1|x|verdadero|s[ií])$/i.test(String(v ?? '').trim());
   const datos = [
     ['revisar', 'Revisar', l.filter((g) => g.revisado === false).length, 'Añadidos por otra persona, pendientes de revisar'],
@@ -349,7 +352,7 @@ function colorearTabs() {
 alCambiarAjustes(() => { if (state.arrancado) colorearTabs(); });
 // pestañas de cada módulo que este usuario puede abrir (para elegir su color en Configuración)
 ctx.pestanasPorModulo = () => {
-  const fact = [['panel', 'Panel'], ['gastos', 'Gastos'], ['escaner', 'Escáner'], ['ingresos', 'Ingresos'], ...TABS_COBROS, ['balance', 'Balance'], ['control', 'Control'], ['config', 'Listados y datos'], ['usuarios', 'Usuarios']];
+  const fact = [['panel', 'Panel'], ['gastos', 'Gastos'], ['gastos_b', 'Gastos B'], ['escaner', 'Escáner'], ['ingresos', 'Ingresos'], ...TABS_COBROS, ['balance', 'Balance'], ['control', 'Control'], ['config', 'Listados y datos'], ['usuarios', 'Usuarios']];
   const pack = (m, lista) => ({ titulo: m.titulo, nombres: lista.filter(([id]) => puedeRuta(id)).map(([, n]) => n) });
   return [pack(MODULOS[0], fact), pack(MODULOS[1], TABS_ACADEMIA), pack(MODULOS[2], TABS_TRABAJADORES), pack(MODULOS[3], TABS_ALUMNOS)].filter((g) => g.nombres.length)
     .map((g, i, a) => (i === a.length - 1 ? { ...g, nombres: [...g.nombres, 'Configuración'] } : g));
@@ -448,7 +451,7 @@ function pintarTabsBase(actual) {
   if (ctx.soloEscaner()) { clear(tabsEl, tab('escaner', 'Escáner')); return; }
   const fact = ctx.veAlgo('fact');
   const badge = h('span', { class: 'tab-badge tab-badge-gastos', hidden: !state.pendientes, title: `${state.pendientes || 0} gastos pendientes de revisar` }, state.pendientes ? String(state.pendientes) : '');
-  clear(tabsEl, fact ? tab('panel', 'Panel') : null, fact ? h('a', { class: 'tab', href: '#/gastos', 'aria-current': actual === 'gastos' ? 'page' : false }, 'Gastos', badge) : null, ctx.veAlgo('escaner') ? tab('escaner', 'Escáner') : null,
+  clear(tabsEl, fact ? tab('panel', 'Panel') : null, fact ? h('a', { class: 'tab', href: '#/gastos', 'aria-current': actual === 'gastos' ? 'page' : false }, 'Gastos', badge) : null, fact ? tab('gastos_b', 'Gastos B') : null, ctx.veAlgo('escaner') ? tab('escaner', 'Escáner') : null,
     pestanaIngresos(actual), TABS_COBROS.filter(([id]) => puedeRuta(id)).map(([id, label]) => h('a', { class: 'tab', href: `#/${id}`, 'aria-current': subtabCobro(id, actual) ? 'page' : false }, label)),
     fact ? tab('balance', 'Balance') : null, fact ? tab('control', 'Control') : null, ctx.edita('fact') ? tab('config', 'Listados y datos') : null,
     ctx.esAdmin() ? tab('usuarios', 'Usuarios') : null, tab('ajustes', 'Configuración'));

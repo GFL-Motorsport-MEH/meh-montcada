@@ -17,7 +17,9 @@ def g(i, empresa, cant, f, **kw):
     r.update(kw); return r
 gastos = [g(1, "Acme SL", 100, "2026-11-05", nif="B123"), g(2, "Previntegral", 50, "2026-11-10", fiscontal="True", fiscontal_fecha="2026-12-01", factura_nr="P2026/15444"),
           g(3, "Luz Octubre SL", 80, "2026-10-20"), g(4, "Vieja Septiembre SL", 30, "2026-09-15"), g(5, "Sin Pago SL", 200, "2026-11-12", link_factura=None, sin_factura=False),
-          g(6, "Tarjeta Dic SL", 40, "2026-12-03")]
+          g(6, "Tarjeta Dic SL", 40, "2026-12-03"),
+          g(7, "Paula Efectivo B", 110, "2026-11-15", metodo_pago="Efectivo", sin_factura=True, link_factura=None, tipo="Nomina"),  # Gastos B: no va a la gestoría
+          g(8, "Ferreteria Caja SL", 45, "2026-11-16", metodo_pago="Efectivo")]  # efectivo CON factura: sí va
 mv = lambda i, f, c, imp, saldo, **kw: {"id": f"m{i}", "cuenta_id": "k1", "fecha": f, "fecha_valor": f, "concepto": c, "importe": imp, "saldo": saldo, "estado": "pendiente", "clave": f"c{i}", "centro_id": "cen-montcada", **kw}
 fx = {"cursos": [{"id": "cu1", "nombre": "2026.27", "fecha_inicio": "2026-09-01", "fecha_fin": "2027-08-31", "activo": True}],
       "categorias": [{"id": "c2", "nombre": "Material", "orden": 1}], "subcategorias": [{"id": "s2", "categoria_id": "c2", "nombre": "Libros", "orden": 1}],
@@ -161,6 +163,7 @@ try:
         check("Previntegral" not in emp, "el gasto ya enviado no está en el listado")
         check("Acme SL" in emp and "Luz Octubre SL" in emp and "Tarjeta Dic SL" in emp, "los gastos sin enviar de los 3 meses sí")
         check("Vieja Septiembre SL" not in emp, "el anterior al trimestre no está (hay que confirmarlo de nuevo)")
+        check("Paula Efectivo B" not in emp and "Ferreteria Caja SL" in emp, "los Gastos B (efectivo sin factura) no van a la gestoría; el efectivo con factura sí")
         leeme = z.read([n for n in nom if n.endswith("LEEME.txt")][0]).decode("utf-8")
         check("T4 2026" in leeme and "Gasto - Pago" in leeme, "LEEME del trimestre")
 

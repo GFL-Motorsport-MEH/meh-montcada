@@ -2,6 +2,7 @@
 import { h, clear, ajustarAncho, fmtEUR, fmtEUR2, fmtPct, num, MESES_BAL, MESES_BAL_CORTO, capitalizar, tituloCategoria, cargando, descargarCSV } from '../ui.js';
 import { calcularBalance, calcularSubcategorias, calcularInforme, calcularAnual, DIMENSIONES, GRUPOS_ING } from '../balance.js';
 import { vistaDatosInteres } from './notas-datos.js';
+import { sinGastosB, esGastoB } from '../gasto-b.js';
 import { barrasAgrupadas, barrasClasificadas, barrasConSigno, esEstrecho } from '../charts.js';
 
 const MODOS = [['curso', 'Balance del curso'], ['graficos', 'Gráficos'], ['subcat', 'Por subcategorías'], ['anual', 'Comparar cursos'], ['informe', 'Informes'], ['datos', 'Datos de interés']];
@@ -13,6 +14,9 @@ const suma = (a) => a.reduce((s, v) => s + v, 0);
 const n2 = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
 const n0 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' });
 let sinCentimos = pref('sinCent', false);
+// «Gastos B» (efectivo sin factura): cuentan en el balance; se pueden quitar para verlo sin ellos
+let conB = pref('conB', true);
+const filtroB = (lista) => (conB ? lista : sinGastosB(lista));
 const eur = (v) => (Math.abs(v) < 0.005 ? '—' : (sinCentimos ? n0 : n2).format(v));
 const signo = (v) => (v < -0.005 ? 'neg' : '');
 
@@ -121,7 +125,7 @@ async function vistaGraficos(ctx, curso, gastos, ingresos, isPct) {
   const datos = [];
   for (const c of ctx.state.cursosVisibles) {
     const [g0, i0] = await Promise.all([ctx.gastos(c.id), ctx.ingresosPagos(c.id, c.nombre)]);
-    const g = ctx.filtrarCentro(g0), i = ctx.ingresosDelCentro(i0);
+    const g = filtroB(ctx.filtrarCentro(g0)), i = ctx.ingresosDelCentro(i0);
     if (g.length || i.length) datos.push({ curso: c, a: calcularAnual(g, i, ctx.state.taxonomia) });
   }
   const el = h('div', { class: 'graficos-balance' },
@@ -169,7 +173,7 @@ async function vistaAnual(ctx) {
   const datos = [];
   for (const c of cursos) {
     const [g0, i0] = await Promise.all([ctx.gastos(c.id), ctx.ingresosPagos(c.id, c.nombre)]);
-    const g = ctx.filtrarCentro(g0), i = ctx.ingresosDelCentro(i0);
+    const g = filtroB(ctx.filtrarCentro(g0)), i = ctx.ingresosDelCentro(i0);
     if (g.length || i.length) datos.push({ curso: c, a: calcularAnual(g, i, ctx.state.taxonomia) });
   }
   const gruposIng = [...new Set(datos.flatMap((d) => [...d.a.ing.keys()]))];
@@ -214,7 +218,8 @@ export async function renderBalance(view, ctx) {
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const [g0, i0] = await Promise.all([ctx.gastos(curso.id), ctx.ingresosPagos(curso.id, curso.nombre)]);
-  const gastos = ctx.filtrarCentro(g0), ingresos = ctx.ingresosDelCentro(i0);
+  const gastosTodos = ctx.filtrarCentro(g0), ingresos = ctx.ingresosDelCentro(i0);
+  let gastos = filtroB(gastosTodos);
   let modo = pref('modo', 'curso');
   let isPct = pref('is', 0.25);
   let dim = pref('dim', 'categoria');
@@ -231,6 +236,7 @@ export async function renderBalance(view, ctx) {
   async function pintar() {
     pintarSeg();
     clear(cuerpo, cargando());
+    gastos = filtroB(gastosTodos);
     const ctrls = [];
     if (modo === 'curso') {
       const inp = h('input', { type: 'number', min: 0, max: 100, step: 1, value: Math.round(isPct * 100), class: 'input-corto', 'aria-label': 'Impuesto de Sociedades (%)' });
@@ -256,11 +262,14 @@ export async function renderBalance(view, ctx) {
       const chkC = h('input', { type: 'checkbox', checked: sinCentimos, onchange: () => { sinCentimos = chkC.checked; guardarPref('sinCent', sinCentimos); pintar(); } });
       ctrls.push(h('label', { class: 'check small' }, chkC, 'Sin céntimos'));
     }
+    const nB = gastosTodos.filter(esGastoB);
+    const chkB = h('input', { type: 'checkbox', checked: !conB, onchange: () => { conB = !chkB.checked; guardarPref('conB', conB); pintar(); } });
+    ctrls.push(h('label', { class: 'check small', title: `Quita del balance los pagos en efectivo sin factura (hoja «Gastos B»)${nB.length ? `: ${nB.length} este curso, ${fmtEUR2(nB.reduce((s0, g) => s0 + num(g.cantidad), 0))}` : ''}` }, chkB, 'Sin gastos B (efectivo sin factura)'));
     clear(controles, ctrls,
       actual.csv ? h('button', { class: 'btn', onclick: () => actual.csv() }, 'Exportar CSV') : null,
       h('button', { class: 'btn', onclick: () => window.print() }, 'Imprimir / PDF'));
     const centro = ctx.centroActual();
-    const titulo = (modo === 'anual' ? 'Balance anual · todos los cursos' : `${MODOS.find((m) => m[0] === modo)[1]} · ${curso.nombre}`) + (centro ? ` · ${ctx.tituloCentro(centro.nombre)}` : '');
+    const titulo = (modo === 'anual' ? 'Balance anual · todos los cursos' : `${MODOS.find((m) => m[0] === modo)[1]} · ${curso.nombre}`) + (centro ? ` · ${ctx.tituloCentro(centro.nombre)}` : '') + (conB ? '' : ' · sin gastos B');
     clear(cuerpo,
       actual.kpis ? h('div', { class: 'kpi-row kpi-4' }, actual.kpis.map(([l, v]) => h('div', { class: 'card kpi' }, h('div', { class: 'label' }, l), h('div', { class: 'value ' + (v < 0 ? 'critical' : '') }, fmtEUR(v))))) : null,
       h('div', { class: 'section-head' }, h('div', {}, h('h2', {}, titulo), h('div', { class: 'count' }, actual.nota, actual.csv ? ' Importes en €.' : ''))),
