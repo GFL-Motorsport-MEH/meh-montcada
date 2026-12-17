@@ -768,26 +768,60 @@ try:
         check(page.locator(".ac-ano-d.cole").count() == 2, "una vez validados salen en el calendario")
         page.screenshot(path=str(SHOTS / "ac_calendario_anual.png"), full_page=True)
         check("Días sin cole" not in page.locator(".ac-cal-cuerpo").inner_text(), "ya no hay lista «Días sin cole» debajo del calendario")
-        # talleres: cada nivel en un aula; un día de clase sin taller sale avisado; se edita un día y se apuntan materiales de la unidad
-        page.evaluate("""() => { const d = window.__mock.db; const m = d.ac_calendario_marcas[0]; const y = m.fecha.slice(0, 4);
-          const curso = m.curso_id; const T = ['arts','cooking','drama','science','writers'];
-          d.ac_calendario_marcas.push({ id: 'ic1', curso_id: curso, fecha: y + '-09-07', tipo: 'inicio_clases', nombre: 'Inicio' });
-          for (let n = 1; n <= 5; n++) d.ac_talleres_plan.push({ id: 'tp' + n, curso_id: curso, variante: 'academia', nivel: n, fecha: y + '-09-07', taller: T[n - 1], unidad: '1' }); }""")
+        # talleres: generar con el asistente, ficha de un taller (notas + lista de la compra), reunión y cambio que recalcula lo que viene detrás
+        import datetime as _dt
+        ycur = int(re.search(r"(\d{4})\.\d{2}", page.locator(".section-head h2").first.inner_text()).group(1))
+        lun = _dt.date(ycur, 9, 1) + _dt.timedelta(days=(7 - _dt.date(ycur, 9, 1).weekday()) % 7 + 7)  # 2º lunes de septiembre
+        page.evaluate("""(f) => { const d = window.__mock.db; d.ac_calendario_marcas.push({ id: 'ic1', curso_id: d.ac_calendario_marcas[0].curso_id, fecha: f, tipo: 'inicio_clases', nombre: 'Inicio' }); }""", lun.isoformat())
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         page.get_by_role("tab", name="🎨 Talleres").click(); page.wait_for_timeout(700)
-        check(page.locator(".ac-tall-tabla").count() >= 1 and page.locator(".ac-tall-chip", has_text="Arts").count() >= 1, "pestaña Talleres: todos los niveles por día con su taller")
-        check(page.locator(".ac-tall-tabla td.falta").count() > 0, "los días de clase sin taller apuntado salen marcados")
+        check(page.locator(".banner", has_text="todavía no tiene calendario de talleres").count() == 1, "talleres: si el curso no tiene calendario, se ofrece generarlo")
+        page.get_by_role("button", name="⚙️ Generar calendario de talleres").click(); page.wait_for_timeout(500)
+        dr = page.locator(".drawer").last
+        check(dr.locator("label.field", has_text="Comienzo de las clases").locator("input").input_value() == lun.isoformat(), "el asistente coge el comienzo de clases del calendario")
+        dr.locator("label.field", has_text="Edición de libros").locator("select").select_option("2")
+        hal = _dt.date(ycur, 10, 14); xmas = _dt.date(ycur, 12, 2)
+        hal = hal + _dt.timedelta(days=(2 - hal.weekday()) % 7); xmas = xmas + _dt.timedelta(days=(2 - xmas.weekday()) % 7)  # miércoles
+        dr.locator("label.field", has_text="Halloween empieza").locator("input").fill(hal.isoformat())
+        dr.locator("label.field", has_text="Christmas empieza").locator("input").fill(xmas.isoformat())
+        page.get_by_role("button", name="👁 Vista previa").click(); page.wait_for_timeout(400)
+        check(dr.locator(".ac-tall-prev tbody tr").count() == 5 and "Ningún día coinciden" in dr.locator(".ac-tall-prev").inner_text(), "vista previa: los 5 niveles sin coincidir en la misma aula")
+        page.get_by_role("button", name="Generar", exact=True).click(); page.wait_for_timeout(400)
+        page.locator(".overlay.modal-center").get_by_role("button", name="Seguir").click(); page.wait_for_timeout(1500)
+        pl = [x for x in db(page, "ac_talleres_plan") if x["variante"] == "academia"]
+        check(len(pl) > 500 and len({(x["fecha"], x["taller"]) for x in pl}) == len(pl), "se genera la rotación de los 5 niveles y nunca coinciden dos en la misma aula")
+        check(any(x["unidad"].endswith("/H") for x in pl) and any(x["unidad"].endswith("/C") for x in pl), "con unidades de Halloween y Christmas")
+        check([c["edicion"] for c in db(page, "ac_talleres_config")] == [2], "se guarda la configuración con la edición")
         page.get_by_role("tab", name="Level 1", exact=True).click(); page.wait_for_timeout(500)
-        check(page.locator(".ac-tall-d .ac-tall-chip").count() == 1 and page.locator(".ac-tall-unidades tbody tr").count() == 1, "vista de un nivel: calendario por meses y lista de unidades")
-        page.locator(".ac-tall-d.falta").first.click(); page.wait_for_timeout(300)
-        page.locator(".drawer select").first.select_option("cooking"); page.locator(".drawer input[type=text]").first.fill("1")
-        page.locator(".drawer").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(600)
-        check(len([x for x in db(page, "ac_talleres_plan") if x["nivel"] == 1]) == 2, "se apunta el taller de un día de un nivel")
-        page.locator(".ac-tall-unidades").get_by_role("button").first.click(); page.wait_for_timeout(300)
-        mat = page.locator(".drawer .ac-tall-mat").first
-        mat.locator("input").first.fill("Cartulinas"); mat.get_by_role("button", name="Añadir").click(); page.wait_for_timeout(400)
-        check(any(x["material"] == "Cartulinas" and x["unidad"] == "1" and x["nivel"] == 1 for x in db(page, "ac_taller_materiales")), "materiales de una unidad por taller")
-        page.locator(".drawer").get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(300)
+        page.locator(".ac-tall-unidades button.ac-tall-chip").first.click(); page.wait_for_timeout(400)
+        dr = page.locator(".drawer").last
+        dr.locator("summary", has_text="Añadir nota").click(); dr.locator(".ac-tall-add select").first.select_option("cuidado"); dr.locator(".ac-tall-add textarea").fill("Cuidado con la pintura de dedos")
+        dr.get_by_role("button", name="Añadir nota").click(); page.wait_for_timeout(400)
+        dr.locator("summary", has_text="Añadir a la lista").click(); dr.locator(".ac-tall-add.fila input[type=text]").first.fill("Cartulinas"); dr.get_by_role("button", name="Añadir", exact=True).click(); page.wait_for_timeout(400)
+        dr.locator(".ac-tall-mat-l input[type=checkbox]").first.check(); page.wait_for_timeout(400)
+        check(any(n["tipo"] == "cuidado" and n["edicion"] == 2 and n["nivel"] == 1 and n["unidad"] == "1" for n in db(page, "ac_taller_notas")), "notas de un taller (unidad + taller + nivel + edición)")
+        check(any(m["material"] == "Cartulinas" and m["edicion"] == 2 for m in db(page, "ac_taller_materiales")) and len(db(page, "ac_taller_compras")) == 1, "lista de la compra del taller y marcar comprado")
+        dr.get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(400)
+        page.get_by_role("tab", name="📋 Reunión").click(); page.wait_for_timeout(400)
+        page.locator(".ac-tall-reunion input[type=date]").fill(lun.isoformat()); page.locator(".ac-tall-reunion input[type=date]").dispatch_event("change"); page.wait_for_timeout(500)
+        check(page.locator(".ac-tall-grupo").count() == 10 and "Cartulinas" in page.locator(".ac-tall-compra").inner_text(), "reunión: los talleres de la semana elegida con notas y lista de la compra")
+        page.screenshot(path=str(SHOTS / "ac_talleres_reunion.png"), full_page=True)
+        page.get_by_role("tab", name="Level 2", exact=True).click(); page.wait_for_timeout(500)
+        f2 = (lun + _dt.timedelta(days=21)).isoformat()
+        antes = next(x for x in db(page, "ac_talleres_plan") if x["nivel"] == 2 and x["fecha"] == f2 and x["variante"] == "academia")
+        otro = next(t for t in ["arts", "cooking", "drama", "science", "writers"] if t != antes["taller"])
+        page.locator(f".ac-tall-d[data-fecha='{f2}']").click(); page.wait_for_timeout(400)
+        page.get_by_role("button", name=re.compile("Cambiar el")).click(); page.wait_for_timeout(400)
+        dr = page.locator(".drawer").last
+        dr.locator("select").first.select_option(otro); dr.locator("input[name=tall-modo][value=detras]").check()
+        dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(500)
+        rv = page.locator(".drawer").last
+        check(rv.locator(".ac-tall-choques").count() == 1, "al recalcular avisa de los días con el aula ocupada por otro nivel")
+        rv.get_by_role("button", name="Aplicar el cambio").click(); page.wait_for_timeout(300)
+        page.locator(".overlay.modal-center").get_by_role("button", name="Sí, cambiar").click(); page.wait_for_timeout(1200)
+        l2 = sorted([x for x in db(page, "ac_talleres_plan") if x["nivel"] == 2 and x["variante"] == "academia" and x["fecha"] >= f2], key=lambda x: x["fecha"])
+        check(l2[0]["taller"] == otro and l2[0]["unidad"] == antes["unidad"], "el día cambia de taller")
+        check(len({x["taller"] for x in l2[:12]}) >= 3, "y la rotación de detrás se recalcula (doble confirmación)")
         page.screenshot(path=str(SHOTS / "ac_talleres.png"), full_page=True)
         page.get_by_role("tab", name="Calendario del curso").click(); page.wait_for_timeout(500)
 

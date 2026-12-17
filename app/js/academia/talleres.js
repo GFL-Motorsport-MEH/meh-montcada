@@ -1,13 +1,17 @@
 // Calendario de TALLERES (pestaña de Calendario). Kids L1–L5: 5 talleres = 5 aulas. Cada día cada nivel está en un taller distinto
 // y van rotando por bloques (lunes–martes / miércoles–viernes); una unidad = los 5 talleres. /H = unidad de Halloween, /C = de Christmas.
-// Un festivo da el taller por hecho: la rotación no se mueve. Vistas: todos los niveles (día × nivel), un nivel (calendario por meses
-// con su lista de unidades y materiales) y la extraescolar de Elvira. Datos: ac_talleres_plan (día, nivel, taller, unidad) y
-// ac_taller_materiales (materiales de cada unidad y taller).
+// Un festivo da el taller por hecho: la rotación no se mueve. Las reglas están en talleres_motor.js.
+// Cada nivel dura 2 cursos: libros y materiales van por EDICIÓN (1 o 2). Lo que se apunta en cada taller (unidad + taller + nivel):
+// notas y lista de la compra, se guarda por edición y sirve para dentro de dos años.
+// Vistas: todos los niveles (día × nivel), un nivel (calendario por meses), la extraescolar de Elvira y «Reunión» (los talleres
+// de la semana que viene con sus notas y la lista de la compra, para la reunión de los martes).
+// «Generar calendario de talleres» crea el de un curso nuevo; un cambio a mano puede recalcular todo lo que viene detrás.
 import { leerV, guardarV } from '../vista.js';
 import { h, clear, cargando, toast, confirmar } from '../ui.js';
 import { supabase } from '../db.js';
 import * as api from './api.js';
-import { campo, sel, txt, drawer, guardarBoton } from './kit.js';
+import { campo, sel, txt, fecha, drawer, guardarBoton } from './kit.js';
+import { ORDEN, clasificador, bloques, generarNivel, generarExtraescolar, recalcularDesde, diferencias, pausasDesdeMarcas, iniciosEspeciales, esEspecial, dsem, lunesDe, sumar } from './talleres_motor.js';
 
 export const TALLERES = [
   ['arts', 'Arts & Crafts', '#e0709a'],
@@ -18,101 +22,184 @@ export const TALLERES = [
 ];
 const T = Object.fromEntries(TALLERES.map(([k, n, c]) => [k, { n, c, corto: n.split(' ')[0] }]));
 const NIVELES = [1, 2, 3, 4, 5];
-const VARIANTES = [['academia', 'Academia'], ['elvira', 'Extraescolar Elvira Cuyàs']];
-const TIPOS_MAT = [['pack', 'Welcome pack'], ['comprar', 'A comprar'], ['super', 'Súper (lista de la compra)'], ['aula', 'Ya hay en el aula']];
+const TIPOS_MAT = [['super', '🛒 Súper (lista de la compra)'], ['comprar', '🛍️ A comprar'], ['pack', '📦 Welcome pack'], ['aula', '🏫 Ya hay en el aula']];
+const TIPO_MAT = Object.fromEntries(TIPOS_MAT);
+const TIPOS_NOTA = [['nota', '📝 Nota'], ['cuidado', '⚠️ Cuidado con…'], ['cambio', '🔄 Cambio de material / pack']];
+const TIPO_NOTA = Object.fromEntries(TIPOS_NOTA);
 const SIN_CLASE = ['festivo', 'vacaciones', 'sin_clase', 'camp'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DSEM = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
+const DIAS = [['0', 'Lunes'], ['1', 'Martes'], ['2', 'Miércoles'], ['3', 'Jueves'], ['4', 'Viernes']];
 const aF = (s) => new Date(`${s}T00:00:00Z`);
-const iso = (d) => d.toISOString().slice(0, 10);
-const sumar = (s, n) => { const d = aF(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
-const dsem = (s) => (aF(s).getUTCDay() + 6) % 7;
 const corto = (s) => aF(s).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const hoyISO = () => iso(new Date(Date.now() - new Date().getTimezoneOffset() * 60000));
+const largo = (s) => aF(s).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const fechaHora = (s) => (s ? new Date(s).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const hoyISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const especial = (u) => (/\/H$/i.test(u || '') ? ' 🎃' : /\/C$/i.test(u || '') ? ' 🎄' : '');
-const err = (r) => { if (r.error) { toast(r.error.message, 'error'); return true; } return false; };
+const err = (r) => { if (r?.error) { toast(r.error.message, 'error'); return true; } return false; };
+const otraEd = (e) => (e === 1 ? 2 : 1);
 
 export async function vistaTalleres(ctx, curso, rango) {
   const editor = ctx.edita('ac_calendario');
   const [ini, fin] = rango;
   const raiz = h('div', { class: 'ac-tall' });
-  let vista = leerV('talleres.vista', 'todos'); // todos | 1..5 | elvira
-  let plan = []; let marcas = []; let materiales = [];
+  let vista = leerV('talleres.vista', 'todos'); // todos | 1..5 | elvira | reunion
+  let plan = []; let marcas = []; let materiales = []; let notas = []; let compras = new Set(); let conf = null;
+  const edicion = () => conf?.edicion || null;
   async function cargar() {
-    const [p, m, mat] = await Promise.all([
+    const [p, m, mat, no, co, cf] = await Promise.all([
       supabase.from('ac_talleres_plan').select('*').eq('curso_id', curso.id).order('fecha'),
       api.calendarioDias(curso.id).catch(() => []),
       supabase.from('ac_taller_materiales').select('*').order('orden'),
+      supabase.from('ac_taller_notas').select('*').order('created_at'),
+      supabase.from('ac_taller_compras').select('*').eq('curso_id', curso.id),
+      supabase.from('ac_talleres_config').select('*').eq('curso_id', curso.id).maybeSingle(),
     ]);
     if (p.error) throw new Error(p.error.message);
-    plan = p.data || []; marcas = m || []; materiales = mat.error ? [] : (mat.data || []);
+    plan = p.data || []; marcas = m || []; materiales = mat.error ? [] : (mat.data || []); notas = no.error ? [] : (no.data || []);
+    compras = new Set((co.error ? [] : (co.data || [])).map((x) => x.material_id)); conf = cf.error ? null : (cf.data || null);
   }
   const sinClase = (f) => marcas.some((m) => m.fecha === f && SIN_CLASE.includes(m.tipo));
   const motivo = (f) => marcas.filter((m) => m.fecha === f && SIN_CLASE.includes(m.tipo)).map((m) => m.nombre || m.tipo).join(' · ');
-  // del primer «comienzo de clases» al 30 de junio, como los días de clase del calendario
-  const primerDia = () => marcas.filter((m) => m.tipo === 'inicio_clases').map((m) => m.fecha).sort()[0] || plan[0]?.fecha || ini;
-  const finClases = () => { const f = `${Number(ini.slice(0, 4)) + 1}-06-30`; return f < fin ? f : fin; };
+  // del primer «comienzo de clases» al fin de clases (de la configuración) o al 30 de junio
+  const primerDia = () => conf?.config?.inicio || marcas.filter((m) => m.tipo === 'inicio_clases').map((m) => m.fecha).sort()[0] || plan[0]?.fecha || ini;
+  const finClases = () => { if (conf?.config?.fin) return conf.config.fin; const f = `${Number(ini.slice(0, 4)) + 1}-06-30`; return f < fin ? f : fin; };
   const lectivo = (f) => dsem(f) < 5 && f >= primerDia() && f <= finClases() && !sinClase(f);
   const de = (variante, nivel, f) => plan.find((x) => x.variante === variante && x.nivel === nivel && x.fecha === f);
   const chip = (x, { conNivel } = {}) => (x ? h('span', { class: 'ac-tall-chip', style: `--c:${T[x.taller]?.c || '#888'}`, title: `${T[x.taller]?.n || x.taller}${x.unidad ? ' · unidad ' + x.unidad : ''}${x.nota ? ' · ' + x.nota : ''}` },
     conNivel ? h('b', {}, `L${x.nivel} `) : null, T[x.taller]?.corto || x.taller, x.unidad ? h('small', {}, ` ${x.unidad}${especial(x.unidad)}`) : null) : null);
+  const clave = (nivel, unidad, taller, ed = edicion()) => (x) => x.edicion === ed && x.nivel === nivel && String(x.unidad) === String(unidad) && x.taller === taller;
+  const cuentaInfo = (nivel, unidad, taller) => notas.filter(clave(nivel, unidad, taller)).length + materiales.filter(clave(nivel, unidad, taller)).length;
 
-  // ---------- editar un día de un nivel ----------
+  // ---------- ficha de un taller (unidad + taller + nivel + edición): notas y lista de la compra ----------
+  function fichaTaller(nivel, unidad, taller, { alCambiar } = {}) {
+    const caja = h('div', { class: 'ac-tall-ficha' });
+    const ed = edicion();
+    const pintarF = () => {
+      if (!ed) { clear(caja, h('div', { class: 'small muted' }, 'Falta saber qué edición es este curso: indícalo en «⚙️ Generar calendario de talleres».')); return; }
+      const ns = notas.filter(clave(nivel, unidad, taller, ed));
+      const ms = materiales.filter(clave(nivel, unidad, taller, ed));
+      const otraN = notas.filter(clave(nivel, unidad, taller, otraEd(ed))).length + materiales.filter(clave(nivel, unidad, taller, otraEd(ed))).length;
+      const tipoN = sel(TIPOS_NOTA, 'nota', {}); const texto = h('textarea', { rows: 2, placeholder: 'Qué hay que tener en cuenta, cuidado con…, qué cambia en el pack…' });
+      const mat = txt('', { placeholder: 'Material' }); const cant = txt('', { placeholder: 'Cantidad', style: 'max-width:110px' }); const tipoM = sel(TIPOS_MAT, 'super', {});
+      clear(caja,
+        h('div', { class: 'ac-tall-sec' }, h('h4', {}, `📝 Notas · edición ${ed}`),
+          ns.length ? h('ul', { class: 'ac-tall-lista' }, ns.map((n) => h('li', { class: `nota-${n.tipo}` }, h('span', {}, h('span', { class: `pill ${n.tipo === 'cuidado' ? 'warn' : n.tipo === 'cambio' ? 'info' : 'off'}` }, TIPO_NOTA[n.tipo] || n.tipo), ' ', n.texto, h('span', { class: 'muted small' }, ` · ${fechaHora(n.created_at)}`)),
+            editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Borrar la nota', onclick: async () => { if (!await confirmar({ titulo: 'Borrar nota', texto: '¿Borrar esta nota?', ok: 'Borrar', peligro: true })) return; if (!err(await supabase.from('ac_taller_notas').delete().eq('id', n.id))) { notas = notas.filter((x) => x.id !== n.id); pintarF(); alCambiar?.(); } } }, '✕') : null)))
+            : h('div', { class: 'small muted' }, 'Sin notas.'),
+          editor ? h('details', { class: 'ac-tall-mas' }, h('summary', {}, '＋ Añadir nota'), h('div', { class: 'ac-tall-add' }, tipoN, texto, h('button', { class: 'btn small', type: 'button', onclick: async () => {
+            if (!texto.value.trim()) { toast('Escribe la nota.', 'error'); return; }
+            const r = await supabase.from('ac_taller_notas').insert({ edicion: ed, nivel, unidad: String(unidad), taller, curso_id: curso.id, tipo: tipoN.value, texto: texto.value.trim() }).select().single();
+            if (!err(r)) { notas.push(r.data); pintarF(); alCambiar?.(); }
+          } }, 'Añadir nota'))) : null),
+        h('div', { class: 'ac-tall-sec' }, h('h4', {}, `🛒 Lista de la compra y materiales · edición ${ed}`),
+          ms.length ? h('ul', { class: 'ac-tall-lista' }, ms.map((m) => h('li', {}, h('label', { class: 'ac-tall-mat-l' },
+            m.tipo !== 'aula' ? h('input', { type: 'checkbox', checked: compras.has(m.id), disabled: !editor, title: 'Comprado / preparado este curso', onchange: async (e) => {
+              const r = e.target.checked ? await supabase.from('ac_taller_compras').insert({ material_id: m.id, curso_id: curso.id }) : await supabase.from('ac_taller_compras').delete().eq('material_id', m.id).eq('curso_id', curso.id);
+              if (err(r)) { e.target.checked = !e.target.checked; return; } if (e.target.checked) compras.add(m.id); else compras.delete(m.id); pintarF(); alCambiar?.();
+            } }) : h('span', { class: 'ac-tall-sin' }),
+            h('span', { class: compras.has(m.id) ? 'tachado' : '' }, m.material, m.cantidad ? h('span', { class: 'muted' }, ` · ${m.cantidad}`) : null), ' ', h('span', { class: 'pill off' }, TIPO_MAT[m.tipo] || m.tipo)),
+            editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Quitar de la lista', onclick: async () => { if (!err(await supabase.from('ac_taller_materiales').delete().eq('id', m.id))) { materiales = materiales.filter((x) => x.id !== m.id); pintarF(); alCambiar?.(); } } }, '✕') : null)))
+            : h('div', { class: 'small muted' }, 'Sin materiales apuntados.'),
+          editor ? h('details', { class: 'ac-tall-mas' }, h('summary', {}, '＋ Añadir a la lista'), h('div', { class: 'ac-tall-add fila' }, mat, cant, tipoM, h('button', { class: 'btn small', type: 'button', onclick: async () => {
+            if (!mat.value.trim()) { toast('Escribe el material.', 'error'); return; }
+            const r = await supabase.from('ac_taller_materiales').insert({ edicion: ed, nivel, unidad: String(unidad), taller, material: mat.value.trim(), cantidad: cant.value.trim() || null, tipo: tipoM.value, orden: ms.length + 1 }).select().single();
+            if (!err(r)) { materiales.push(r.data); pintarF(); alCambiar?.(); }
+          } }, 'Añadir'))) : null),
+        otraN ? h('details', { class: 'small' }, h('summary', {}, `Ver lo apuntado en la edición ${otraEd(ed)} (${otraN})`),
+          h('ul', { class: 'ac-tall-lista muted' }, notas.filter(clave(nivel, unidad, taller, otraEd(ed))).map((n) => h('li', {}, `${TIPO_NOTA[n.tipo] || n.tipo}: ${n.texto}`)),
+            materiales.filter(clave(nivel, unidad, taller, otraEd(ed))).map((m) => h('li', {}, `${m.material}${m.cantidad ? ' · ' + m.cantidad : ''} (${TIPO_MAT[m.tipo] || m.tipo})`)))) : null);
+    };
+    pintarF();
+    return caja;
+  }
+  const diasDe = (nivel, unidad, taller) => plan.filter((x) => x.variante === 'academia' && x.nivel === nivel && String(x.unidad) === String(unidad) && x.taller === taller).map((x) => x.fecha);
+  const tramos = (fs) => { const out = []; for (const f of fs) { const u = out.at(-1); if (u && (sumar(u[1], 1) === f || (dsem(u[1]) === 4 && sumar(u[1], 3) === f))) u[1] = f; else out.push([f, f]); } return out.map(([a, b]) => (a === b ? corto(a) : `${corto(a)} – ${corto(b)}`)).join(', '); };
+
+  function abrirTaller(variante, nivel, f) {
+    const x = de(variante, nivel, f);
+    if (!x) { editarDia(variante, nivel, f); return; }
+    const d = drawer({ titulo: `Level ${nivel} · unidad ${x.unidad || '—'}${especial(x.unidad)} · ${T[x.taller]?.n || x.taller}`, ancho: 640, onCerrar: () => pintarCuerpo() });
+    d.cuerpo.append(h('div', { class: 'ac-fila' }, chip(x, { conNivel: true }), h('span', { class: 'small muted' }, `Días: ${tramos(diasDe(nivel, x.unidad, x.taller)) || corto(f)}`)),
+      x.nota ? h('div', { class: 'small' }, `Nota del día: ${x.nota}`) : null,
+      fichaTaller(nivel, x.unidad, x.taller));
+    d.pie.append(editor ? h('button', { class: 'btn', type: 'button', onclick: () => { d.cerrar(); editarDia(variante, nivel, f); } }, `✏️ Cambiar el ${corto(f)}`) : h('span'), h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar'));
+  }
+
+  // ---------- cambiar un día (y, si se quiere, recalcular lo que viene detrás) ----------
   function editarDia(variante, nivel, f) {
     if (!editor) return;
     const x = de(variante, nivel, f);
-    const d = drawer({ titulo: `Level ${nivel} · ${aF(f).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}`, ancho: 420 });
+    const nc = conf?.config?.niveles?.find((n) => Number(n.nivel) === nivel);
+    const puedeRecalc = variante === 'academia' && !!nc && !!conf?.config?.inicio;
+    const d = drawer({ titulo: `Level ${nivel}${variante !== 'academia' ? ' (Elvira)' : ''} · ${largo(f)}`, ancho: 480 });
     const F = { taller: sel(TALLERES.map(([k, n]) => [k, n]), x?.taller || '', { vacio: '— Sin taller —' }), unidad: txt(x?.unidad || '', { placeholder: 'p. ej. 5, 12/H, 13/C' }), nota: txt(x?.nota || '', { placeholder: 'Opcional' }) };
-    // ese día, qué aulas tienen ya los otros niveles (para no repetir aula)
+    const modo = (v, etiqueta, desc, dis) => h('label', { class: 'ac-tall-modo' + (dis ? ' muted' : '') }, h('input', { type: 'radio', name: 'tall-modo', value: v, checked: v === 'dia', disabled: !!dis }), h('span', {}, h('b', {}, etiqueta), h('br'), h('span', { class: 'small muted' }, desc)));
     const otros = NIVELES.filter((n) => n !== nivel).map((n) => de(variante, n, f)).filter(Boolean);
     d.cuerpo.append(sinClase(f) ? h('div', { class: 'banner warn small' }, `Ese día no hay clase en el calendario (${motivo(f)}).`) : null,
-      h('div', { class: 'form-section' }, campo('Taller (aula)', F.taller, { full: true }), campo('Unidad', F.unidad), campo('Nota', F.nota)),
-      otros.length ? h('div', { class: 'small muted' }, 'Ese día: ', otros.map((o) => chip(o, { conNivel: true }))) : null);
-    d.pie.append(x ? h('button', { class: 'btn ghost', type: 'button', onclick: async () => { if (!err(await supabase.from('ac_talleres_plan').delete().eq('id', x.id))) { d.cerrar(); await repintar(); } } }, 'Quitar') : h('span'),
-      guardarBoton('Guardar', async () => {
-        if (!F.taller.value) { toast('Elige el taller (o pulsa «Quitar»).', 'error'); return; }
-        const choque = otros.find((o) => o.taller === F.taller.value);
-        if (choque && !await confirmar({ titulo: 'Aula repetida', texto: `Ese día Level ${choque.nivel} ya está en ${T[choque.taller].n}. ¿Guardar igualmente?`, ok: 'Guardar' })) return;
-        const fila = { curso_id: curso.id, variante, nivel, fecha: f, taller: F.taller.value, unidad: F.unidad.value.trim() || null, nota: F.nota.value.trim() || null };
-        if (!err(await supabase.from('ac_talleres_plan').upsert(fila, { onConflict: 'curso_id,variante,nivel,fecha' }))) { toast('Guardado'); d.cerrar(); await repintar(); }
-      }));
-  }
-
-  // ---------- materiales de una unidad (por taller) ----------
-  function editarMateriales(nivel, unidad) {
-    const d = drawer({ titulo: `Materiales · Level ${nivel} · unidad ${unidad}${especial(unidad)}`, ancho: 620 });
-    const caja = h('div');
-    const pintarM = () => clear(caja, TALLERES.map(([k, n, c]) => {
-      const l = materiales.filter((m) => m.nivel === nivel && m.unidad === unidad && m.taller === k);
-      const mat = txt('', { placeholder: 'Material' }); const cant = txt('', { placeholder: 'Cantidad' }); const tipo = sel(TIPOS_MAT, 'comprar', {});
-      return h('div', { class: 'form-section ac-tall-mat', style: `--c:${c}` }, h('h3', {}, n),
-        l.length ? h('ul', { class: 'ac-tall-lista' }, l.map((m) => h('li', {}, h('span', {}, m.material, m.cantidad ? h('span', { class: 'muted' }, ` · ${m.cantidad}`) : null, ' ', h('span', { class: `pill ${m.tipo === 'pack' ? 'ok' : m.tipo === 'aula' ? 'off' : 'warn'}` }, (TIPOS_MAT.find((t) => t[0] === m.tipo) || [0, m.tipo])[1])),
-          editor ? h('button', { class: 'btn small ghost', type: 'button', title: 'Quitar', onclick: async () => { if (!err(await supabase.from('ac_taller_materiales').delete().eq('id', m.id))) { materiales = materiales.filter((x) => x.id !== m.id); pintarM(); } } }, '✕') : null)))
-          : h('div', { class: 'small muted' }, 'Sin materiales apuntados.'),
-        editor ? h('div', { class: 'ac-fila' }, mat, cant, tipo, h('button', { class: 'btn small', type: 'button', onclick: async () => {
-          if (!mat.value.trim()) { toast('Escribe el material.', 'error'); return; }
-          const r = await supabase.from('ac_taller_materiales').insert({ nivel, unidad, taller: k, material: mat.value.trim(), cantidad: cant.value.trim() || null, tipo: tipo.value, orden: l.length + 1 }).select().single();
-          if (!err(r)) { materiales.push(r.data); pintarM(); }
-        } }, 'Añadir')) : null);
+      h('div', { class: 'form-section' }, campo('Taller (aula)', F.taller, { full: true }), campo('Unidad', F.unidad), campo('Nota del día', F.nota)),
+      otros.length ? h('div', { class: 'small muted' }, 'Ese día: ', otros.map((o) => chip(o, { conNivel: true }))) : null,
+      h('div', { class: 'form-section' }, h('h4', {}, '¿Qué cambia?'),
+        modo('dia', 'Solo este día', 'El resto del calendario se queda igual.'),
+        modo('detras', 'Este día y todo lo que viene detrás', puedeRecalc ? `Level ${nivel} sigue la rotación desde aquí hasta final de curso (Halloween y Christmas en sus fechas). Te enseño los cambios y los problemas de aulas antes de guardar.` : 'Solo se puede con el calendario generado desde «⚙️ Generar calendario de talleres» (y no en Elvira).', !puedeRecalc)));
+    d.pie.append(x ? h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
+      if (!await confirmar({ titulo: 'Quitar el taller', texto: `¿Quitar el taller del ${corto(f)} de Level ${nivel}? Solo ese día.`, ok: 'Quitar', peligro: true })) return;
+      if (!err(await supabase.from('ac_talleres_plan').delete().eq('id', x.id))) { d.cerrar(); await repintar(); }
+    } }, 'Quitar') : h('span'),
+    guardarBoton('Guardar', async () => {
+      if (!F.taller.value) { toast('Elige el taller (o pulsa «Quitar»).', 'error'); return; }
+      const m = d.cuerpo.querySelector('input[name=tall-modo]:checked')?.value || 'dia';
+      if (m === 'detras') { await revisarRecalculo(nivel, f, F.taller.value, F.unidad.value.trim(), F.nota.value.trim(), () => d.cerrar()); return; }
+      const choque = otros.find((o) => o.taller === F.taller.value);
+      if (choque && !await confirmar({ titulo: 'Aula ocupada', texto: `Ese día Level ${choque.nivel} ya está en ${T[choque.taller].n}. ¿Guardar igualmente?`, ok: 'Guardar' })) return;
+      const fila = { curso_id: curso.id, variante, nivel, fecha: f, taller: F.taller.value, unidad: F.unidad.value.trim() || null, nota: F.nota.value.trim() || null };
+      if (!err(await supabase.from('ac_talleres_plan').upsert(fila, { onConflict: 'curso_id,variante,nivel,fecha' }))) { toast('Guardado'); d.cerrar(); await repintar(); }
     }));
-    pintarM();
-    d.cuerpo.append(h('p', { class: 'small muted' }, 'Lo que hace falta en cada taller de esta unidad: lo que viene en el welcome pack, lo que hay que comprar o la lista del súper (Cooking). Sirve para todos los cursos.'), caja);
-    d.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar'));
   }
 
-  // ---------- lista de la compra de las próximas semanas ----------
-  function listaCompra() {
-    const d = drawer({ titulo: 'Materiales de las próximas 2 semanas', ancho: 620 });
-    const desde = hoyISO(); const hasta = sumar(desde, 14);
-    const usos = new Map(); // nivel|unidad|taller -> primera fecha
-    for (const x of plan) if (x.variante === 'academia' && x.fecha >= desde && x.fecha <= hasta && x.unidad) { const k = `${x.nivel}|${x.unidad}|${x.taller}`; if (!usos.has(k) || usos.get(k) > x.fecha) usos.set(k, x.fecha); }
-    const filas = [...usos.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([k, f]) => { const [nv, u, t] = k.split('|'); return { f, nivel: Number(nv), unidad: u, taller: t, mats: materiales.filter((m) => m.nivel === Number(nv) && m.unidad === u && m.taller === t && m.tipo !== 'aula') }; });
-    const con = filas.filter((x) => x.mats.length);
-    d.cuerpo.append(h('p', { class: 'small muted' }, `Del ${corto(desde)} al ${corto(hasta)}: cada nivel, unidad y taller que empieza, con sus materiales (sin los que ya hay en el aula).`),
-      con.length ? con.map((x) => h('div', { class: 'form-section' }, h('div', { class: 'ac-fila' }, h('b', {}, corto(x.f)), chip({ nivel: x.nivel, taller: x.taller, unidad: x.unidad }, { conNivel: true })),
-        h('ul', { class: 'ac-tall-lista' }, x.mats.map((m) => h('li', {}, `${m.material}${m.cantidad ? ' · ' + m.cantidad : ''} `, h('span', { class: 'pill warn' }, (TIPOS_MAT.find((t) => t[0] === m.tipo) || [0, m.tipo])[1]))))))
-        : h('p', { class: 'muted' }, filas.length ? `En estas fechas hay ${filas.length} unidades/talleres, pero todavía no tienen materiales apuntados. Apúntalos desde la vista de cada nivel («Materiales»).` : 'No hay talleres en estas fechas.'));
-    d.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar'));
+  async function revisarRecalculo(nivel, f, taller, unidad, nota, cerrarEdicion) {
+    const cfg = conf.config; const nc = cfg.niveles.find((n) => Number(n.nivel) === nivel);
+    const tipo = clasificador(cfg, marcas); const bl = bloques(cfg, tipo);
+    const actual = plan.filter((x) => x.variante === 'academia' && x.nivel === nivel);
+    const asig = new Map();
+    const r = recalcularDesde(cfg, bl, nc, actual, f, taller, unidad, { asignacion: asig });
+    if (r.error) { toast(r.error, 'error'); return; }
+    if (!r.filas.length) { toast('No hay días de clase a partir de esa fecha.', 'error'); return; }
+    const nuevas = r.filas.map(({ bloque, ...x }) => ({ ...x, nota: x.fecha === f ? (nota || null) : (actual.find((a) => a.fecha === x.fecha)?.nota || null) })); // eslint-disable-line no-unused-vars
+    const dif = diferencias(actual.filter((x) => x.fecha >= f), nuevas);
+    // problemas de aulas: otro nivel en el mismo taller el mismo día
+    const choques = nuevas.map((n) => ({ n, o: plan.find((o) => o.variante === 'academia' && o.nivel !== nivel && o.fecha === n.fecha && o.taller === n.taller) })).filter((c) => c.o);
+    // Elvira: los días que ya tiene ese nivel pasan al taller del bloque lunes–martes de esa semana
+    const bi0 = bl.findIndex((b) => b.dias.includes(f) || b.desde > f);
+    const bloqueDe = (g) => bl.findIndex((b) => b.dias.includes(g));
+    const elv = plan.filter((x) => x.variante !== 'academia' && x.nivel === nivel && x.fecha >= f).map((x) => {
+      const lunes = lunesDe(x.fecha); const lm = bloqueDe(lunes) >= 0 ? bloqueDe(lunes) : bloqueDe(sumar(lunes, 1));
+      const a = (lm >= bi0 && asig.get(lm)) || asig.get(bloqueDe(x.fecha)); return a && (a.taller !== x.taller || a.unidad !== x.unidad) ? { ...x, taller: a.taller, unidad: a.unidad } : null;
+    }).filter(Boolean);
+    const total = dif.cambian.length + dif.nuevos.length + dif.quitar.length;
+    if (!total && !elv.length) { toast('Con ese cambio todo queda igual que ahora.'); return; }
+    const fin1 = nuevas.at(-1);
+    const d = drawer({ titulo: `Revisar el cambio · Level ${nivel} desde el ${corto(f)}`, ancho: 640 });
+    d.cuerpo.append(
+      h('p', {}, `Se cambian ${dif.cambian.length} días`, dif.nuevos.length ? `, se añaden ${dif.nuevos.length}` : '', dif.quitar.length ? ` y se quitan ${dif.quitar.length}` : '', ` de Level ${nivel}. El curso acabaría en `, chip(fin1), ` (${corto(fin1.fecha)}).`),
+      nc.ultima && !esEspecial(fin1.unidad) && Number(fin1.unidad) !== Number(nc.ultima) ? h('div', { class: 'banner warn small' }, `⚠ El libro acaba en la unidad ${nc.ultima} y con este cambio el curso acaba en la unidad ${fin1.unidad}.`) : null,
+      choques.length ? h('div', { class: 'banner error small ac-tall-choques' }, h('b', {}, `⚠ ${choques.length} días con el aula ocupada por otro nivel: `), choques.slice(0, 12).map((c) => `${corto(c.n.fecha)} ${T[c.n.taller].corto} (Level ${c.o.nivel})`).join(' · '), choques.length > 12 ? '…' : '',
+        h('div', {}, 'Habría que mover también esos niveles, o hacer el cambio solo en este día.')) : h('div', { class: 'banner ok small' }, '✓ Ningún otro nivel coincide en la misma aula.'),
+      elv.length ? h('div', { class: 'small' }, `También se actualizan ${elv.length} días de la extraescolar de Elvira de Level ${nivel}.`) : null,
+      h('table', { class: 'ac-tall-tabla' }, h('thead', {}, h('tr', {}, h('th', {}, 'Día'), h('th', {}, 'Antes'), h('th', {}, 'Después'))),
+        h('tbody', {}, [...dif.cambian.map((c) => [c.antes.fecha, c.antes, c.despues]), ...dif.nuevos.map((n) => [n.fecha, null, n]), ...dif.quitar.map((q) => [q.fecha, q, null])].sort((a, b) => a[0].localeCompare(b[0])).slice(0, 40)
+          .map(([g, a, b]) => h('tr', {}, h('td', {}, `${DSEM[dsem(g)]} ${corto(g)}`), h('td', {}, a ? chip(a) : '—'), h('td', {}, b ? chip(b) : '—'))))),
+      total > 40 ? h('div', { class: 'small muted' }, `… y ${total - 40} más.`) : null);
+    d.pie.append(h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cancelar'), guardarBoton('Aplicar el cambio', async () => {
+      if (!await confirmar({ titulo: '¿Seguro?', texto: `Se van a cambiar ${total} días de Level ${nivel} a partir del ${corto(f)}${elv.length ? ` y ${elv.length} de Elvira` : ''}${choques.length ? `, y quedarán ${choques.length} días con el aula ocupada por otro nivel` : ''}. No se puede deshacer de golpe.`, ok: 'Sí, cambiar', peligro: true })) return;
+      const filas = [...dif.cambian.map((c) => c.despues), ...dif.nuevos, ...nuevas.filter((n) => n.fecha === f)].map((x) => ({ curso_id: curso.id, variante: 'academia', nivel, fecha: x.fecha, taller: x.taller, unidad: x.unidad, nota: x.nota ?? null }));
+      const unicos = [...new Map(filas.map((x) => [x.fecha, x])).values()];
+      for (let i = 0; i < unicos.length; i += 300) if (err(await supabase.from('ac_talleres_plan').upsert(unicos.slice(i, i + 300), { onConflict: 'curso_id,variante,nivel,fecha' }))) return;
+      const ids = dif.quitar.map((q) => q.id).filter(Boolean);
+      for (let i = 0; i < ids.length; i += 200) if (err(await supabase.from('ac_talleres_plan').delete().in('id', ids.slice(i, i + 200)))) return;
+      if (elv.length && err(await supabase.from('ac_talleres_plan').upsert(elv.map((x) => ({ curso_id: curso.id, variante: x.variante, nivel, fecha: x.fecha, taller: x.taller, unidad: x.unidad, nota: x.nota ?? null })), { onConflict: 'curso_id,variante,nivel,fecha' }))) return;
+      toast(`Cambiados ${total} días`); d.cerrar(); cerrarEdicion?.(); await repintar();
+    }));
   }
 
   // ---------- vista: todos los niveles (una fila por día de clase) ----------
@@ -130,7 +217,9 @@ export async function vistaTalleres(ctx, curso, rango) {
           return h('tr', { class: (f === hoy ? 'hoy ' : '') + (sinClase(f) ? 'fiesta' : '') },
             h('td', { class: 'ac-tall-f' }, `${DSEM[dsem(f)]} ${Number(f.slice(8))}`),
             NIVELES.map((n) => { const x = de(variante, n, f); const falta = !x && lectivo(f) && variante === 'academia';
-              return h('td', { class: (falta ? 'falta' : '') + (x && repetidas.has(x.taller) ? ' choque' : '') + (editor ? ' clic' : ''), title: falta ? 'Día de clase sin taller apuntado' : (sinClase(f) ? motivo(f) : ''), onclick: editor ? () => editarDia(variante, n, f) : null }, x ? chip(x) : (sinClase(f) ? h('small', { class: 'muted' }, '—') : falta ? '⚠' : ''));
+              const info = x ? cuentaInfo(n, x.unidad, x.taller) : 0;
+              return h('td', { class: (falta ? 'falta' : '') + (x && repetidas.has(x.taller) ? ' choque' : '') + (x || editor ? ' clic' : ''), title: falta ? 'Día de clase sin taller apuntado' : (sinClase(f) ? motivo(f) : ''), onclick: x || editor ? () => abrirTaller(variante, n, f) : null },
+                x ? chip(x) : (sinClase(f) ? h('small', { class: 'muted' }, '—') : falta ? '⚠' : ''), info ? h('span', { class: 'ac-tall-info', title: 'Tiene notas o lista de la compra' }, '•') : null);
             }));
         }))))));
   }
@@ -138,8 +227,8 @@ export async function vistaTalleres(ctx, curso, rango) {
   // ---------- vista: un nivel (calendario por meses + unidades) ----------
   function vistaNivel(variante, nivel) {
     const filas = plan.filter((x) => x.variante === variante && x.nivel === nivel);
-    const meses = [];
-    for (let y = Number(primerDia().slice(0, 4)), m = Number(primerDia().slice(5, 7)) - 1; `${y}-${String(m + 1).padStart(2, '0')}` <= finClases().slice(0, 7); m++) { if (m > 11) { m = 0; y++; } meses.push([y, m]); if (meses.length > 12) break; }
+    const meses = []; const p0 = primerDia(); const fF = finClases();
+    for (let y = Number(p0.slice(0, 4)), m = Number(p0.slice(5, 7)) - 1; meses.length < 12; m++) { if (m > 11) { m = 0; y++; } if (`${y}-${String(m + 1).padStart(2, '0')}` > fF.slice(0, 7)) break; meses.push([y, m]); }
     const hoy = hoyISO();
     const mes = ([y, m]) => {
       const p = `${y}-${String(m + 1).padStart(2, '0')}`; const nDias = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
@@ -147,21 +236,20 @@ export async function vistaTalleres(ctx, curso, rango) {
       for (let dd = 1; dd <= nDias; dd++) {
         const f = `${p}-${String(dd).padStart(2, '0')}`; const x = filas.find((r) => r.fecha === f); const ds = dsem(f);
         const falta = !x && lectivo(f) && variante === 'academia';
-        celdas.push(h('div', { class: 'ac-tall-d' + (ds >= 5 ? ' fin' : '') + (f === hoy ? ' hoy' : '') + (sinClase(f) ? ' fiesta' : '') + (falta ? ' falta' : '') + (editor && ds < 5 ? ' clic' : ''),
-          title: sinClase(f) ? motivo(f) : (falta ? 'Día de clase sin taller apuntado' : ''), onclick: editor && ds < 5 ? () => editarDia(variante, nivel, f) : null },
-          h('span', { class: 'ac-tall-n' }, String(dd)), x ? chip(x) : (sinClase(f) && ds < 5 ? h('small', { class: 'muted ac-tall-fest' }, motivo(f).slice(0, 18)) : null)));
+        const clic = ds < 5 && (x || editor);
+        celdas.push(h('div', { 'data-fecha': f, class: 'ac-tall-d' + (ds >= 5 ? ' fin' : '') + (f === hoy ? ' hoy' : '') + (sinClase(f) ? ' fiesta' : '') + (falta ? ' falta' : '') + (clic ? ' clic' : ''),
+          title: sinClase(f) ? motivo(f) : (falta ? 'Día de clase sin taller apuntado' : ''), onclick: clic ? () => abrirTaller(variante, nivel, f) : null },
+          h('span', { class: 'ac-tall-n' }, String(dd), x && cuentaInfo(nivel, x.unidad, x.taller) ? h('span', { class: 'ac-tall-info' }, ' •') : null), x ? chip(x) : (sinClase(f) && ds < 5 ? h('small', { class: 'muted ac-tall-fest' }, motivo(f).slice(0, 18)) : null)));
       }
       return h('div', { class: 'card ac-tall-mesn' }, h('h3', {}, `${MESES[m]} ${y}`), h('div', { class: 'ac-tall-sem' }, DSEM.map((x) => h('span', {}, x))), h('div', { class: 'ac-tall-dias' }, celdas));
     };
-    // unidades: en orden de aparición, con fechas y talleres
     const unidades = [];
-    for (const x of filas) { if (!x.unidad) continue; let u = unidades.find((z) => z.u === x.unidad); if (!u) { u = { u: x.unidad, desde: x.fecha, hasta: x.fecha, t: new Map() }; unidades.push(u); } u.hasta = x.fecha; if (!u.t.has(x.taller)) u.t.set(x.taller, [x.fecha, x.fecha]); else u.t.get(x.taller)[1] = x.fecha; }
-    const nMat = (u) => materiales.filter((m) => m.nivel === nivel && m.unidad === u).length;
-    const listaU = h('div', { class: 'card ac-tall-unidades' }, h('h3', { class: 'sub-titulo' }, `Unidades de Level ${nivel}`),
-      unidades.length ? h('table', { class: 'ac-tall-tabla' }, h('thead', {}, h('tr', {}, h('th', {}, 'Unidad'), h('th', {}, 'Fechas'), h('th', {}, 'Talleres'), h('th', {}, 'Materiales'))),
+    for (const x of filas) { if (!x.unidad) continue; let u = unidades.find((z) => z.u === x.unidad); if (!u) { u = { u: x.unidad, desde: x.fecha, hasta: x.fecha, t: new Map() }; unidades.push(u); } u.hasta = x.fecha; if (!u.t.has(x.taller)) u.t.set(x.taller, x.fecha); }
+    const listaU = h('div', { class: 'card ac-tall-unidades' }, h('h3', { class: 'sub-titulo' }, `Unidades de Level ${nivel}`, edicion() ? ` · edición ${edicion()}` : ''),
+      unidades.length ? h('table', { class: 'ac-tall-tabla' }, h('thead', {}, h('tr', {}, h('th', {}, 'Unidad'), h('th', {}, 'Fechas'), h('th', {}, 'Talleres (clic para ver notas y lista de la compra)'))),
         h('tbody', {}, unidades.map((u) => h('tr', {}, h('td', {}, h('b', {}, u.u), especial(u.u)), h('td', { class: 'small' }, `${corto(u.desde)} → ${corto(u.hasta)}`),
-          h('td', {}, [...u.t.entries()].map(([t, [a, b]]) => h('span', { class: 'ac-tall-chip', style: `--c:${T[t]?.c}`, title: `${T[t]?.n}: ${corto(a)}${a !== b ? ' → ' + corto(b) : ''}` }, T[t]?.corto || t))),
-          h('td', {}, variante === 'academia' ? h('button', { class: 'btn small', type: 'button', onclick: () => editarMateriales(nivel, u.u) }, nMat(u.u) ? `Materiales (${nMat(u.u)})` : (editor ? '＋ Materiales' : '—')) : '')))))
+          h('td', {}, [...u.t.entries()].map(([t, f0]) => { const n = cuentaInfo(nivel, u.u, t);
+            return h('button', { class: 'ac-tall-chip boton', type: 'button', style: `--c:${T[t]?.c}`, title: `${T[t]?.n}: ${corto(f0)}`, onclick: () => abrirTaller(variante, nivel, f0) }, T[t]?.corto || t, n ? h('small', {}, ` (${n})`) : null); }))))))
         : h('p', { class: 'muted small' }, 'Todavía no hay talleres apuntados para este nivel.'));
     const faltan = []; for (let f = primerDia(); f <= finClases(); f = sumar(f, 1)) if (variante === 'academia' && lectivo(f) && !filas.some((r) => r.fecha === f)) faltan.push(f);
     return h('div', { class: 'ac-tall-nivel' },
@@ -169,22 +257,178 @@ export async function vistaTalleres(ctx, curso, rango) {
       h('div', { class: 'ac-tall-cal' }, meses.map(mes)), listaU);
   }
 
+  // ---------- vista: reunión de los martes (talleres de la semana que viene) ----------
+  function vistaReunion() {
+    const modo = leerV('talleres.reunion', '1'); // 1 | 2 | mano
+    const lunesHoy = lunesDe(hoyISO());
+    let lunes = modo === '2' ? sumar(lunesHoy, 14) : sumar(lunesHoy, 7);
+    if (modo === 'mano') lunes = lunesDe(leerV('talleres.reunion.f', sumar(lunesHoy, 7)));
+    const viernes = sumar(lunes, 4);
+    const grupos = [];
+    for (const x of plan.filter((p) => p.variante === 'academia' && p.fecha >= lunes && p.fecha <= viernes)) {
+      let g = grupos.find((z) => z.nivel === x.nivel && z.unidad === x.unidad && z.taller === x.taller);
+      if (!g) { g = { nivel: x.nivel, unidad: x.unidad, taller: x.taller, dias: [], f0: x.fecha }; grupos.push(g); } g.dias.push(x.fecha);
+    }
+    grupos.sort((a, b) => a.nivel - b.nivel || a.f0.localeCompare(b.f0));
+    const ed = edicion();
+    const compraDe = () => (ed ? grupos.flatMap((g) => materiales.filter(clave(g.nivel, g.unidad, g.taller, ed)).filter((m) => m.tipo !== 'aula').map((m) => ({ m, g }))) : []);
+    const textoLista = () => { const c = compraDe(); return TIPOS_MAT.filter(([t]) => t !== 'aula').map(([t, l]) => { const xs = c.filter((y) => y.m.tipo === t && !compras.has(y.m.id)); return xs.length ? `${l}\n${xs.map((y) => `- ${y.m.material}${y.m.cantidad ? ' (' + y.m.cantidad + ')' : ''} · L${y.g.nivel} ${T[y.g.taller].corto} u.${y.g.unidad}`).join('\n')}` : ''; }).filter(Boolean).join('\n\n'); };
+    const elegir = fecha(modo === 'mano' ? lunes : '', { onchange: (e) => { if (!e.target.value) return; guardarV('talleres.reunion', 'mano'); guardarV('talleres.reunion.f', e.target.value); pintarCuerpo(); } });
+    const seg = h('div', { class: 'segmented', role: 'tablist' }, [['1', 'Semana que viene'], ['2', 'Dentro de 2 semanas']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(modo === k), onclick: () => { guardarV('talleres.reunion', k); pintarCuerpo(); } }, l)));
+    const cajaCompra = h('div', { class: 'card ac-tall-compra' });
+    const pintarCompra = () => {
+      const c = compraDe();
+      clear(cajaCompra, h('div', { class: 'ac-fila' }, h('h3', { class: 'sub-titulo' }, `🛒 Lista de la compra de la semana (${c.filter((y) => !compras.has(y.m.id)).length} por comprar)`),
+        c.length ? h('button', { class: 'btn small', type: 'button', onclick: async () => { const t = textoLista(); try { await navigator.clipboard.writeText(t); toast('Lista copiada'); } catch { window.prompt('Copia la lista:', t); } } }, '📋 Copiar lista') : null),
+      c.length ? TIPOS_MAT.filter(([t]) => t !== 'aula').map(([t, l]) => { const xs = c.filter((y) => y.m.tipo === t); return xs.length ? h('div', {}, h('h4', {}, l), h('ul', { class: 'ac-tall-lista' }, xs.map((y) => h('li', { class: compras.has(y.m.id) ? 'tachado' : '' }, h('span', {}, `${compras.has(y.m.id) ? '✓ ' : ''}${y.m.material}${y.m.cantidad ? ' · ' + y.m.cantidad : ''}`, h('span', { class: 'muted small' }, ` · L${y.g.nivel} ${T[y.g.taller].corto} u.${y.g.unidad}`)))))) : null; })
+        : h('p', { class: 'small muted' }, 'No hay nada apuntado para comprar en los talleres de esa semana.'));
+    };
+    pintarCompra();
+    return h('div', { class: 'ac-tall-reunion' },
+      h('div', { class: 'section-actions' }, seg, h('label', { class: 'small' }, 'u otra semana: ', elegir), h('b', { class: 'ac-tall-semana' }, `Semana del ${corto(lunes)} al ${corto(viernes)}`)),
+      h('div', { class: 'small muted' }, 'Para la reunión de los martes: los talleres de esa semana con lo apuntado en esta edición (notas y lista de la compra). Si un martes es fiesta, mira «Dentro de 2 semanas» o elige la semana.'),
+      grupos.length ? h('div', { class: 'ac-tall-grupos' }, grupos.map((g) => h('div', { class: 'card ac-tall-grupo', style: `--c:${T[g.taller].c}` },
+        h('div', { class: 'ac-fila' }, chip({ nivel: g.nivel, taller: g.taller, unidad: g.unidad }, { conNivel: true }), h('span', { class: 'small muted' }, g.dias.map((f) => `${DSEM[dsem(f)]} ${Number(f.slice(8))}`).join(', '))),
+        fichaTaller(g.nivel, g.unidad, g.taller, { alCambiar: pintarCompra }))))
+        : h('p', { class: 'muted' }, 'Esa semana no hay talleres (vacaciones, camp o fuera del curso).'),
+      cajaCompra);
+  }
+
+  // ---------- generar el calendario de talleres de un curso ----------
+  async function generador() {
+    const cfg0 = structuredClone(conf?.config || {});
+    const otros = await supabase.from('ac_talleres_config').select('*').order('updated_at', { ascending: false });
+    const previo = (otros.data || []).find((c) => c.curso_id !== curso.id);
+    const refs = await supabase.from('ac_colegios_ref').select('*').order('orden');
+    const colegios = refs.error ? [] : (refs.data || []);
+    const d = drawer({ titulo: `⚙️ Generar el calendario de talleres · ${curso.nombre}`, ancho: 980 });
+    const inicioM = marcas.filter((m) => m.tipo === 'inicio_clases').map((m) => m.fecha).sort()[0] || '';
+    const finDef = () => { const pj = marcas.filter((m) => ['camp', 'vacaciones'].includes(m.tipo) && m.fecha >= `${Number(ini.slice(0, 4)) + 1}-06-01`).map((m) => m.fecha).sort()[0]; let f = pj ? sumar(pj, -1) : `${Number(ini.slice(0, 4)) + 1}-06-30`; while (dsem(f) > 4) f = sumar(f, -1); return f; };
+    const prevNivel = (n) => previo?.config?.niveles?.find((x) => Number(x.nivel) === n);
+    const C = {
+      edicion: sel([['1', 'Edición 1'], ['2', 'Edición 2']], String(conf?.edicion || (previo ? otraEd(previo.edicion) : 1)), {}),
+      inicio: fecha(cfg0.inicio || inicioM), fin: fecha(cfg0.fin || finDef()),
+      halloween: fecha(cfg0.halloween || ''), christmas: fecha(cfg0.christmas || ''),
+    };
+    let pausas = cfg0.pausas || pausasDesdeMarcas(marcas, C.inicio.value || ini, C.fin.value || fin);
+    const niveles = NIVELES.map((n) => { const a = cfg0.niveles?.find((x) => Number(x.nivel) === n) || prevNivel(n) || {};
+      return { nivel: n, genera: h('input', { type: 'checkbox', checked: true }), taller: sel(TALLERES.map(([k, l]) => [k, l]), a.taller || ORDEN[n - 1], {}), unidad: txt(String(a.unidad || 1), { style: 'width:60px' }),
+        h: txt(a.h || (n === 1 ? '12/H' : '14/H'), { style: 'width:70px' }), c: txt(a.c || (n === 1 ? '13/C' : '15/C'), { style: 'width:70px' }), ultima: txt(String(a.ultima || (n === 1 ? 15 : 13)), { style: 'width:60px' }) }; });
+    const ex0 = cfg0.extraescolares?.[0] || previo?.config?.extraescolares?.[0] || { variante: 'elvira', nombre: 'Elvira Cuyàs', moverFestivo: true, niveles: NIVELES.map((n) => ({ nivel: n, dia: n - 1 })) };
+    const E = { incluir: h('input', { type: 'checkbox', checked: !!(cfg0.extraescolares?.length || !conf) }), desde: fecha(cfg0.extraescolares?.[0]?.desde || ''), hasta: fecha(cfg0.extraescolares?.[0]?.hasta || ''),
+      mover: h('input', { type: 'checkbox', checked: ex0.moverFestivo !== false }),
+      cole: sel(colegios.map((c) => [c.id, c.nombre]), ex0.colegio_id || '', { vacio: '— No quitar días —' }),
+      dias: NIVELES.map((n) => sel(DIAS, String(ex0.niveles?.find((x) => Number(x.nivel) === n)?.dia ?? n - 1), { vacio: '— No va —' })) };
+    const cajaPausas = h('div'); const cajaFest = h('div', { class: 'small' }); const cajaPrev = h('div', { class: 'ac-tall-prev' });
+    const leer = () => ({
+      inicio: C.inicio.value, fin: C.fin.value, halloween: C.halloween.value, christmas: C.christmas.value,
+      pausas: pausas.filter((p) => p.desde && p.hasta),
+      niveles: niveles.map((n) => ({ nivel: n.nivel, taller: n.taller.value, unidad: Number(n.unidad.value) || 1, h: n.h.value.trim(), c: n.c.value.trim(), ultima: Number(n.ultima.value) || null })),
+      extraescolares: E.incluir.checked ? [{ variante: 'elvira', nombre: 'Elvira Cuyàs', desde: E.desde.value, hasta: E.hasta.value, moverFestivo: E.mover.checked, colegio_id: E.cole.value || null, niveles: NIVELES.map((n, i) => ({ nivel: n, dia: E.dias[i].value === '' ? null : Number(E.dias[i].value) })) }] : [],
+    });
+    const pintarFest = () => {
+      const c = leer(); if (!c.inicio || !c.fin) { clear(cajaFest, h('span', { class: 'muted' }, 'Pon el comienzo y el fin de clases.')); return; }
+      const tipo = clasificador(c, marcas); const fs = [];
+      for (let f = c.inicio; f <= c.fin; f = sumar(f, 1)) if (tipo(f) === 'festivo') fs.push(f);
+      clear(cajaFest, fs.length ? fs.map((f) => h('span', { class: 'ac-chip', title: motivo(f) }, `${DSEM[dsem(f)]} ${corto(f)}`, h('span', { class: 'muted' }, ` ${motivo(f)}`))) : h('span', { class: 'muted' }, 'No hay festivos entre esas fechas.'));
+    };
+    const pintarPausas = () => clear(cajaPausas, pausas.map((p, i) => h('div', { class: 'ac-fila' }, txt(p.nombre || '', { placeholder: 'Nombre (Navidad…)', style: 'width:160px', oninput: (e) => { p.nombre = e.target.value; } }),
+      fecha(p.desde, { onchange: (e) => { p.desde = e.target.value; pintarFest(); } }), '→', fecha(p.hasta, { onchange: (e) => { p.hasta = e.target.value; pintarFest(); } }),
+      h('button', { class: 'btn small ghost', type: 'button', title: 'Quitar la pausa', onclick: () => { pausas.splice(i, 1); pintarPausas(); pintarFest(); } }, '✕'))),
+    h('div', { class: 'ac-fila' }, h('button', { class: 'btn small', type: 'button', onclick: () => { pausas.push({ nombre: '', desde: '', hasta: '' }); pintarPausas(); } }, '＋ Añadir pausa'),
+      h('button', { class: 'btn small ghost', type: 'button', onclick: () => { pausas = pausasDesdeMarcas(marcas, C.inicio.value || ini, C.fin.value || fin); pintarPausas(); pintarFest(); } }, 'Proponer desde el calendario del curso')));
+    let resultado = null;
+    const previsualizar = () => {
+      const c = leer(); resultado = null;
+      const faltan = [!c.inicio && 'el comienzo de clases', !c.fin && 'el fin de clases', !c.halloween && 'cuándo empieza Halloween', !c.christmas && 'cuándo empieza Christmas'].filter(Boolean);
+      if (faltan.length) { clear(cajaPrev, h('div', { class: 'banner warn small' }, `Falta: ${faltan.join(', ')}.`)); return; }
+      const tipo = clasificador(c, marcas); const bl = bloques(c, tipo);
+      const filas = []; const asigs = new Map(); const resumen = [];
+      for (const nc of c.niveles) {
+        const am = new Map(); asigs.set(nc.nivel, am); const g = generarNivel(c, bl, nc, { asignacion: am }); filas.push(...g.map(({ bloque, ...x }) => ({ ...x, variante: 'academia' }))); // eslint-disable-line no-unused-vars
+        const esps = iniciosEspeciales(c, bl, nc).map((e) => { const xs = g.filter((x) => x.unidad === e.l); return { l: e.l, desde: xs[0]?.fecha, hasta: xs.at(-1)?.fecha }; });
+        const regs = g.filter((x) => !esEspecial(x.unidad)); const ult = regs.at(-1);
+        resumen.push({ nc, n: g.length, esps, ult, ultFecha: g.at(-1)?.fecha, acabaUnidad: !!ult && ult.taller === ORDEN[(ORDEN.indexOf(nc.taller) + 4) % 5] });
+      }
+      const ex = c.extraescolares.flatMap((e) => generarExtraescolar(c, bl, tipo, asigs, e).map((x) => ({ ...x, variante: e.variante })));
+      const usos = new Map(); for (const x of filas) { const k = `${x.fecha}|${x.taller}`; usos.set(k, (usos.get(k) || 0) + 1); }
+      const nChoques = [...usos.values()].filter((v) => v > 1).length;
+      resultado = { c, filas, ex };
+      clear(cajaPrev, h('h4', {}, 'Vista previa'),
+        h('table', { class: 'ac-tall-tabla' }, h('thead', {}, h('tr', {}, ['Nivel', 'Días con taller', 'Halloween', 'Christmas', 'Último día', 'Aviso'].map((t) => h('th', {}, t)))),
+          h('tbody', {}, resumen.map((r) => h('tr', {}, h('td', {}, `Level ${r.nc.nivel}`), h('td', {}, String(r.n)),
+            ...r.esps.map((e) => h('td', { class: 'small' }, e.desde ? `${e.l}: ${corto(e.desde)} – ${corto(e.hasta)}` : `${e.l}: no cabe`)),
+            h('td', { class: 'small' }, r.ultFecha ? `${corto(r.ultFecha)} · ` : '', r.ult ? chip(r.ult) : ''),
+            h('td', { class: 'small' }, r.nc.ultima && r.ult && Number(r.ult.unidad) !== r.nc.ultima ? h('span', { class: 'pill warn' }, Number(r.ult.unidad) < r.nc.ultima ? `No da tiempo: llega a la unidad ${r.ult.unidad} de ${r.nc.ultima}` : `Sobran días: pasa de la unidad ${r.nc.ultima}`)
+              : r.ult && !r.acabaUnidad ? h('span', { class: 'pill warn' }, `La unidad ${r.ult.unidad} queda a medias`) : h('span', { class: 'pill ok' }, 'OK')))))),
+        h('div', { class: 'small' }, nChoques ? h('span', { class: 'pill warn' }, `⚠ ${nChoques} veces coinciden dos niveles en la misma aula`) : '✓ Ningún día coinciden dos niveles en la misma aula.',
+          c.extraescolares.length ? ` · Elvira: ${ex.length} días (antes de quitar los días sin cole del colegio).` : ''),
+        plan.length ? h('div', { class: 'banner warn small' }, `Este curso ya tiene ${plan.filter((x) => x.variante === 'academia').length} días de talleres (y ${plan.filter((x) => x.variante !== 'academia').length} de Elvira). Al generar se sustituyen los de los niveles marcados; las notas y la lista de la compra no se tocan.`) : null);
+    };
+    async function sinColeDe(id) { if (!id) return new Set(); const r = await supabase.from('ac_colegio_dias').select('*').eq('colegio_id', id); return new Set((r.data || []).filter((x) => (x.estado || 'validado') === 'validado').map((x) => x.fecha)); }
+    d.cuerpo.append(
+      h('p', { class: 'small muted' }, 'Con estos datos se genera la rotación de los 5 niveles: bloques lunes–martes y miércoles–viernes, cada nivel empieza cada unidad por su taller, un festivo da el taller por hecho y las pausas (vacaciones, camps) paran la rotación. Halloween y Christmas duran 5 bloques desde la fecha que pongas. Los festivos y camps salen del calendario del curso: si falta alguno, márcalo allí primero.'),
+      h('div', { class: 'form-section' }, h('h4', {}, '1. Curso y fechas'), campo('Edición de libros y materiales', C.edicion), campo('Comienzo de las clases', C.inicio), campo('Fin de clases (último día con taller)', C.fin)),
+      h('div', { class: 'form-section' }, h('h4', {}, '2. Pausas: vacaciones y camps (la rotación se para)'), h('div', { class: 'small muted' }, 'Navidad, Semana Santa… Los días de camp o vacaciones marcados en el calendario también paran aunque no estén aquí.'), cajaPausas),
+      h('div', { class: 'form-section' }, h('h4', {}, '3. Festivos (el taller se da por hecho)'), cajaFest),
+      h('div', { class: 'form-section' }, h('h4', {}, '4. Halloween y Christmas'), campo('Halloween empieza el', C.halloween), campo('Christmas empieza el', C.christmas)),
+      h('div', { class: 'form-section' }, h('h4', {}, '5. Niveles'),
+        h('table', { class: 'ac-tall-tabla' }, h('thead', {}, h('tr', {}, ['Generar', 'Nivel', 'Empieza en el taller', 'Unidad inicial', 'Unidad Halloween', 'Unidad Christmas', 'Última unidad del libro'].map((t) => h('th', {}, t)))),
+          h('tbody', {}, niveles.map((n) => h('tr', {}, h('td', {}, n.genera), h('td', {}, `Level ${n.nivel}`), h('td', {}, n.taller), h('td', {}, n.unidad), h('td', {}, n.h), h('td', {}, n.c), h('td', {}, n.ultima)))))),
+      h('div', { class: 'form-section' }, h('h4', {}, '6. Extraescolar Elvira Cuyàs'), h('label', { class: 'small' }, E.incluir, ' Generarla también'),
+        h('div', { class: 'small muted' }, 'Cada nivel va un día fijo y hace el taller y la unidad del bloque lunes–martes de esa semana en la academia.'),
+        campo('Empieza el', E.desde), campo('Acaba el (vacío = fin de clases)', E.hasta), campo('Quitar los días sin cole de', E.cole),
+        h('label', { class: 'small' }, E.mover, ' Si el día cae en festivo, pasarlo al día siguiente (si es del mismo bloque)'),
+        h('div', { class: 'ac-fila' }, NIVELES.map((n, i) => h('label', { class: 'small' }, `L${n}: `, E.dias[i])))),
+      cajaPrev);
+    pintarPausas(); pintarFest();
+    for (const el of [C.inicio, C.fin]) el.addEventListener('change', pintarFest);
+    d.pie.append(h('button', { class: 'btn', type: 'button', onclick: previsualizar }, '👁 Vista previa'), guardarBoton('Generar', async () => {
+      previsualizar(); if (!resultado) return;
+      const { c } = resultado;
+      if (c.extraescolares[0]?.colegio_id) { const sc = await sinColeDe(c.extraescolares[0].colegio_id); resultado.ex = resultado.ex.filter((x) => !sc.has(x.fecha)); }
+      const gen = new Set(niveles.filter((n) => n.genera.checked).map((n) => n.nivel));
+      if (!gen.size) { toast('Marca algún nivel.', 'error'); return; }
+      const borrar = plan.filter((x) => gen.has(x.nivel) && (x.variante === 'academia' || c.extraescolares.length));
+      if (!await confirmar({ titulo: 'Generar el calendario de talleres', texto: `Se van a crear ${resultado.filas.filter((x) => gen.has(x.nivel)).length} días de taller de ${[...gen].map((n) => 'L' + n).join(', ')}${c.extraescolares.length ? ` y ${resultado.ex.filter((x) => gen.has(x.nivel)).length} de Elvira` : ''} (edición ${C.edicion.value}).${borrar.length ? ` Se sustituyen los ${borrar.length} días que hay ahora.` : ''}`, ok: 'Seguir' })) return;
+      if (borrar.length && !await confirmar({ titulo: '¿Seguro?', texto: `Los ${borrar.length} días de talleres que hay ahora en ${curso.nombre} (incluidos los cambios hechos a mano) se borran y se ponen los nuevos. Las notas y listas de la compra se conservan.`, ok: 'Sí, sustituir', peligro: true })) return;
+      if (err(await supabase.from('ac_talleres_config').upsert({ curso_id: curso.id, edicion: Number(C.edicion.value), config: c }, { onConflict: 'curso_id' }))) return;
+      const ids = borrar.map((x) => x.id);
+      for (let i = 0; i < ids.length; i += 200) if (err(await supabase.from('ac_talleres_plan').delete().in('id', ids.slice(i, i + 200)))) return;
+      const nuevas = [...resultado.filas, ...resultado.ex].filter((x) => gen.has(x.nivel)).map((x) => ({ curso_id: curso.id, variante: x.variante, nivel: x.nivel, fecha: x.fecha, taller: x.taller, unidad: x.unidad }));
+      for (let i = 0; i < nuevas.length; i += 300) if (err(await supabase.from('ac_talleres_plan').upsert(nuevas.slice(i, i + 300), { onConflict: 'curso_id,variante,nivel,fecha' }))) return;
+      toast(`Calendario de talleres generado (${nuevas.length} días)`); d.cerrar(); await repintar();
+    }));
+  }
+
+  const cuerpoVista = h('div');
+  function pintarCuerpo() {
+    const elvNivel = Number(leerV('talleres.elvira', '1')) || 1;
+    let cuerpo;
+    if (vista === 'todos') cuerpo = vistaTodos('academia');
+    else if (vista === 'reunion') cuerpo = vistaReunion();
+    else if (vista === 'elvira') cuerpo = h('div', {}, h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, 'Cada nivel va un día fijo a la escuela y hace el taller y la unidad del bloque lunes–martes de esa semana.'),
+      sel(NIVELES.map((n) => [String(n), `Level ${n}`]), String(elvNivel), { onchange: (e) => { guardarV('talleres.elvira', e.target.value); pintarCuerpo(); } })), vistaNivel('elvira', elvNivel));
+    else cuerpo = vistaNivel('academia', Number(vista));
+    clear(cuerpoVista, cuerpo);
+  }
+
   async function repintar() {
     clear(raiz, cargando());
     try { await cargar(); } catch (ex) { clear(raiz, h('div', { class: 'banner error' }, 'No se ha podido cargar el calendario de talleres: ', ex.message)); return; }
-    const opciones = [['todos', 'Todos los niveles'], ...NIVELES.map((n) => [String(n), `Level ${n}`]), ['elvira', 'Elvira (extraescolar)']];
+    const opciones = [['todos', 'Todos los niveles'], ...NIVELES.map((n) => [String(n), `Level ${n}`]), ['elvira', 'Elvira (extraescolar)'], ['reunion', '📋 Reunión']];
     if (!opciones.some(([k]) => k === vista)) vista = 'todos';
-    const seg = h('div', { class: 'segmented', role: 'tablist' }, opciones.map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('talleres.vista', k); repintar(); } }, l)));
-    const elvNivel = Number(leerV('talleres.elvira', '1')) || 1;
-    const leyenda = h('div', { class: 'ac-leyenda small' }, TALLERES.map(([k, n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), n)), h('span', { class: 'muted' }, '🎃 /H Halloween · 🎄 /C Christmas · ⚠ día de clase sin taller'));
-    let cuerpo;
-    if (vista === 'todos') cuerpo = vistaTodos('academia');
-    else if (vista === 'elvira') cuerpo = h('div', {}, h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, 'Cada nivel va un día fijo a la escuela y hace el taller y la unidad que toca ese día.'),
-      sel(NIVELES.map((n) => [String(n), `Level ${n}`]), String(elvNivel), { onchange: (e) => { guardarV('talleres.elvira', e.target.value); repintar(); } })), vistaNivel('elvira', elvNivel));
-    else cuerpo = vistaNivel('academia', Number(vista));
-    clear(raiz, h('div', { class: 'section-actions' }, seg, h('button', { class: 'btn small', type: 'button', onclick: listaCompra }, '🛒 Materiales próximas 2 semanas')),
-      h('div', { class: 'small muted' }, 'Kids: cada día cada nivel está en un aula distinta y rotan por bloques (lunes–martes / miércoles–viernes); una unidad = los 5 talleres. Un festivo da el taller por hecho. ' + (editor ? 'Clic en un día para cambiar el taller o la unidad.' : '')),
-      leyenda, cuerpo);
+    const seg = h('div', { class: 'segmented', role: 'tablist' }, opciones.map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'data-k': k, 'aria-selected': String(vista === k), onclick: () => {
+      vista = k; guardarV('talleres.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.k === k))); pintarCuerpo();
+    } }, l)));
+    const leyenda = h('div', { class: 'ac-leyenda small' }, TALLERES.map(([, n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), n)), h('span', { class: 'muted' }, '🎃 /H Halloween · 🎄 /C Christmas · • con notas o lista de la compra · ⚠ día de clase sin taller'));
+    clear(raiz, h('div', { class: 'section-actions' }, seg,
+      h('span', { class: `pill ${edicion() ? 'info' : 'warn'}`, title: 'Cada nivel dura 2 cursos: libros y materiales van por edición' }, edicion() ? `Edición ${edicion()}` : 'Edición sin indicar'),
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: generador }, '⚙️ Generar calendario de talleres') : null),
+    h('div', { class: 'small muted' }, 'Kids: cada día cada nivel está en un aula distinta y rotan por bloques (lunes–martes / miércoles–viernes); una unidad = los 5 talleres. Un festivo da el taller por hecho. Clic en un taller para ver o apuntar sus notas y la lista de la compra.'),
+    !plan.length ? h('div', { class: 'banner warn' }, 'Este curso todavía no tiene calendario de talleres. ', editor ? h('button', { class: 'btn small primary', type: 'button', onclick: generador }, '⚙️ Generarlo') : null) : null,
+    leyenda, cuerpoVista);
+    pintarCuerpo();
   }
   await repintar();
   return raiz;
