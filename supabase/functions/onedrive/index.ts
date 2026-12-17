@@ -13,11 +13,14 @@
 //   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
 //   fichas_listar (carpeta:'1. MEH Montcada') -> archivos de «MEH\1. Gestion Academica\<carpeta>\Fichas de Inscripcion\<AAAA-AA>» (solo lectura; el enlace se pide con «enlace» sobre ac_alumno_docs)
 // GET ?code&state: vuelta de Microsoft tras autorizar (sin sesión; el «state» va firmado y caduca a los 10 min).
-// Secretos: MS_CLIENT_ID, MS_CLIENT_SECRET. Opcional: ONEDRIVE_CARPETA (por defecto «MEH Web»).
+// Secretos: MS_CLIENT_ID, MS_CLIENT_SECRET. Opcional: ONEDRIVE_CARPETA (por defecto «MEH Web»), ONEDRIVE_FACTURAS (por defecto «MEH/0. Gestoria/Facturas & Nominas»).
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const ORIGENES = ['https://meh-montcada.netlify.app', 'https://prueba--meh-montcada.netlify.app', 'http://127.0.0.1:8765', 'http://localhost:8765'];
 const SCOPE = 'Files.ReadWrite offline_access User.Read';
+// segunda conexión, solo para ENVIAR correo (avisos por email) desde la cuenta del centro (p. ej. montcada@…): fila id = 2 de onedrive_conexion.
+// La usa la función avisos-email. Se conecta con «iniciar» y proposito: 'correo'.
+const SCOPE_CORREO = 'Mail.Send offline_access User.Read';
 const TOKEN_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -25,7 +28,7 @@ const MAX_BYTES = 25 * 1024 * 1024;
 const AREAS: Record<string, [string, string]> = { portal: ['perm_edita_todo', 'ac_portal'], gastos: ['perm_edita', 'fact'], academia: ['perm_edita', 'ac_alumnos'] };
 // de qué tabla/columna se lee el identificador del archivo («od:<id>») al pedir un enlace
 // carpeta de facturas de la gestoría (en el OneDrive de la persona, fuera de la carpeta de la web): solo se lista y se mueve DENTRO de ella
-const FACTURAS = 'MEH/Gestoria/Facturas & Nominas';
+const FACTURAS = Deno.env.get('ONEDRIVE_FACTURAS') || 'MEH/0. Gestoria/Facturas & Nominas'; // se puede cambiar con el secreto ONEDRIVE_FACTURAS si se vuelve a renombrar
 const ENVIADOS = '!Enviados FISCONTAL'; // nombre con el que se crea SOLO si no existe ya una carpeta equivalente
 // carpeta ya existente de enviados, con el nombre que le haya puesto la persona: «!Enviado Fiscontal», «!Enviadas FISCONTAL», «!Enviados FISCONTAL»…
 const esEnviados = (n: string) => /^!?\s*enviad[oa]s?\s+fiscontal\s*$/i.test(n);
@@ -52,7 +55,7 @@ async function firmar(txt: string) {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return b64(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(txt)));
 }
-const limpio = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.\- ]+/g, '_').replace(/\.{2,}/g, '.').trim().slice(0, 120) || 'archivo';
+const limpio = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.\- ]+/g, '_').replace(/\.{2,}/g, '.').trim().slice(0, 120) || 'archivo';
 const ruta = (...p: string[]) => p.map((x) => encodeURIComponent(x)).join('/');
 
 let cache: { t: string; exp: number } | null = null;
@@ -88,14 +91,16 @@ Deno.serve(async (req) => {
       const html = (m: string) => new Response(`<meta charset=utf-8><p style="font:16px sans-serif;padding:2rem">${m}</p>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (u.searchParams.get('error')) return html('Microsoft ha cancelado la autorización: ' + (u.searchParams.get('error_description') || u.searchParams.get('error')).replace(/[<>&]/g, ''));
       if (!code || !cuerpo || firma !== await firmar(cuerpo)) return html('Enlace no válido.');
-      const { volver, ts } = JSON.parse(atob(cuerpo.replace(/-/g, '+').replace(/_/g, '/')));
+      const { volver, ts, proposito } = JSON.parse(atob(cuerpo.replace(/-/g, '+').replace(/_/g, '/')));
+      const esCorreo = proposito === 'correo';
       if (Date.now() - ts > 600000 || !ORIGENES.includes(volver)) return html('El enlace ha caducado. Vuelve a pulsar «Conectar OneDrive» en la web.');
-      const r = await fetch(TOKEN_URL, { method: 'POST', body: new URLSearchParams({ client_id: CID, client_secret: SECRET, grant_type: 'authorization_code', code, redirect_uri: REDIRECT, scope: SCOPE }) });
+      const r = await fetch(TOKEN_URL, { method: 'POST', body: new URLSearchParams({ client_id: CID, client_secret: SECRET, grant_type: 'authorization_code', code, redirect_uri: REDIRECT, scope: esCorreo ? SCOPE_CORREO : SCOPE }) });
       const j = await r.json();
       if (!r.ok || !j.refresh_token) return html('No se ha podido conectar: ' + String(j.error_description || j.error || 'sin token de renovación').replace(/[<>&]/g, ''));
       const yo = await (await fetch(GRAPH + '/me', { headers: { Authorization: 'Bearer ' + j.access_token } })).json();
-      await admin.from('onedrive_conexion').upsert({ id: 1, refresh_token: j.refresh_token, cuenta: yo.mail || yo.userPrincipalName || yo.displayName || null, updated_at: new Date().toISOString() });
+      await admin.from('onedrive_conexion').upsert({ id: esCorreo ? 2 : 1, refresh_token: j.refresh_token, cuenta: yo.mail || yo.userPrincipalName || yo.displayName || null, updated_at: new Date().toISOString() });
       cache = null;
+      if (esCorreo) return Response.redirect(`${volver}/#/ajustes?correo=ok`, 302);
       return Response.redirect(`${volver}/#/config?onedrive=ok`, 302);
     }
 
@@ -108,6 +113,8 @@ Deno.serve(async (req) => {
     if (!perfil?.activo) return json({ error: 'Usuario sin acceso.' }, 403);
     const puede = async (area: string) => { const a = AREAS[area]; if (!a) return false; const { data } = await usuario.rpc(a[0], { p: a[1] }); return data === true; };
 
+    // el rol «Solo escáner» (permiso escaner con editar) también puede subir/renombrar/buscar facturas en OneDrive
+    const puedeFacturas = async () => (await puede('gastos')) || ((await usuario.rpc('perm_edita', { p: 'escaner' })).data === true);
     const puedeVer = async () => { const { data } = await usuario.rpc('perm_ve', { p: 'fact' }); return data === true; }; // abrir facturas: basta con poder ver los gastos
     const ct = req.headers.get('content-type') || '';
     const form = ct.includes('multipart/form-data') ? await req.formData() : null;
@@ -122,9 +129,9 @@ Deno.serve(async (req) => {
       if (perfil.rol !== 'admin') return json({ error: 'Solo un administrador puede conectar OneDrive.' }, 403);
       const volver = String(body.volver || '');
       if (!ORIGENES.includes(volver)) return json({ error: 'Origen no permitido.' }, 400);
-      const cuerpo = btoa(JSON.stringify({ volver, ts: Date.now() })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const cuerpo = btoa(JSON.stringify({ volver, ts: Date.now(), proposito: body.proposito === 'correo' ? 'correo' : 'onedrive' })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
       const state = cuerpo + '.' + await firmar(cuerpo);
-      const q = new URLSearchParams({ client_id: CID, response_type: 'code', redirect_uri: REDIRECT, response_mode: 'query', scope: SCOPE, state, prompt: 'select_account' });
+      const q = new URLSearchParams({ client_id: CID, response_type: 'code', redirect_uri: REDIRECT, response_mode: 'query', scope: body.proposito === 'correo' ? SCOPE_CORREO : SCOPE, state, prompt: 'select_account' });
       return json({ url: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?' + q });
     }
     if (accion === 'subir') {
@@ -162,7 +169,7 @@ Deno.serve(async (req) => {
       await graph(`/me/drive/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
       return json({ ok: true });
     }
-    // ---- facturas de gastos: OneDrive es el almacén (OneDrive\MEH\Gestoria\Facturas & Nominas\<AAAA nT>\<Gastos…>) ----
+    // ---- facturas de gastos: OneDrive es el almacén (OneDrive\MEH\0. Gestoria\Facturas & Nominas\<AAAA nT>\<Gastos…>) ----
     const dentroDeFacturas = async (id: string) => {
       if (!/^[\w!\-]+$/.test(id)) throw new Error('Identificador no válido.');
       const f = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=id,name,file,size,parentReference`)).json();
@@ -173,7 +180,7 @@ Deno.serve(async (req) => {
     if (accion === 'subir_factura') {
       const f = form?.get('file');
       if (!(f instanceof File)) return json({ error: 'Falta el archivo.' }, 400);
-      if (!await puede('gastos')) return json({ error: 'No tienes permiso para subir facturas.' }, 403);
+      if (!await puedeFacturas()) return json({ error: 'No tienes permiso para subir facturas.' }, 403);
       if (f.size > MAX_BYTES) return json({ error: 'El archivo pasa de 25 MB.' }, 400);
       const [trim, ent, ...resto] = String(body.carpeta || '').split('/').map((x) => x.trim());
       if (resto.length || !/^\d{4} [1-4]T$/.test(trim || '') || !/^(Gastos|Nominas)[\w .&\-]{0,40}$/i.test(ent || '')) return json({ error: 'Carpeta no válida: debe ser «AAAA nT/Gastos …» o «AAAA nT/Nominas».' }, 400);
@@ -190,7 +197,7 @@ Deno.serve(async (req) => {
       return json({ url: dl['@microsoft.graph.downloadUrl'] || dl.webUrl, nombre: f.name });
     }
     if (accion === 'renombrar_factura') { // renombra un archivo que ya está en Facturas & Nominas (el enlace por identificador no cambia)
-      if (!await puede('gastos')) return json({ error: 'No tienes permiso.' }, 403);
+      if (!await puedeFacturas()) return json({ error: 'No tienes permiso.' }, 403);
       const id = String(body.item || '').replace(/^od:/, '');
       const f = await dentroDeFacturas(id);
       const ext = (String(f.name).match(/\.\w{1,5}$/) || [''])[0];
@@ -209,7 +216,7 @@ Deno.serve(async (req) => {
       return json({ nombre: f.name, base64: btoa(bin) });
     }
     if (accion === 'facturas_listar') {
-      if (!await puede('gastos')) return json({ error: 'No tienes permiso.' }, 403);
+      if (!await puedeFacturas()) return json({ error: 'No tienes permiso.' }, 403);
       const trims = (Array.isArray(body.trimestres) ? body.trimestres : []).map(String).filter((t) => /^\d{4} [1-4]T$/.test(t)).slice(0, 8);
       const hijos = async (base: string) => { const out: any[] = []; let url: string | null = `/me/drive/${base}/children?$top=200&$select=id,name,size,folder,file`; for (let i = 0; i < 6 && url; i++) { const j = await (await graph(url)).json(); out.push(...(j.value || [])); url = j['@odata.nextLink'] ? String(j['@odata.nextLink']).replace(GRAPH, '') : null; } return out; };
       const carpetas: any[] = [];
@@ -274,3 +281,4 @@ Deno.serve(async (req) => {
     return json({ error: (e as Error).message }, 500);
   }
 });
+

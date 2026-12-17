@@ -9,8 +9,10 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 // Llamadas:
 //  · Programada (pg_cron cada hora, lunes a viernes): cabecera x-avisos-secreto. Envía a quien tenga su hora ahora (Madrid).
 //  · Desde la app (JWT del usuario): { accion: 'vista_previa' | 'probar', user_id? (solo admin) }.
-// Envío con Resend (secreto RESEND_API_KEY). Remitente: AVISOS_REMITENTE (si no, el de pruebas de Resend).
-// Sin clave no se envía nada: queda en avisos_log como «no enviado».
+//  · Cola (pg_cron cada 5 min, { accion: 'cola' }): avisos «al momento» de las reglas (avisos_reglas → avisos_cola).
+//  · Desde la app: { accion: 'estado' } (con qué se envía), { accion: 'probar_regla', regla_id } (aviso de ejemplo a uno mismo).
+// Envío: 1) cuenta de Microsoft del centro conectada para correo (onedrive_conexion id 2, permiso Mail.Send; sale desde esa
+// dirección y queda en sus Enviados); 2) si no, Resend (RESEND_API_KEY, remitente AVISOS_REMITENTE). Sin ninguno no se envía.
 
 const URL_APP = Deno.env.get('APP_URL') || 'https://meh-montcada.netlify.app';
 const REMITENTE = Deno.env.get('AVISOS_REMITENTE') || 'My English House <onboarding@resend.dev>';
@@ -95,17 +97,67 @@ ${b.nota ? `<p style="margin:0 0 6px;font-size:13px;color:#667">${esc(b.nota)}</
   return { asunto, html, texto };
 }
 
+// ---- envío: cuenta Microsoft del centro (si está conectada) o Resend ----
+let tokenCorreo: { t: string; exp: number; cuenta: string } | null = null;
+async function correoMicrosoft(sb: ReturnType<typeof createClient>) {
+  if (tokenCorreo && tokenCorreo.exp > Date.now() + 60000) return tokenCorreo;
+  const { data } = await sb.from('onedrive_conexion').select('refresh_token,cuenta').eq('id', 2).maybeSingle();
+  if (!data?.refresh_token) return null;
+  const r = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', { method: 'POST', body: new URLSearchParams({ client_id: Deno.env.get('MS_CLIENT_ID') || '', client_secret: Deno.env.get('MS_CLIENT_SECRET') || '', grant_type: 'refresh_token', refresh_token: data.refresh_token, scope: 'Mail.Send offline_access User.Read' }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error('Microsoft ha rechazado la cuenta de correo: ' + (j.error_description || j.error) + '. Hay que volver a conectarla.');
+  if (j.refresh_token) await sb.from('onedrive_conexion').update({ refresh_token: j.refresh_token, updated_at: new Date().toISOString() }).eq('id', 2);
+  tokenCorreo = { t: j.access_token, exp: Date.now() + (j.expires_in || 3000) * 1000, cuenta: data.cuenta || '' };
+  return tokenCorreo;
+}
+let SB: ReturnType<typeof createClient>;
 async function enviar(to: string, asunto: string, html: string, texto: string) {
+  try {
+    const ms = await correoMicrosoft(SB);
+    if (ms) {
+      const r = await fetch('https://graph.microsoft.com/v1.0/me/sendMail', { method: 'POST', headers: { Authorization: 'Bearer ' + ms.t, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: { subject: asunto, body: { contentType: 'HTML', content: html }, toRecipients: [{ emailAddress: { address: to } }] }, saveToSentItems: true }) });
+      return r.ok ? { ok: true, detalle: `Enviado a ${to} desde ${ms.cuenta}` } : { ok: false, detalle: `Microsoft ${r.status}: ${(await r.text()).slice(0, 300)}` };
+    }
+  } catch (e) { return { ok: false, detalle: (e as Error).message }; }
   const clave = Deno.env.get('RESEND_API_KEY');
-  if (!clave) return { ok: false, detalle: 'Sin clave de Resend: no se ha enviado (falta configurarla).' };
+  if (!clave) return { ok: false, detalle: 'No hay correo conectado: falta conectar la cuenta de Microsoft del centro (o Resend).' };
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${clave}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: REMITENTE, to: [to], subject: asunto, html, text: texto }) });
   const cuerpo = await r.text();
   return r.ok ? { ok: true, detalle: `Enviado a ${to}` } : { ok: false, detalle: `Resend ${r.status}: ${cuerpo.slice(0, 300)}` };
 }
 
+// ---- avisos de las reglas: plantilla con {{campos}} ----
+const NOMBRE_EVENTO: Record<string, string> = { formulario_respuesta: 'Respuesta de formulario', tutoria_solicitud: 'Solicitud de tutoría', evento_asignado: 'Formación o evento asignado' };
+const rellenar = (t: string, d: Record<string, unknown>) => String(t || '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => (d[k] === undefined || d[k] === null ? '' : String(d[k]))).replace(/[ \t]{2,}/g, ' ').trim();
+function armarAviso(regla: any, evento: string, datos: Record<string, unknown>) {
+  const asunto = rellenar(regla?.asunto || `${NOMBRE_EVENTO[evento] || 'Aviso'}${datos.formulario ? ': ' + datos.formulario : ''}`, datos) || 'Aviso de My English House';
+  const cuerpo = rellenar(regla?.cuerpo || Object.entries(datos).filter(([k, v]) => v && !/_id$/.test(k)).map(([k, v]) => `${k}: ${v}`).join('\n'), datos);
+  const html = `<!doctype html><html><body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1d2433"><div style="max-width:600px;margin:0 auto;padding:20px">
+<div style="background:#fff;border-radius:10px;padding:20px 22px;border:1px solid #e3e6ea"><p style="margin:0 0 4px;font-size:13px;color:#667">My English House · ${esc(NOMBRE_EVENTO[evento] || 'Aviso')}</p>
+<h1 style="margin:0 0 12px;font-size:18px">${esc(asunto)}</h1><div style="font-size:14px;line-height:1.5;white-space:pre-wrap">${esc(cuerpo)}</div>
+<p style="margin:20px 0 0"><a href="${URL_APP}" style="background:#3d7bd9;color:#fff;text-decoration:none;padding:9px 14px;border-radius:6px;font-size:14px">Abrir la app</a></p></div>
+<p style="font-size:11px;color:#889;margin:12px 4px">Aviso automático${regla?.nombre ? ' «' + esc(regla.nombre) + '»' : ''}. Se cambia en Configuración › Avisos por email.</p></div></body></html>`;
+  return { asunto, html, texto: `${asunto}\n\n${cuerpo}\n\n${URL_APP}`, linea: { titulo: asunto, detalle: cuerpo.slice(0, 200) } };
+}
+async function vaciarCola(sb: ReturnType<typeof createClient>) {
+  const { data: cola } = await sb.from('avisos_cola').select('*, regla:avisos_reglas(nombre,asunto,cuerpo)').is('enviado_at', null).eq('modo', 'al_momento').lt('intentos', 3).order('creado_at').limit(50);
+  const res: unknown[] = [];
+  for (const c of (cola ?? []) as any[]) {
+    let to = c.email;
+    if (!to && c.user_id) { const { data: p } = await sb.from('profiles').select('email,activo').eq('id', c.user_id).maybeSingle(); const { data: cf } = await sb.from('avisos_config').select('email').eq('user_id', c.user_id).maybeSingle(); to = p?.activo ? (cf?.email || p?.email) : null; }
+    if (!to) { await sb.from('avisos_cola').update({ enviado_at: new Date().toISOString(), ok: false, detalle: 'Sin email' }).eq('id', c.id); continue; }
+    const m = armarAviso(c.regla, c.evento, c.datos || {});
+    const r = await enviar(to, m.asunto, m.html, m.texto);
+    await sb.from('avisos_cola').update(r.ok ? { enviado_at: new Date().toISOString(), ok: true, detalle: r.detalle, intentos: c.intentos + 1 } : { ok: false, detalle: r.detalle, intentos: c.intentos + 1, ...(c.intentos + 1 >= 3 ? { enviado_at: new Date().toISOString() } : {}) }).eq('id', c.id);
+    res.push({ id: c.id, ...r });
+  }
+  return res;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } }); SB = sb;
   const { fecha: hoy, hora, finde } = ahoraMadrid();
 
   // ---- programada (pg_cron) ----
@@ -113,6 +165,8 @@ Deno.serve(async (req) => {
   if (secreto) {
     const { data: vale } = await sb.rpc('avisos_comprobar_secreto', { p: secreto });
     if (!vale) return json({ error: 'no autorizado' }, 401);
+    const cuerpo = await req.json().catch(() => ({}));
+    if (cuerpo.accion === 'cola') return json({ cola: await vaciarCola(sb) });
     const { data: festivo } = await sb.from('ac_calendario_marcas').select('id').eq('fecha', hoy).in('tipo', ['festivo', 'vacaciones']).limit(1);
     const { data: confs } = await sb.from('avisos_config').select('*').eq('resumen_diario', true);
     const res: unknown[] = [];
@@ -126,10 +180,13 @@ Deno.serve(async (req) => {
       const to = c.email || p?.email;
       if (!p?.activo || !to) continue;
       const bloques = await contenido(sb, p, c.tipos || {}, hoy);
+      const { data: enCola } = await sb.from('avisos_cola').select('id,evento,datos,regla:avisos_reglas(nombre,asunto,cuerpo)').eq('user_id', c.user_id).eq('modo', 'resumen').is('enviado_at', null).order('creado_at').limit(100);
+      if ((enCola ?? []).length) bloques.push({ titulo: 'Avisos', lineas: (enCola as any[]).map((x) => armarAviso(x.regla, x.evento, x.datos || {}).linea) });
       if (!bloques.length) continue; // nada que contar: no se manda
       const m = armar(p.nombre, bloques, hoy);
       const r = await enviar(to, m.asunto, m.html, m.texto);
       await sb.from('avisos_log').insert({ user_id: c.user_id, tipo: 'resumen', clave, ok: r.ok, detalle: r.detalle });
+      if (r.ok && (enCola ?? []).length) await sb.from('avisos_cola').update({ enviado_at: new Date().toISOString(), ok: true, detalle: 'En el resumen diario' }).in('id', (enCola as any[]).map((x) => x.id));
       res.push({ user: c.user_id, ...r });
     }
     return json({ hoy, hora, enviados: res });
@@ -146,7 +203,21 @@ Deno.serve(async (req) => {
   if (otro && yo.rol !== 'admin') return json({ error: 'Solo administración puede ver el de otra persona' }, 403);
   const { data: p } = otro ? await sb.from('profiles').select('id,nombre,rol,email,activo').eq('id', body.user_id).maybeSingle() : { data: yo };
   if (!p) return json({ error: 'No existe' }, 404);
+  if (body.accion === 'estado') {
+    const { data: ms } = await sb.from('onedrive_conexion').select('cuenta,updated_at').eq('id', 2).maybeSingle();
+    return json({ microsoft: ms?.cuenta || null, resend: !!Deno.env.get('RESEND_API_KEY'), remitente_resend: REMITENTE });
+  }
   const { data: c } = await sb.from('avisos_config').select('*').eq('user_id', p.id).maybeSingle();
+  if (body.accion === 'probar_regla') {
+    if (yo.rol !== 'admin') return json({ error: 'Solo administración' }, 403);
+    const { data: regla } = await sb.from('avisos_reglas').select('*').eq('id', body.regla_id).maybeSingle();
+    if (!regla) return json({ error: 'No existe la regla' }, 404);
+    const EJ: Record<string, Record<string, unknown>> = { formulario_respuesta: { formulario: 'Prematrícula 2027-28', nombre: 'Lucía Pérez', email: 'familia@ejemplo.com', fecha: '18/12/2026 10:30' }, tutoria_solicitud: { alumno: 'Lucía Pérez', adulto: 'Marta Gil', email: 'familia@ejemplo.com', tema: 'Cómo va en clase', fecha: '18/12/2026 10:30' }, evento_asignado: { titulo: 'Formación Jolly Phonics', fecha: '20/01/2027', hora: '15:00', lugar: 'Aula Arts', tipo: 'formacion' } };
+    const m = armarAviso(regla, regla.evento, EJ[regla.evento] || {});
+    const to = c?.email || yo.email; if (!to) return json({ error: 'No tienes email' }, 400);
+    const r = await enviar(to, '[Prueba] ' + m.asunto, m.html, m.texto);
+    return json({ ...r, html: m.html, asunto: m.asunto });
+  }
   const tipos = { ...(c?.tipos || {}), ...(body.tipos || {}) };
   const bloques = await contenido(sb, p, tipos, hoy);
   const m = armar(p.nombre, bloques.length ? bloques : [{ titulo: 'Nada pendiente', lineas: [{ titulo: 'Hoy no hay formaciones, eventos, tutorías ni reuniones. Este día no se enviaría el email.' }] }], hoy);
@@ -157,5 +228,5 @@ Deno.serve(async (req) => {
     await sb.from('avisos_log').insert({ user_id: p.id, tipo: 'prueba', clave: `prueba:${Date.now()}`, ok: r.ok, detalle: r.detalle });
     return json({ ...r, vacio: !bloques.length });
   }
-  return json({ asunto: m.asunto, html: m.html, vacio: !bloques.length, clave_configurada: !!Deno.env.get('RESEND_API_KEY'), remitente: REMITENTE });
+  return json({ asunto: m.asunto, html: m.html, vacio: !bloques.length, clave_configurada: !!Deno.env.get('RESEND_API_KEY') || !!(await sb.from('onedrive_conexion').select('id').eq('id', 2).maybeSingle()).data, remitente: REMITENTE });
 });
