@@ -41,3 +41,17 @@ export function fueraDeEdad(alumno, grupo) {
   const nac = alumno?.fecha_nacimiento ? Number(String(alumno.fecha_nacimiento).slice(0, 4)) : null;
   return !!(anios && nac && (nac < anios[0] || nac > anios[1]));
 }
+
+// al pasar un alumno a BAJA: preguntar si se quita del horario (de sus grupos y de las listas de espera) y, si sí, quitarlo
+export async function ofrecerQuitarDelHorario(alumno, fecha) {
+  const { confirmar, toast } = await import('../ui.js');
+  const nombre = `${alumno.nombre || ''} ${alumno.apellidos || ''}`.trim();
+  if (!await confirmar({ titulo: 'Alumno de baja', texto: `${nombre} pasa a BAJA. ¿Lo quitamos también del horario (sus grupos y listas de espera)?`, ok: 'Sí, quitar del horario', peligro: true })) return false;
+  const { supabase } = await import('../db.js');
+  const api = await import('./api.js');
+  const r1 = await supabase.from('ac_alumno_grupo').update({ fecha_baja: fecha || new Date().toISOString().slice(0, 10) }).eq('alumno_id', alumno.id).is('fecha_baja', null);
+  if (r1.error) { toast('No se ha quitado del horario: ' + r1.error.message, 'error'); return false; }
+  await supabase.from('ac_grupo_pendientes').delete().eq('alumno_id', alumno.id);
+  api.invalidar(); toast('Quitado del horario');
+  return true;
+}

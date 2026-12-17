@@ -10,7 +10,7 @@ import { leerV, guardarV, crearAviso, busqueda } from '../vista.js';
 import { h, clear, cargando, toast, confirmar } from '../ui.js';
 import * as api from './api.js';
 import { campo, sel, drawer, cabecera, hhmm, DIAS, DIAS_CORTO, colorGrupo, colorNivel, nivelNum, COLORES_NIVEL, nombreAlumno, pill, guardarBoton, refrescar } from './kit.js';
-import { abrirGrupo, sesionesTexto } from './grupos.js';
+import { abrirGrupo, sesionesTexto, renderGrupos } from './grupos.js';
 import { avisosAlumnoGrupo, confirmarAvisos, fueraDeEdad } from './avisos.js';
 
 const aMin = (t) => { const [a, b] = hhmm(t).split(':').map(Number); return a * 60 + b; };
@@ -43,7 +43,7 @@ const hojaDe = (g) => { const t = norm(`${g.modalidad} ${g.nombre}`); return t.i
 // estado que se recuerda al cambiar de pestaña
 let vista = 'franjas';
 let color = 'nivel';
-let diaSel = 0;
+let diasSel = []; // días elegidos (uno o varios; vacío = todos)
 let profSel = '';
 let nivelSel = ''; // filtro de nivel (orden del nivel, ver ordenNivel)
 let busca = '';
@@ -51,12 +51,12 @@ let hoja = 'kids';
 let modoBloq = false;
 let yaCargadoH = false;
 // lo elegido (vista, colores, día, profesora, búsqueda, hoja) se recuerda al refrescar la página
-const guardaH = () => guardarV('horarios', { vista, color, diaSel, profSel, nivelSel, busca, hoja });
+const guardaH = () => guardarV('horarios', { vista, color, diasSel, profSel, nivelSel, busca, hoja });
 function cargaH() {
   const g = leerV('horarios', {}) || {};
-  if (['franjas', 'parrilla', 'profesora', 'aula'].includes(g.vista)) vista = g.vista;
+  if (['franjas', 'parrilla', 'profesora', 'aula', 'grupos'].includes(g.vista)) vista = g.vista;
   if (['nivel', 'modalidad', 'profesora'].includes(g.color)) color = g.color;
-  if (Number.isInteger(g.diaSel) && g.diaSel >= 0 && g.diaSel <= 6) diaSel = g.diaSel;
+  if (Array.isArray(g.diasSel)) diasSel = g.diasSel.filter((d) => Number.isInteger(d) && d >= 1 && d <= 6); else if (Number.isInteger(g.diaSel) && g.diaSel >= 1) diasSel = [g.diaSel];
   if (typeof g.profSel === 'string') profSel = g.profSel;
   if (typeof g.nivelSel === 'string') nivelSel = g.nivelSel;
   if (typeof g.busca === 'string') busca = g.busca;
@@ -89,11 +89,16 @@ export async function renderHorarios(view, ctx) {
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const editor = ctx.edita('ac_calendario');
-  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos, insc, docs] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => []), api.inscripciones(curso.id).catch(() => []), api.alumnoDocs().catch(() => [])]);
+  const veGrupos = ctx.ve('ac_grupos') || ctx.edita('ac_grupos'); // el listado de grupos va dentro de Horarios
+  if (vista === 'grupos' && !veGrupos) vista = 'franjas';
+  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos, insc, docs, cuotasCurso] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => []), api.inscripciones(curso.id).catch(() => []), api.alumnoDocs().catch(() => []), api.cuotas(curso.id).catch(() => [])]);
   // código de colores de los alumnos: rojo = apuntado pero no matriculado · verde = falta la ficha de inscripción · naranja = fuera de edad
   const matriculados = new Set(insc.filter((i) => i.activa !== false).map((i) => i.alumno_id));
   const conFicha = new Set(docs.filter((d) => d.tipo === 'Ficha de inscripción' && d.curso_id === curso.id).map((d) => d.alumno_id));
-  const estadoAl = (a) => (!a ? '' : a.estado !== 'inscrito' || !matriculados.has(a.id) ? 'no-matr' : !conFicha.has(a.id) ? 'sin-ficha' : '');
+  // rojo = no ha completado el proceso: ficha de inscripción del curso + pago del material (welcome pack)
+  const materialPagado = new Set(cuotasCurso.filter((c) => c.concepto === 'welcome_pack' && c.estado === 'pagado').map((c) => c.alumno_id));
+  const faltaDe = (a) => [a.estado !== 'inscrito' || !matriculados.has(a.id) ? 'inscripción en el curso' : '', !conFicha.has(a.id) ? 'ficha de inscripción' : '', !materialPagado.has(a.id) ? 'pago del material' : ''].filter(Boolean);
+  const estadoAl = (a) => (!a ? '' : faltaDe(a).length ? 'no-matr' : '');
   if (profSel && !profes.some((p) => p.id === profSel)) profSel = '';
   const propio = !ctx.ve('ac_calendario');
   const yo = propio ? ctx.miProfesora(profes) : null;
@@ -112,6 +117,14 @@ export async function renderHorarios(view, ctx) {
     const set = diasAlumno.get(m.alumno_id) || new Set();
     (m.dias?.length ? m.dias : g.sesiones.map((s2) => s2.dia)).forEach((k) => set.add(k)); diasAlumno.set(m.alumno_id, set);
   }
+  const conflictoAl = new Map(); // alumno → motivo (está en 3 o más grupos, o en dos el mismo día)
+  { const porAl = new Map();
+    for (const g of grupos) for (const m of g.miembros) if (!m.fecha_baja) { const l = porAl.get(m.alumno_id) || []; l.push({ g, dias: m.dias?.length ? m.dias : [...new Set(g.sesiones.map((s2) => s2.dia))] }); porAl.set(m.alumno_id, l); }
+    for (const [id, l] of porAl) {
+      if (l.length >= 3) { conflictoAl.set(id, `Está en ${l.length} grupos: ${l.map((x) => x.g.nombre).join(', ')}`); continue; }
+      for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const com = l[i].dias.filter((k) => l[j].dias.includes(k)); if (com.length) conflictoAl.set(id, `${l[i].g.nombre} y ${l[j].g.nombre} el mismo día (${com.map((k) => DIAS_CORTO[k]).join('-')})`); }
+    }
+  }
   const nombrePend = (p) => (p.alumno_id && aluPor.get(p.alumno_id) ? nomAp(aluPor.get(p.alumno_id)) : p.nombre || '—');
   const pendientesDe = (g, tipo, d) => (g.pendientes || []).filter((p) => p.tipo === tipo && (!d || !p.dias?.length || p.dias.includes(d))).sort((a, b) => a.orden - b.orden || nombrePend(a).localeCompare(nombrePend(b), 'es'));
   // quien solo ve «lo suyo» no ve los alumnos de grupos ajenos (la base de datos no se los da)
@@ -124,8 +137,8 @@ export async function renderHorarios(view, ctx) {
   const aviso = h('div');
   const barra = h('div', { class: 'ac-barra' });
   const avisoH = crearAviso({
-    obtener: () => (vista === 'franjas' ? [['Profesora', profSel ? profes.find((p) => p.id === profSel)?.nombre || '' : ''], ['Nivel', nivelSel ? etiquetaNivel(Number(nivelSel)) : ''], ['Búsqueda', busqueda(busca)], ['Día', diaSel ? DIAS[diaSel] : '']] : vista === 'parrilla' ? [['Profesora', profSel ? profes.find((p) => p.id === profSel)?.nombre || '' : '']] : []),
-    limpiar: () => { profSel = ''; nivelSel = ''; busca = ''; diaSel = 0; pintar(); },
+    obtener: () => (vista === 'franjas' ? [['Profesora', profSel ? profes.find((p) => p.id === profSel)?.nombre || '' : ''], ['Nivel', nivelSel ? etiquetaNivel(Number(nivelSel)) : ''], ['Búsqueda', busqueda(busca)], ['Día', diasSel.map((d) => DIAS[d]).join(' y ')]] : vista === 'parrilla' ? [['Profesora', profSel ? profes.find((p) => p.id === profSel)?.nombre || '' : '']] : []),
+    limpiar: () => { profSel = ''; nivelSel = ''; busca = ''; diasSel = []; pintar(); },
   });
   const modo = () => (vista === 'aula' ? 'aula' : 'profesora');
   const colorDe = (x) => (color === 'profesora' ? pPor.get(x.prof)?.color || '#8c8a81' : color === 'nivel' ? colorDeNivel(x.g) : colorGrupo(x.g));
@@ -134,7 +147,7 @@ export async function renderHorarios(view, ctx) {
   const nombreCab = (g) => { const partes = String(g.nombre || '').split(' · '); return [partes[0], ...partes.slice(1).filter((t) => { const n = norm(t).trim(); return !sobra.has(n) && !/^(mar|mar moreno|mar franco|ana|nuria|fabiana|aroa|paula)$/.test(n) && !/^[abc][12]$/.test(n) && !/^(level|l)\s*\d$/.test(n) && !/^([lmxjvs] )?\d{1,2}:\d\d$/.test(n); })].join(' · '); };
   const etiqueta = (g) => [g.modalidad, nivelCorto(g.nivel)].filter(Boolean).join(' ');
 
-  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['franjas', 'Por franjas'], ['parrilla', 'Parrilla semanal'], ['profesora', 'Por profesora'], ['aula', 'Uso de aulas']].map(([k, l]) =>
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['franjas', 'Por franjas'], ['parrilla', 'Parrilla semanal'], ['profesora', 'Por profesora'], ['aula', 'Uso de aulas'], ...(veGrupos ? [['grupos', 'Grupos']] : [])].map(([k, l]) =>
     h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); pintar(); } }, l)));
 
   // ---------- ficha que sale al pasar el ratón ----------
@@ -187,22 +200,29 @@ export async function renderHorarios(view, ctx) {
   function franjas() {
     const q = norm(busca);
     const base = [...sesiones, ...cerradas]; // los grupos sin alumnos también salen (en blanco) para tenerlos en cuenta al inscribir
-    const visibles = base.filter((x) => (hoja === 'todos' || hojaDe(x.g) === hoja) && (!diaSel || x.s.dia === diaSel) && (!profSel || x.prof === profSel) && (!nivelSel || ordenNivel(x.g) === Number(nivelSel))
+    const visibles = base.filter((x) => (hoja === 'todos' || hojaDe(x.g) === hoja) && (!diasSel.length || diasSel.includes(x.s.dia)) && (!profSel || x.prof === profSel) && (!nivelSel || ordenNivel(x.g) === Number(nivelSel))
       && (!q || norm(x.g.nombre).includes(q) || (veMiembros(x.g) && alumnosDe(x.g).some((a) => norm(a.n).includes(q))) || (x.g.pendientes || []).some((p) => norm(nombrePend(p)).includes(q))));
     if (!visibles.length) return h('div', { class: 'card empty' }, base.length ? 'Ninguna sesión coincide con el filtro.' : 'Todavía no hay sesiones. Crea grupos con sus sesiones en «Grupos».');
-    const dias = diaSel ? [diaSel] : ORDEN_DIAS.filter((d) => d <= 5 || visibles.some((x) => x.s.dia === d));
-    const turnos = [...new Set(visibles.map((x) => x.ini))].sort((a, b) => a - b);
+    const dias = diasSel.length ? ORDEN_DIAS.filter((d) => diasSel.includes(d)) : ORDEN_DIAS.filter((d) => d <= 5 || visibles.some((x) => x.s.dia === d));
+    // franjas: por hora en la academia; las extraescolares, por colegio (FEDAC, Elvira Cuyàs, Mas Rampinyo… no se mezclan)
+    const bandaDe = (x) => (hojaDe(x.g) === 'extra' ? `c:${x.g.colegio || 'Sin colegio'}` : `t:${String(x.ini).padStart(4, '0')}`);
+    const turnos = [...new Set(visibles.map(bandaDe))].sort();
     // línea negra entre L·X | M·J | V (cada pareja de días es como un mismo grupo)
     const parDe = (d) => (d === 1 || d === 3 ? 0 : d === 2 || d === 4 ? 1 : 2);
     const sepDe = (i) => (i > 0 && parDe(dias[i]) !== parDe(dias[i - 1]) ? ' sep' : '');
     const out = h('div', { class: 'ac-cas', style: `--cols:${dias.length}` },
       h('div', { class: 'ac-cas-cab' }, dias.map((d, i) => h('div', { class: 'ac-cas-dia' + sepDe(i) }, DIAS[d]))));
-    turnos.forEach((t, i) => {
-      const xs = visibles.filter((x) => x.ini === t);
+    let nTurno = 0;
+    turnos.forEach((banda) => {
+      const xs = visibles.filter((x) => bandaDe(x) === banda);
+      const esCole = banda.startsWith('c:'); const t = esCole ? null : Math.min(...xs.map((x) => x.ini));
       const fin = Math.max(...xs.map((x) => x.fin));
-      out.append(h('div', { class: 'ac-cas-turno' }, h('strong', {}, `${aHora(t)} – ${aHora(fin)}`), h('span', {}, ` · ${['Primer', 'Segundo', 'Tercer', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo'][i] || `${i + 1}.º`} turno · ${new Set(xs.map((x) => x.g.id)).size} grupo(s)`)));
+      out.append(h('div', { class: 'ac-cas-turno' + (esCole ? ' cole' : '') }, esCole
+        ? [h('strong', {}, `Extraescolares · ${banda.slice(2)}`), h('span', {}, ` · ${new Set(xs.map((x) => x.g.id)).size} grupo(s)`)]
+        : [h('strong', {}, `${aHora(t)} – ${aHora(fin)}`), h('span', {}, ` · ${['Primer', 'Segundo', 'Tercer', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo'][nTurno++] || `${nTurno}.º`} turno · ${new Set(xs.map((x) => x.g.id)).size} grupo(s)`)]));
       // una línea por nivel (y si hay dos grupos del mismo nivel a la vez, una línea para cada uno): todo cuadrado como en el Excel
       const niveles = [...new Set(xs.map((x) => ordenNivel(x.g)))].sort((a, b) => a - b);
+      xs.sort((a, b) => a.ini - b.ini);
       for (const nv of niveles) {
         const porDia = new Map(dias.map((d) => [d, xs.filter((x) => x.s.dia === d && ordenNivel(x.g) === nv).sort((a, b) => a.g.nombre.localeCompare(b.g.nombre, 'es', { numeric: true }))]));
         const lineas = Math.max(...[...porDia.values()].map((l) => l.length));
@@ -216,8 +236,8 @@ export async function renderHorarios(view, ctx) {
             const x = porDia.get(d)[k];
             // hueco: el grupo que podría existir a esa hora y nivel (sale atenuado; al apuntar a alguien se crea y se activa)
             const posible = !x && k === 0 && !profSel && !q && enLinea.length ? tarjetaHueco(enLinea[0], d, filasN, esperaN) : null;
-            const celda = h('div', { class: 'ac-fr-bloque' + (x ? '' : ' hueco') + sepDe(dias.indexOf(d)), 'data-dia': d, 'data-min': t }, x ? tarjeta(x, q, filasN, esperaN) : posible);
-            soltable(celda, (id) => mover(id, d, t, TODOS));
+            const celda = h('div', { class: 'ac-fr-bloque' + (x ? '' : ' hueco') + sepDe(dias.indexOf(d)), 'data-dia': d, 'data-min': t ?? (x || enLinea[0])?.ini ?? '' }, x ? tarjeta(x, q, filasN, esperaN) : posible);
+            soltable(celda, (id) => { const y = [...sesiones, ...cerradas].find((z) => z.s.id === id); mover(id, d, t ?? y?.ini ?? 0, TODOS); });
             fila_.append(celda);
           }
           out.append(fila_);
@@ -252,12 +272,13 @@ export async function renderHorarios(view, ctx) {
     else uno.forEach((it, k) => { huecos[dos.length + k] = it; });
     const anios = [...new Set(items.map((it) => it.anio).filter(Boolean))].sort();
     const filas = huecos.map((it, k) => {
-      const est = it ? estadoAl(it.a) : '';
+      const est = it ? estadoAl(it.a) : ''; const conf = it?.a ? conflictoAl.get(it.a.id) : null;
       const li = it
-        ? alumnoLi(it, x, k, [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', est === 'no-matr' ? 'Apuntado pero no matriculado' : est === 'sin-ficha' ? 'Pendiente de entregar la ficha de inscripción' : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), hit,
+        ? alumnoLi(it, x, k, [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', est === 'no-matr' ? `No ha completado la inscripción: falta ${faltaDe(it.a).join(' y ')}` : '', conf ? `Revisar: ${conf}` : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), hit,
           h('span', { class: 'ac-num' }, `${k + 1}.`), h('span', {}, it.n, h('small', { class: 'ac-dias' }, ` ${it.diasTxt}`)), h('span', { class: 'ac-anio' + (anios.indexOf(it.anio) === 1 ? ' b' : anios.indexOf(it.anio) > 1 ? ' c' : '') }, it.anio))
         : h('li', { class: 'vacio' + (editor && ve ? ' ed' : ''), title: editor && ve ? 'Pulsa para escribir aquí un alumno' : '', onclick: editor && ve ? (e) => escribirEnHueco(e.currentTarget, g, d, k) : null }, h('span', { class: 'ac-num' }, `${k + 1}.`));
       if (it && est && !it.pe) li.classList.add(est);
+      if (it && conf && !it.pe) li.classList.add('conflicto');
       if (!it) soltarAlumno(li, g, d);
       if (k === MAX_ALUMNOS - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo 10 alumnos; los que pasen quedan debajo
       return li;
@@ -293,7 +314,7 @@ export async function renderHorarios(view, ctx) {
   // crea (sin activar) un grupo como g0 un día y hora: mismo nivel, modalidad y años
   async function crearGrupoComo(g0, d, ini, fin) {
     const nombre = [String(g0.modalidad || 'Grupo').toUpperCase(), nivelCorto(g0.nivel)].filter(Boolean).join(' ') + ` · ${DIAS_CORTO[d]} ${aHora(ini)}`;
-    const g = await api.ins('ac_grupos', { curso_id: curso.id, nombre, modalidad: g0.modalidad, nivel: g0.nivel, anios_nacimiento: g0.anios_nacimiento, capacidad: MAX_ALUMNOS, activo: false });
+    const g = await api.ins('ac_grupos', { curso_id: curso.id, nombre, modalidad: g0.modalidad, nivel: g0.nivel, anios_nacimiento: g0.anios_nacimiento, colegio: g0.colegio || null, capacidad: MAX_ALUMNOS, activo: false });
     const s = await api.ins('ac_sesiones', { grupo_id: g.id, dia: d, hora_inicio: aHora(ini), hora_fin: aHora(fin) });
     return { ...g, sesiones: [s], miembros: [], pendientes: [] };
   }
@@ -757,9 +778,11 @@ export async function renderHorarios(view, ctx) {
       : h('div', { class: 'ac-leyenda small muted' }, [['Babies', '#5aa469'], ['Kids', '#d9b72e'], ['Teens', '#e08a3c'], ['Adults', '#d76f9a'], ['Extraescolar', '#8c6bc8']].map(([n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), n)));
     if (vista === 'franjas') {
       const hojas = h('div', { class: 'segmented' }, [['kids', 'Kids'], ['ta', 'Teens & Adults'], ['extra', 'Extraescolares'], ['todos', 'Todo']].map(([k, l]) => h('button', { class: 'seg-btn', type: 'button', 'aria-pressed': String(hoja === k), 'aria-selected': String(hoja === k), onclick: () => { hoja = k; pintar(); } }, l)));
-      const dias = h('div', { class: 'segmented' }, [[0, 'Todos'], ...[1, 3, 2, 4, 5].map((d) => [d, DIAS_CORTO[d]])].map(([d, l]) => h('button', { class: 'seg-btn', type: 'button', title: d ? DIAS[d] : 'Todos los días', 'aria-pressed': String(diaSel === d), 'aria-selected': String(diaSel === d), onclick: () => { diaSel = d; pintar(); } }, l)));
+      const marcado = (d) => (d ? diasSel.includes(d) : !diasSel.length);
+      const dias = h('div', { class: 'segmented', title: 'Puedes marcar varios días a la vez' }, [[0, 'Todos'], ...[1, 3, 2, 4, 5].map((d) => [d, DIAS_CORTO[d]])].map(([d, l]) => h('button', { class: 'seg-btn', type: 'button', title: d ? `${DIAS[d]} (clic para añadir o quitar)` : 'Todos los días', 'aria-pressed': String(marcado(d)), 'aria-selected': String(marcado(d)),
+        onclick: () => { diasSel = !d ? [] : diasSel.includes(d) ? diasSel.filter((x) => x !== d) : [...diasSel, d]; pintar(); } }, l)));
       const buscador = h('input', { type: 'search', placeholder: 'Buscar grupo o alumno…', value: busca, 'aria-label': 'Buscar grupo o alumno', oninput: (e) => { busca = e.target.value; clearTimeout(buscador._t); buscador._t = setTimeout(() => { guardaH(); avisoH.actualizar(); clear(cont, franjas()); }, 150); } });
-      const codigo = h('div', { class: 'ac-leyenda small ac-codigo' }, [['no-matr', 'Apuntado, no matriculado'], ['sin-ficha', 'Falta ficha de inscripción'], ['fuera-edad', 'Fuera de edad'], ['ac-amarillo', 'Apuntado a mano']].map(([c, t]) => h('span', { class: c }, t)));
+      const codigo = h('div', { class: 'ac-leyenda small ac-codigo' }, [['no-matr', 'No matriculado (falta ficha o material)'], ['conflicto', 'En 3 grupos o 2 el mismo día'], ['fuera-edad', 'Fuera de edad'], ['ac-amarillo', 'Apuntado a mano']].map(([c, t]) => h('span', { class: c }, t)));
       clear(barra, hojas, dias, selProf, selNivel, selColor, buscador, leyenda, codigo);
     } else if (vista === 'parrilla') clear(barra, selProf, selColor, leyenda);
     else if (vista === 'profesora') clear(barra, selColor, editor ? h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: modoBloq, onchange: (e) => { modoBloq = e.target.checked; } }), ' Clic en un hueco = marcar «no disponible»') : null, h('span', { class: 'small muted' }, h('span', { class: 'ac-punto', style: 'background:#3d3d3d' }), ' no disponible'), leyenda);
@@ -774,6 +797,7 @@ export async function renderHorarios(view, ctx) {
     if (vista === 'franjas') clear(cont, franjas());
     else if (vista === 'parrilla') clear(cont, parrilla());
     else if (vista === 'profesora') clear(cont, porProfesora());
+    else if (vista === 'grupos') { clear(barra); const caja = h('div', { class: 'ac-grupos-en-horario' }); clear(cont, caja); renderGrupos(caja, ctx); }
     else clear(cont, usoAulas());
   }
 
@@ -806,6 +830,6 @@ export async function renderHorarios(view, ctx) {
   }
 
   const sub = editor ? 'Arrastra los grupos para moverlos, clic para editarlos; pasa el ratón por encima para ver sus alumnos' : 'Pasa el ratón por encima de un grupo para ver sus alumnos';
-  clear(view, cabecera(`Horarios · ${curso.nombre}`, sub, seg, editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirSesion(null, { dia: diaSel || 1, ini: 17 * 60 }) }, '+ Nueva sesión') : null), barra, avisoH, aviso, cont);
+  clear(view, cabecera(`Horarios · ${curso.nombre}`, sub, seg, editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirSesion(null, { dia: diasSel[0] || 1, ini: 17 * 60 }) }, '+ Nueva sesión') : null), barra, avisoH, aviso, cont);
   pintar();
 }

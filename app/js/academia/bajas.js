@@ -1,5 +1,6 @@
 // Bajas: registro de bajas con motivo, permanencia en la academia y resumen por motivo.
 import { leerV, guardarV, crearAviso } from '../vista.js';
+import { ofrecerQuitarDelHorario } from './avisos.js';
 import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO, normalizar } from '../ui.js';
 import * as api from './api.js';
 import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, selColor, PALETA_LISTAS, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
@@ -97,7 +98,7 @@ function abrir({ alumnos, ls, itemsMotivo, puedeListas, recargar, alumnoId }) {
   } }, 'Crear'));
   m.addEventListener('change', () => { if (m.value === NUEVO) { m.value = ''; m.dispatchEvent(new Event('repintar')); crear.hidden = false; nuevoNom.focus(); } }); const c = area('', { rows: 3 });
   d.cuerpo.append(h('div', { class: 'form-section' }, campo('Alumno', b, { full: true, req: true }), campo('Fecha de baja', f), campo('Motivo', h('div', {}, m, crear)), campo('Comentarios', c, { full: true })),
-    h('div', { class: 'small muted' }, 'Pasa al alumno a estado «baja», le quita de sus grupos y desactiva su inscripción del curso.'));
+    h('div', { class: 'small muted' }, 'Pasa al alumno a estado «baja», pregunta si se le quita del horario (sus grupos) y desactiva su inscripción del curso.'));
   d.pie.append(h('span'), guardarBoton('Registrar baja', async () => {
     const a = b.getAlumno(); if (!a) { toast('Elige un alumno de la lista.', 'error'); return; }
     if (!await confirmar({ titulo: 'Confirmar baja', texto: `${nombreAlumno(a)} dejará de figurar como inscrito.`, ok: 'Dar de baja', peligro: true })) return;
@@ -105,9 +106,10 @@ function abrir({ alumnos, ls, itemsMotivo, puedeListas, recargar, alumnoId }) {
       await api.ins('ac_bajas', { alumno_id: a.id, fecha_alta: a.fecha_entrada, fecha_baja: f.value || hoyISO(), motivo: m.value || null, comentarios: c.value.trim() || null });
       await api.upd('ac_alumnos', a.id, { estado: 'baja', fecha_baja: f.value || hoyISO() });
       const { supabase } = await import('../db.js');
-      await supabase.from('ac_alumno_grupo').update({ fecha_baja: f.value || hoyISO() }).eq('alumno_id', a.id).is('fecha_baja', null);
       await supabase.from('ac_inscripciones').update({ activa: false }).eq('alumno_id', a.id).eq('activa', true);
-      api.invalidar(); toast('Baja registrada'); d.cerrar(); recargar();
+      api.invalidar(); toast('Baja registrada'); d.cerrar();
+      await ofrecerQuitarDelHorario(a, f.value || hoyISO()); // pregunta si se quita también del horario
+      recargar();
     } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
   }));
 }

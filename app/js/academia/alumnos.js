@@ -1,7 +1,7 @@
 // Alumnos: listado con filtros y ficha (datos, inscripción del curso, grupos, cuotas, anotaciones y tutorías).
 import { h, clear, cargando, toast, confirmar, fmtFecha, fmtEUR2, hoyISO, normalizar, MESES, capitalizar, limpiarNombres } from '../ui.js';
 import * as api from './api.js';
-import { avisosAlumnoGrupo, confirmarAvisos } from './avisos.js';
+import { avisosAlumnoGrupo, confirmarAvisos, ofrecerQuitarDelHorario } from './avisos.js';
 import { campo, txt, area, fecha, numero, sel, drawer, cabecera, tabla, pill, edad, nombreAlumno, pillNivel, hhmm, DIAS_CORTO, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 
 import { calcularFamilias, esActivo, esDescHermanos } from './familias.js';
@@ -66,7 +66,7 @@ export async function renderAlumnos(view, ctx) {
   async function guardarCampo(a, campo, valor) {
     const v0 = typeof valor === 'string' ? valor.trim() || null : valor; const v = typeof v0 === 'string' ? limpiarNombres('ac_alumnos', { [campo]: v0 })[campo] : v0;
     if ((a[campo] ?? null) === v) return;
-    try { const antes = a[campo]; await api.upd('ac_alumnos', a.id, { [campo]: v }); a[campo] = v; toast('Guardado'); if ((campo === 'metodo_pago' && esDomi(v) && !esDomi(antes) && a.estado === 'inscrito') || (campo === 'estado' && v === 'inscrito' && antes !== 'inscrito' && esDomi(a.metodo_pago))) await ofrecerRemesas(a, ctx); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+    try { const antes = a[campo]; await api.upd('ac_alumnos', a.id, { [campo]: v }); a[campo] = v; toast('Guardado'); if (campo === 'estado' && v === 'baja' && antes !== 'baja') await ofrecerQuitarDelHorario(a); if ((campo === 'metodo_pago' && esDomi(v) && !esDomi(antes) && a.estado === 'inscrito') || (campo === 'estado' && v === 'inscrito' && antes !== 'inscrito' && esDomi(a.metodo_pago))) await ofrecerRemesas(a, ctx); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
   }
   async function guardarInscripcion(a, parche) {
     try {
@@ -263,6 +263,7 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
       }
       const antesDomi = alumno ? esDomi(alumno.metodo_pago) && alumno.estado === 'inscrito' : false;
       const guardado = alumno ? await api.upd('ac_alumnos', alumno.id, fila) : await api.ins('ac_alumnos', fila);
+      if (alumno && fila.estado === 'baja' && alumno.estado !== 'baja') await ofrecerQuitarDelHorario({ ...alumno, ...fila });
       const cuota = Number(F.cuota.value || 0), wp = Number(F.wp.value || 0);
       if (editaPagos && (miInsc || cuota || wp)) {
         const base = { cuota_mensual: cuota, welcome_pack: wp, descuento: F.desc.value || null };

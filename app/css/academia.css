@@ -808,3 +808,9 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-tema .ac-tema-t { font-size: 13px; padding: 1px 4px; }
 .ac-tema-n, .ac-tema select, .ac-tema .btn.small { font-size: 11.5px; }
 .ac-reu-pad { gap: 5px; padding: 6px 10px 10px; }
+/* 17-dic: apuntado a mano en azul claro; amarillo = alumno en 3 grupos o en 2 el mismo día; franja de colegio en extraescolares */
+.ac-amarillo, .ac-fr-alu li.ac-amarillo, .ac-codigo .ac-amarillo { background: #9fe0ff !important; color: #0b2a3a; }
+.ac-fr-alu li.conflicto, .ac-codigo .conflicto { background: #fff34d; }
+.ac-fr-alu li.conflicto.no-matr { background: #fff34d; box-shadow: inset 5px 0 0 #d63c3c; }
+.ac-fr-alu li.conflicto.fuera-edad { box-shadow: inset 5px 0 0 #ff9a3c; }
+.ac-cas-turno.cole { background: #d9d2ec; color: #2d2350; }
