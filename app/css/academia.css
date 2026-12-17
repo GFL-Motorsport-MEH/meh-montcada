@@ -1038,3 +1038,13 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-ag-l1 { flex-wrap: nowrap; overflow: hidden; }
 .ac-ag-l1 .ac-ag-pil { flex: 0 1 auto; min-width: 0; align-self: center; }
 .ac-ag-l2 { flex-wrap: wrap; }
+/* horario del próximo curso: marcas y listas */
+.ac-fr-alu li.sube-nivel, .ac-codigo .sube-nivel { background: #9be3a6; }
+.ac-fr-alu li.no-toca-edad, .ac-codigo .no-toca-edad { background: #f5b3dc; }
+.ac-codigo > span { cursor: help; }
+.ac-pop-lista { margin: 4px 0 0; padding-left: 18px; max-height: 50vh; overflow: auto; }
+.ac-prox { display: grid; gap: 6px; margin-bottom: 8px; }
+.ac-prox-teens { border: 2px solid #3d7bd9; }
+.ac-prox-l { columns: 2 260px; margin: 4px 0 0; padding-left: 16px; }
+.ac-borr-prox { margin-top: 10px; border: 1px solid #3d7bd9; }
+.ac-aviso-rojo { color: #a11; font-weight: 700; }

@@ -114,24 +114,27 @@ export async function renderHorarios(view, ctx) {
   ocultarPop();
   if (!yaCargadoH) { cargaH(); yaCargadoH = true; } // solo la primera vez tras abrir la página: después manda lo que se vaya eligiendo
   clear(view, cargando());
-  const curso = ctx.cursoActual();
+  const cursoReal = ctx.cursoActual(); // matrícula, fichas y material se miran siempre en el curso actual
+  let curso = cursoReal; // el borrador del próximo curso trabaja sobre ese curso
   // borradores (solo administradores): si hay uno abierto, todo lo de Horarios va contra él
   const admin = !!ctx.esAdmin?.();
   const conBorradores = await B.puedeUsar(ctx).catch(() => false); // administradores y quien tenga acceso dado
   let borr = null; let listaBorr = [];
   if (conBorradores) {
-    listaBorr = await B.listar(curso).catch(() => []);
+    listaBorr = await B.listar(cursoReal, ctx.state?.cursos || []).catch(() => []);
     const idB = leerV('horarios.borrador', '');
     if (idB && listaBorr.some((x) => x.id === idB)) borr = await B.leer(idB).catch(() => null);
   }
   api = borr ? B.apiBorrador(borr) : apiReal;
+  if (borr && borr.curso_id !== cursoReal.id) curso = (ctx.state?.cursos || []).find((c) => c.id === borr.curso_id) || cursoReal;
+  const marcasB = borr?.datos?.marcas || {}; // marcas del horario del próximo curso (subir de nivel / no va por su edad)
   const editor = ctx.edita('ac_calendario');
   const veGrupos = ctx.veAlgo('ac_grupos'); // también la profesora («lo suyo»): ve sus grupos // el listado de grupos va dentro de Horarios
   if (vista === 'grupos' && !veGrupos) vista = 'franjas';
-  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos, insc, docs, cuotasCurso, aulaUsos] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => []), api.inscripciones(curso.id).catch(() => []), api.alumnoDocs().catch(() => []), api.cuotas(curso.id).catch(() => []), api.aulaUsos(curso.id).catch(() => [])]);
+  const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos, insc, docs, cuotasCurso, aulaUsos] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => []), api.inscripciones(cursoReal.id).catch(() => []), api.alumnoDocs().catch(() => []), api.cuotas(cursoReal.id).catch(() => []), api.aulaUsos(curso.id).catch(() => [])]);
   // código de colores de los alumnos: rojo = apuntado pero no matriculado · verde = falta la ficha de inscripción · naranja = fuera de edad
   const matriculados = new Set(insc.filter((i) => i.activa !== false).map((i) => i.alumno_id));
-  const conFicha = new Set(docs.filter((d) => d.tipo === 'Ficha de inscripción' && d.curso_id === curso.id).map((d) => d.alumno_id));
+  const conFicha = new Set(docs.filter((d) => d.tipo === 'Ficha de inscripción' && d.curso_id === cursoReal.id).map((d) => d.alumno_id));
   // rojo = no ha completado el proceso: ficha de inscripción del curso + pago del material (welcome pack)
   const materialPagado = new Set(cuotasCurso.filter((c) => c.concepto === 'welcome_pack' && c.estado === 'pagado').map((c) => c.alumno_id));
   const faltaDe = (a) => [a.estado !== 'inscrito' || !matriculados.has(a.id) ? 'inscripción en el curso' : '', !conFicha.has(a.id) ? 'ficha de inscripción' : '', !materialPagado.has(a.id) ? 'pago del material' : ''].filter(Boolean);
@@ -237,6 +240,21 @@ export async function renderHorarios(view, ctx) {
   };
 
   // ---------- 1) por franjas, en cascada como el Excel ----------
+  // horario del próximo curso: resumen de la comprobación y lista de los de L5 que pasan a Teens (se colocan a mano)
+  function tarjetasProximo() {
+    const D = borr?.datos; if (!D?.resumen?.total) return null;
+    const r = D.resumen; const enTeens = new Set(grupos.filter((g) => /teens/i.test(g.modalidad || '')).flatMap((g) => g.miembros.filter((m) => !m.fecha_baja).map((m) => m.alumno_id)));
+    const pend = (D.pasanTeens || []).filter((x) => !enTeens.has(x.alumno_id));
+    const nomA = (id) => { const a = aluPor.get(id); return a ? nomAp(a) : 'Alumno'; };
+    return h('div', { class: 'ac-prox' },
+      h('div', { class: 'card ac-prox-res small' }, h('strong', {}, `Horario ${curso.nombre} creado a partir de ${cursoReal.nombre}`), ' · ',
+        `${r.alumnos} alumnos comprobados: ${r.quedan} plazas se quedan, ${r.suben} suben de nivel (mismo día y hora), ${r.teens} pasan a Teens, ${r.marcadosSube} Teens deberían subir, ${r.marcadosEdad + r.sinFecha} no van por su edad${r.sinFecha ? ` (${r.sinFecha} sin fecha de nacimiento)` : ''}.`,
+        r.faltan?.length ? h('div', { class: 'ac-aviso-rojo' }, `Atención: faltan ${r.faltan.length}: ${r.faltan.join(', ')}`) : h('span', { class: 'pill ok', style: 'margin-left:6px' }, 'No falta nadie'),
+        r.gruposCreados?.length ? h('div', { class: 'muted' }, `Grupos nuevos: ${r.gruposCreados.join(' · ')}`) : null),
+      (D.pasanTeens || []).length ? h('div', { class: 'card ac-prox-teens' }, h('strong', {}, `Acaban L5 y pasan a TEENS: ${pend.length} por colocar`, pend.length < D.pasanTeens.length ? h('span', { class: 'muted small' }, ` (${D.pasanTeens.length - pend.length} ya colocados)`) : null),
+        h('p', { class: 'small muted' }, 'Colócalos a mano en un grupo de Teens (botón «+» del grupo o escribiendo en un hueco). Al colocarlos desaparecen de esta lista.'),
+        pend.length ? h('ul', { class: 'ac-prox-l small' }, pend.sort((a, b) => nomA(a.alumno_id).localeCompare(nomA(b.alumno_id), 'es')).map((x) => h('li', {}, h('strong', {}, nomA(x.alumno_id)), ` · ${x.anio || '¿?'} · venía de ${x.desde} (${x.dias.map((k) => DIAS_CORTO[k]).join('-')} ${x.hora || ''})`))) : null) : null);
+  }
   function franjas() {
     const q = norm(busca);
     const base = [...sesiones, ...cerradas]; // los grupos sin alumnos también salen (en blanco) para tenerlos en cuenta al inscribir
@@ -319,11 +337,12 @@ export async function renderHorarios(view, ctx) {
     const filas = huecos.map((it, k) => {
       const est = it ? estadoAl(it.a) : ''; const conf = it?.a ? conflictoAl.get(it.a.id) : null;
       const li = it
-        ? alumnoLi(it, x, k, [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', est === 'no-matr' ? `No ha completado la inscripción: falta ${faltaDe(it.a).join(' y ')}` : '', conf ? `Revisar: ${conf}` : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), hit,
+        ? alumnoLi(it, x, k, [it.pe ? 'Apuntado a mano: falta terminar la inscripción' : '', est === 'no-matr' ? `No ha completado la inscripción: falta ${faltaDe(it.a).join(' y ')}` : '', conf ? `Revisar: ${conf}` : '', it.a && marcasB[it.a.id] ? marcasB[it.a.id].motivo : '', it.dos ? '' : 'Viene un solo día', it.fuera ? `Fuera de rango de edad (grupo: ${g.anios_nacimiento})` : ''].filter(Boolean).join(' · '), hit,
           h('span', { class: 'ac-num' }, `${k + 1}.`), h('span', {}, it.n, h('small', { class: 'ac-dias' }, ` ${it.diasTxt}`)), h('span', { class: 'ac-anio' + (anios.indexOf(it.anio) === 1 ? ' b' : anios.indexOf(it.anio) > 1 ? ' c' : '') }, it.anio))
         : h('li', { class: 'vacio' + (editor && ve ? ' ed' : ''), title: editor && ve ? 'Pulsa para escribir aquí un alumno' : '', onclick: editor && ve ? (e) => escribirEnHueco(e.currentTarget, g, d, k) : null }, h('span', { class: 'ac-num' }, `${k + 1}.`));
       if (it && est && !it.pe) li.classList.add(est);
       if (it && conf && !it.pe) li.classList.add('conflicto');
+      if (it?.a && marcasB[it.a.id] && !it.pe) li.classList.add(marcasB[it.a.id].tipo);
       if (!it) soltarAlumno(li, g, d);
       if (k === MAX - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo de plazas (Kids 10, Teens y Adults 8); los que pasen quedan debajo
       return li;
@@ -931,7 +950,13 @@ export async function renderHorarios(view, ctx) {
       const dias = h('div', { class: 'segmented', title: 'Puedes marcar varios días a la vez' }, [[0, 'Todos'], ...[1, 3, 2, 4, 5].map((d) => [d, DIAS_CORTO[d]])].map(([d, l]) => h('button', { class: 'seg-btn', type: 'button', title: d ? `${DIAS[d]} (clic para añadir o quitar)` : 'Todos los días', 'aria-pressed': String(marcado(d)), 'aria-selected': String(marcado(d)),
         onclick: () => { diasSel = !d ? [] : diasSel.includes(d) ? diasSel.filter((x) => x !== d) : [...diasSel, d]; pintar(); } }, l)));
       const buscador = h('input', { type: 'search', placeholder: 'Buscar grupo o alumno…', value: busca, 'aria-label': 'Buscar grupo o alumno', oninput: (e) => { busca = e.target.value; clearTimeout(buscador._t); buscador._t = setTimeout(() => { guardaH(); avisoH.actualizar(); clear(cont, franjas()); }, 150); } });
-      const codigo = h('div', { class: 'ac-leyenda small ac-codigo' }, [['no-matr', 'No matriculado (falta ficha o material)'], ['conflicto', 'En 3 grupos o 2 el mismo día'], ['fuera-edad', 'Fuera de edad'], ['ac-amarillo', 'Apuntado a mano']].map(([c, t]) => h('span', { class: c }, t)));
+      const claves = [['no-matr', 'No matriculado (falta ficha o material)'], ['conflicto', 'En 3 grupos o 2 el mismo día'], ['fuera-edad', 'Fuera de edad'], ['ac-amarillo', 'Apuntado a mano'],
+        ...(Object.keys(marcasB).length ? [['sube-nivel', 'Debería subir de nivel'], ['no-toca-edad', 'No va por su edad (se queda)']] : [])];
+      // al pasar el ratón por un color, la lista de los alumnos marcados así (los que se ven con los filtros de ahora)
+      const listaColor = (c) => { const vistos = new Map(); cont.querySelectorAll(`li.ac-fr-a.${c}`).forEach((li) => { const n = li.querySelector('span:not(.ac-num)')?.firstChild?.textContent?.trim() || li.textContent.trim(); const gr = li.closest('.ac-fr-bloque')?.querySelector('.ac-fr-nombre')?.textContent || ''; if (!vistos.has(n)) vistos.set(n, new Set()); vistos.get(n).add(gr); }); return vistos; };
+      const codigo = h('div', { class: 'ac-leyenda small ac-codigo' }, claves.map(([c, t]) => { const el = h('span', { class: c, tabindex: '0' }, t);
+        conInfo(el, () => { const l = [...listaColor(c).entries()].sort((a, b) => a[0].localeCompare(b[0], 'es')); return [h('strong', {}, `${t}: ${l.length} alumno${l.length === 1 ? '' : 's'}`), l.length ? h('ol', { class: 'small ac-pop-lista' }, l.map(([n, gs]) => h('li', {}, n, h('span', { class: 'muted' }, ` · ${[...gs].filter(Boolean).join(', ')}`)))) : h('div', { class: 'muted small' }, 'Ninguno con los filtros de ahora.')]; });
+        return el; }));
       clear(barra, hojas, dias, selProf, selNivel, selColor, buscador, leyenda, codigo);
     } else if (vista === 'parrilla') clear(barra, selProf, selColor, leyenda);
     else if (vista === 'profesora') clear(barra, selColor, editor ? h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: modoBloq, onchange: (e) => { modoBloq = e.target.checked; } }), ' Clic en un hueco = marcar «no disponible»') : null, h('span', { class: 'small muted' }, h('span', { class: 'ac-punto', style: 'background:#3d3d3d' }), ' no disponible ', h('span', { class: 'ac-punto', style: 'background:#7fa7d9' }), ' reunión / coordinación / marketing / otro'), leyenda);
@@ -943,7 +968,7 @@ export async function renderHorarios(view, ctx) {
     clear(aviso);
     guardaH(); avisoH.actualizar();
     pintarBarra();
-    if (vista === 'franjas') clear(cont, franjas());
+    if (vista === 'franjas') clear(cont, tarjetasProximo(), franjas());
     else if (vista === 'parrilla') clear(cont, parrilla());
     else if (vista === 'profesora') clear(cont, porProfesora());
     else if (vista === 'grupos' && borr) { clear(barra); clear(cont, h('div', { class: 'card empty' }, 'El listado de grupos muestra el horario real. Sal del borrador para verlo.')); }
@@ -989,7 +1014,14 @@ export async function renderHorarios(view, ctx) {
     d.pie.append(h('span'), guardarBoton('Guardar', async () => { const n = i.value.trim(); if (!n) { toast('Ponle un nombre.', 'error'); return; } try { await alOk(n); d.cerrar(); } catch (ex) { toast(ex.message, 'error'); } }));
     setTimeout(() => i.focus(), 30);
   }
-  const accionesB = { drawer, lista: listaBorr, actual: borr, admin,
+  const cursoSig = (ctx.state?.cursos || []).filter((c) => c.fecha_inicio && cursoReal.fecha_inicio && c.fecha_inicio > cursoReal.fecha_inicio).sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio))[0];
+  const accionesB = { drawer, lista: listaBorr, actual: borr, admin, cursos: ctx.state?.cursos || [],
+    proximo: cursoSig ? { nombre: cursoSig.nombre, cursoActualId: cursoReal.id, alCrear: async () => {
+      if (!await confirmar({ titulo: `Crear el horario ${cursoSig.nombre}`, texto: `Se crea un BORRADOR del curso ${cursoSig.nombre} a partir del horario de ${cursoReal.nombre}. No cambia nada del horario real. Puede tardar unos segundos.`, ok: 'Crear' })) return;
+      try { toast('Creando el horario del próximo curso…'); const { b, res } = await B.crearProximoCurso(cursoReal, cursoSig, `Curso ${cursoSig.nombre}`);
+        toast(res.faltan.length ? `Creado, pero faltan ${res.faltan.length} alumnos: revisa el resumen` : `Creado: ${res.alumnos} alumnos colocados, no falta nadie`, res.faltan.length ? 'error' : 'ok'); elegirB(b.id);
+      } catch (ex) { toast('No se ha podido crear: ' + ex.message, 'error'); }
+    } } : null,
     alElegir: elegirB,
     alCrear: () => pedirNombre(borr ? 'Duplicar borrador' : 'Nuevo borrador', borr ? `${borr.nombre} (copia)` : `Opción ${String.fromCharCode(65 + listaBorr.length)}`, async (n) => { const nb = await B.crear(curso, n, borr); toast('Borrador creado: los cambios que hagas no tocan el horario real'); elegirB(nb.id); }),
     alRenombrar: () => pedirNombre('Renombrar borrador', borr.nombre, async (n) => { await apiReal.upd('ac_horario_borradores', borr.id, { nombre: n }); elegirB(borr.id); }),

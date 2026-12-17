@@ -879,6 +879,37 @@ try:
         page.locator(".dialog-actions .btn.danger").click(); page.wait_for_timeout(1200)
         check(any(u["etiqueta"] == "PRUEBA BORRADOR" for u in db(page, "ac_aula_usos")) and len(db(page, "ac_aula_usos")) == usos0 + 1 and db(page, "ac_horario_borradores")[0].get("aplicado_at"), "aplicar lleva al horario real solo lo cambiado en el borrador (doble confirmación)")
         check(page.locator(".ac-borr-barra.activo").count() == 0, "tras aplicar se vuelve al horario real")
+        # 17-dic noche: horario del próximo curso (borrador): suben por año de nacimiento con el mismo día y hora, L5 → lista Teens, marcas
+        res = page.evaluate("""async () => {
+          const m = window.__mock.db; const c0 = m.ac_grupos[0].curso_id; const cur = m.cursos.find((c) => c.id === c0);
+          let sig = m.cursos.filter((c) => c.fecha_inicio > cur.fecha_inicio).sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio))[0];
+          if (!sig) { const y = Number(cur.fecha_inicio.slice(0, 4)) + 1; sig = { id: 'c-sig', nombre: `${y}.${String(y + 1).slice(2)}`, fecha_inicio: `${y}-09-01`, fecha_fin: `${y + 1}-08-31` }; m.cursos.push(sig); }
+          const Y0 = Number(cur.fecha_inicio.slice(0, 4));
+          const G = (id, nivel, mod, dia, hora) => { m.ac_grupos.push({ id, curso_id: c0, nombre: id, nivel, modalidad: mod, activo: true, capacidad: 10, anios_nacimiento: null }); m.ac_sesiones.push({ id: 's-' + id, grupo_id: id, dia, hora_inicio: hora, hora_fin: '23:00' }); };
+          G('px-k3', 'Level 3', 'Kids', 1, '21:00'); G('px-k5', 'Level 5', 'Kids', 1, '22:00'); G('px-t', 'A2', 'Teens', 1, '21:30');
+          const A = (id, anio, g) => { m.ac_alumnos.push({ id, nombre: id, apellidos: 'Prox', fecha_nacimiento: `${anio}-03-01`, estado: 'inscrito' }); m.ac_alumno_grupo.push({ id: 'ag-' + id, alumno_id: id, grupo_id: g, fecha_alta: '2026-09-01', fecha_baja: null, dias: null }); };
+          A('px-sube', Y0 - 8, 'px-k3'); A('px-queda', Y0 - 7, 'px-k3'); A('px-edad', Y0 - 3, 'px-k3'); A('px-teens', Y0 - 12, 'px-k5'); A('px-tsube', Y0 - 14, 'px-t'); A('px-sinf', 0, 'px-k3');
+          m.ac_alumnos.find((a) => a.id === 'px-sinf').fecha_nacimiento = null;
+          (await import('/js/academia/api.js')).invalidar();
+          const B = await import('/js/academia/borradores.js');
+          const { b, res } = await B.crearProximoCurso(cur, sig, 'Prueba próximo');
+          const D = b.datos; const gDe = (al) => D.ac_alumno_grupo.filter((x) => x.alumno_id === al).map((x) => D.ac_grupos.find((g) => g.id === x.grupo_id));
+          const ses = (g) => D.ac_sesiones.filter((x) => x.grupo_id === g.id).map((x) => x.dia + ' ' + x.hora_inicio.slice(0, 5));
+          return { faltan: res.faltan, sube: gDe('px-sube').map((g) => [g.nivel, g.curso_id === sig.id, ses(g).join()]), queda: gDe('px-queda').map((g) => g.nivel), edad: [gDe('px-edad').map((g) => g.nivel), D.marcas['px-edad']?.tipo],
+            teens: [gDe('px-teens').length, D.pasanTeens.some((x) => x.alumno_id === 'px-teens')], tsube: D.marcas['px-tsube']?.tipo, sinf: D.marcas['px-sinf']?.tipo, sig: sig.id, total: res.alumnos };
+        }""")
+        check(res["faltan"] == [] and res["sube"] == [["Level 4", True, "1 21:00"]] and res["queda"] == ["Level 3"], "próximo curso: sube de nivel por año de nacimiento con el mismo día y hora (crea el grupo si no existe); no falta nadie")
+        check(res["edad"] == [["Level 3"], "no-toca-edad"] and res["sinf"] == "no-toca-edad", "próximo curso: quien no va por su edad (o sin fecha) se queda en su nivel y se marca")
+        check(res["teens"] == [0, True] and res["tsube"] == "sube-nivel", "próximo curso: los de L5 que acaban van a la lista de Teens; los Teens que deberían subir se marcan")
+        ir(page, "ac_calendario"); page.wait_for_timeout(300); ir(page, "ac_horarios"); page.wait_for_timeout(500)
+        page.locator(".ac-borr-btn").click(); page.wait_for_timeout(300)
+        page.locator(".ac-borr-f", has_text="Prueba próximo").get_by_role("button", name="Abrir").click(); page.wait_for_timeout(900)
+        page.get_by_role("tab", name="Por franjas").click(); page.wait_for_timeout(400)
+        page.locator(".seg-btn[title='Todos los días']").click(); page.wait_for_timeout(300)
+        check(page.locator(".ac-prox-teens", has_text="px-teens").count() == 1 and page.locator(".ac-prox-res", has_text="No falta nadie").count() == 1, "el horario del próximo curso muestra la comprobación y la lista de los que pasan a Teens")
+        page.locator(".ac-codigo .no-toca-edad").hover(); page.wait_for_timeout(500)
+        check(page.locator(".ac-pop", has_text="px-edad").count() == 1, "al pasar el ratón por un color de la leyenda salen los alumnos marcados")
+        page.locator(".ac-borr-barra").get_by_role("button", name="Volver al horario real").click(); page.wait_for_timeout(700)
         print("9c. calendario con varias marcas, Google Calendar, niveles, avisos, programaciones, portal y cambio de curso")
         ir(page, "ac_calendario")
         page.locator(".ac-ano-d[data-fecha$='-12-25']").first.click()

@@ -1,7 +1,7 @@
 // Supabase simulado para probar el módulo Academia (sin red). Un solo usuario admin ya con sesión.
 const hoy = new Date().toISOString().slice(0, 10);
 const ADMIN = { id: 'u-admin', email: 'admin@test.es', nombre: 'Admin Prueba', rol: window.__ROL || 'admin', centro_id: window.__CENTRO_PERFIL || null, activo: true, debe_cambiar_password: false, created_at: hoy };
-const CURSOS = [{ id: 'c1', nombre: '2025.26', fecha_inicio: '2025-09-01', fecha_fin: '2026-08-31' }, { id: 'c2', nombre: '2026.27', fecha_inicio: '2026-09-01', fecha_fin: '2027-08-31' }];
+const CURSOS = [{ id: 'c1', nombre: '2025.26', fecha_inicio: '2025-09-01', fecha_fin: '2026-08-31' }, { id: 'c2', nombre: '2026.27', fecha_inicio: '2026-09-01', fecha_fin: '2027-08-31' }, { id: 'c3', nombre: '2027.28', fecha_inicio: '2027-09-01', fecha_fin: '2028-08-31' }];
 const L = (lista, ...vals) => vals.map((valor, i) => ({ id: `l-${lista}-${i}`, lista, valor, orden: i }));
 const ACAD = ['ac_alumnos', 'ac_pagos', 'ac_remesas', 'ac_seguimiento', 'ac_tutorias', 'ac_bajas', 'ac_grupos', 'ac_calendario', 'ac_recogidas', 'ac_tareas', 'ac_biblioteca', 'ac_documentos', 'ac_programaciones', 'ac_formularios', 'ac_portal'];
 const P = (rol, permiso, alcance, editar) => ({ rol, permiso, alcance, editar });
