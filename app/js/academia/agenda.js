@@ -32,13 +32,14 @@ const largo = (s) => `${DIAS[dsem(s)]} ${aD(s).getDate()} de ${MESES[aD(s).getMo
 
 // siguiente fecha de una tarea periódica: diaria = siguiente día laborable
 export const REP_TXT = { diaria: 'cada día laborable', semanal: 'cada semana', mensual: 'cada mes', anual: 'cada año' };
-export function siguienteRep(f, rep) {
-  if (rep === 'semanal') return suma(f, 7);
-  if (rep === 'mensual') return sumaMes(f, 1);
-  if (rep === 'anual') return sumaMes(f, 12);
-  let n = suma(f, 1); while (dsem(n) >= 5) n = suma(n, 1);
+// sin = meses (1-12) en los que no toca (p. ej. [7, 8] = ni julio ni agosto)
+export function siguienteRep(f, rep, sin = []) {
+  const un = (x) => { if (rep === 'semanal') return suma(x, 7); if (rep === 'mensual') return sumaMes(x, 1); if (rep === 'anual') return sumaMes(x, 12); let n = suma(x, 1); while (dsem(n) >= 5) n = suma(n, 1); return n; };
+  let n = un(f); for (let i = 0; i < 400 && (sin || []).includes(aD(n).getMonth() + 1); i++) n = un(n);
   return n;
 }
+const MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+export const repTexto = (t) => `${REP_TXT[t.repite] || t.repite}${(t.repite_sin_meses || []).length ? ' (excepto ' + t.repite_sin_meses.slice().sort((a, b) => a - b).map((m) => MES3[m - 1]).join(', ') + ')' : ''}`;
 const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false, sel: null, tareaEn: null, ficha: null, fichaEv: null, crear: null, dia: null, q: '', notas: new Set() };
 function cargaS() {
   const g = leerV('agenda.S', {}) || {};
@@ -67,6 +68,11 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     api.tareasGrupos().catch(() => []), api.reunionPlantilla().catch(() => []),
     curso ? api.calendarioDias(curso.id).catch(() => []) : [], curso ? api.calendarioEventos(curso.id).catch(() => []) : []]);
   const yo = ctx.state.perfil;
+  // vista previa de Remesas › Cambios del mes para la tarea «Revisar Cambios del mes» (solo quien ve Pagos)
+  const conRevision = tareas.some((t) => t.origen === 'remesa_revision');
+  const [cambiosRem, alumnosRem] = conRevision && curso && (yo.rol === 'admin' || ctx.ve('ac_pagos'))
+    ? await Promise.all([api.remesaCambios(curso.id).catch(() => null), api.alumnos().catch(() => [])]) : [null, []];
+  const pendRem = (cambiosRem || []).filter((c) => !c.hecho_at);
   const editor = ctx.edita('ac_tareas');
   const veTodo = ctx.ve('ac_tareas');
   const puedeFormacion = !!curso && ctx.ve('ac_calendario') && ctx.edita('ac_calendario');
@@ -113,13 +119,13 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     tareas.filter((t) => t.vence && visibleT(t)).forEach((t) => {
       const venc = t.estado !== 'hecha' && t.vence < hoy;
       poner(t.vence, { k: 'tarea', ord: 4 - (t.prioridad || 0) * 0.1, t, color: colorQuien(t), txt: t.titulo, sig: sigQuien(t), hecha: t.estado === 'hecha', venc,
-        tip: `${t.titulo} · ${nombreQuien(t)} · ${AREAS[t.area] || ''}${t.repite ? ' · ' + REP_TXT[t.repite] : ''}` });
+        tip: `${t.titulo} · ${nombreQuien(t)} · ${AREAS[t.area] || ''}${t.repite ? ' · ' + repTexto(t) : ''}` });
     });
     if (activo('rep')) {
       pendientes().filter((t) => t.repite && t.vence && visibleT(t)).forEach((t) => {
         let f = t.vence; const max = { diaria: 10, semanal: 12, mensual: 4, anual: 1 }[t.repite] || 4;
         for (let i = 0; i < max; i++) {
-          f = siguienteRep(f, t.repite);
+          f = siguienteRep(f, t.repite, t.repite_sin_meses);
           if (t.repite_hasta && f > t.repite_hasta) break;
           poner(f, { k: 'fantasma', ord: 6, t, color: colorQuien(t), txt: t.titulo, sig: sigQuien(t), tip: `Próxima repetición de «${t.titulo}» (${REP_TXT[t.repite]}). Se crea al marcar la anterior como hecha.` });
         }
@@ -156,9 +162,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       const com = [...(t.comentarios || []), { sys: true, t: `${miNombre} pasó la tarea a «${{ pend: 'Pendiente', curso: 'En curso', hecha: 'Hecha' }[estado]}»`, at: ahora() }];
       Object.assign(t, await api.upd('ac_tareas', t.id, { estado, comentarios: com }));
       if (estado === 'hecha' && t.repite) {
-        const base = t.vence && t.vence > hoy ? t.vence : hoy; const sig = siguienteRep(base, t.repite);
+        const base = t.vence && t.vence > hoy ? t.vence : hoy; const sig = siguienteRep(base, t.repite, t.repite_sin_meses);
         if (t.repite_hasta && sig > t.repite_hasta) toast('Hecha. Era la última repetición.');
-        else { const n = await api.ins('ac_tareas', { titulo: t.titulo, notas: t.notas, items: (t.items || []).map((i) => ({ ...i, ok: false })), vence: sig, repite_hasta: t.repite_hasta || null,
+        else { const n = await api.ins('ac_tareas', { titulo: t.titulo, notas: t.notas, items: (t.items || []).map((i) => ({ ...i, ok: false })), vence: sig, repite_hasta: t.repite_hasta || null, repite_sin_meses: t.repite_sin_meses || [],
           prioridad: t.prioridad, etiqueta: t.etiqueta, asignados: asigs(t), asignado_a: asigs(t)[0] || null, responsable: t.responsable, area: t.area, repite: t.repite, origen: t.origen }); tareas.push(n); tarPor.set(n.id, n); toast('Hecha. Se ha creado la siguiente repetición.'); }
       }
     } catch (ex) { err(ex); }
@@ -188,6 +194,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       it.k === 'reu' ? h('span', { class: 'ac-ag-ico' }, it.ico) : it.k === 'fantasma' || it.t?.repite ? h('span', { class: 'ac-ag-rep' }, '↻') : it.venc ? h('span', { class: 'ac-ag-rep venc' }, '!') : null,
       h('span', { class: 'ac-ag-tx' }, it.txt),
       it.k === 'reu' && it.n ? h('span', { class: 'ac-ag-n2' }, String(it.n)) : null,
+      it.t?.origen === 'remesa_revision' && cambiosRem && it.k === 'tarea' && !it.hecha ? h('span', { class: 'ac-ag-n2', style: '--c:#b45309', title: `${pendRem.length} cambios del mes por hacer en Remesas` }, String(pendRem.length)) : null,
       it.sig ? av(it.t) : null);
     if (el.draggable) el.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'tarea:' + it.t.id));
     return el;
@@ -387,7 +394,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         const f = h('div', { class: 'ac-ag-li' + (S.ficha === t.id ? ' sel' : ''), draggable: puede(t) ? 'true' : null, style: `--c:${colorQuien(t)}` },
           h('input', { type: 'checkbox', class: 'ac-cb', disabled: !puede(t), 'aria-label': 'Marcar como hecha', onchange: () => estadoT(t, 'hecha') }),
           h('button', { type: 'button', class: 'ac-ag-lt', title: t.titulo, onclick: () => abrirFicha(t.id) }, t.prioridad ? h('b', { class: 'ac-ag-prio' }, t.prioridad > 1 ? '!!' : '!') : null, t.titulo),
-          t.repite ? h('small', { class: 'muted' }, `↻ ${REP_TXT[t.repite]}${t.repite_hasta ? ' hasta ' + corto(t.repite_hasta) : ''}${t.vence ? ' · próxima ' + corto(t.vence) : ''}`) : null,
+          t.repite ? h('small', { class: 'muted' }, `↻ ${repTexto(t)}${t.repite_hasta ? ' hasta ' + corto(t.repite_hasta) : ''}${t.vence ? ' · próxima ' + corto(t.vence) : ''}`) : null,
           h('small', { class: 'ac-ag-ar', title: AREAS[t.area] }, AREA_ICO[t.area] || ''), av(t));
         f.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'tarea:' + t.id));
         return f;
@@ -433,6 +440,17 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     return caja;
   }
   const selS = (ops, v, extra, on) => { const s = h('select', extra, ops.map(([k, l]) => h('option', { value: k, selected: k === v }, l))); s.addEventListener('change', () => on(s.value)); return s; };
+  // vista previa cortita de los cambios pendientes en Remesas › Cambios del mes
+  function vistaRemesas() {
+    if (!cambiosRem) return h('p', { class: 'small muted' }, 'Los cambios se ven en Remesas › Cambios del mes.');
+    const alPor = new Map((alumnosRem || []).map((a) => [a.id, a]));
+    const porTipo = new Map(); pendRem.forEach((c) => porTipo.set(c.cambio, (porTipo.get(c.cambio) || 0) + 1));
+    return h('div', { class: 'ac-ag-rem' },
+      h('div', { class: 'ac-ag-remh' }, h('b', {}, `💶 Cambios por hacer: ${pendRem.length}`), h('a', { class: 'btn small', href: '#/ac_remesas' }, 'Abrir Remesas ›')),
+      pendRem.length ? h('div', { class: 'ac-ag-gm' }, [...porTipo.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => h('span', { class: 'pill' }, `${k} · ${n}`))) : h('p', { class: 'small muted' }, '✅ No hay cambios pendientes.'),
+      pendRem.slice(0, 6).map((c) => { const a = alPor.get(c.alumno_id); return h('div', { class: 'small ac-ag-reml' }, h('b', {}, c.cambio), ` · ${a ? `${a.nombre} ${a.apellidos || ''}`.trim() + (a.num ? ` (${a.num})` : '') : 'alumno'}${c.mes ? ' · ' + c.mes : ''}`); }),
+      pendRem.length > 6 ? h('small', { class: 'muted' }, `y ${pendRem.length - 6} más…`) : null);
+  }
   function detTarea(t) {
     const dis = !puede(t); const items = Array.isArray(t.items) ? t.items : (t.items = []);
     const com = h('input', { type: 'text', placeholder: 'Añadir un comentario de seguimiento… (Enter)', 'aria-label': 'Comentario', disabled: dis });
@@ -452,6 +470,10 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         campo('Prioridad', selS([['0', 'Normal'], ['1', 'Importante'], ['2', 'Urgente']], String(t.prioridad || 0), { disabled: dis, 'aria-label': 'Prioridad' }, (x) => guardarT(t, { prioridad: Number(x) }))),
         campo('Se repite', selS([['', 'No'], ...Object.entries(REP_TXT).map(([k, l]) => [k, l[0].toUpperCase() + l.slice(1)])], t.repite || '', { disabled: dis, 'aria-label': 'Repetición' }, (x) => guardarT(t, { repite: x || null, ...(x ? {} : { repite_hasta: null }) }))),
         t.repite ? campo('Hasta', h('input', { type: 'date', value: t.repite_hasta || '', disabled: dis, 'aria-label': 'Repetir hasta', onchange: (e) => guardarT(t, { repite_hasta: e.target.value || null }) })) : null),
+      t.repite && t.repite !== 'anual' ? h('div', { class: 'ac-ag-fc' }, h('small', {}, 'No toca en'), h('div', { class: 'ac-ag-meses' }, MES3.map((m, i) => { const fuera = (t.repite_sin_meses || []).includes(i + 1);
+        return h('button', { type: 'button', class: 'ac-ag-mes1' + (fuera ? ' on' : ''), disabled: dis, 'aria-pressed': String(fuera), title: fuera ? `En ${m} no toca: pulsa para que sí` : `Pulsa si en ${m} no toca`,
+          onclick: () => guardarT(t, { repite_sin_meses: fuera ? t.repite_sin_meses.filter((x) => x !== i + 1) : [...(t.repite_sin_meses || []), i + 1] }) }, m); }))) : null,
+      t.origen === 'remesa_revision' ? vistaRemesas() : null,
       h('div', { class: 'ac-ag-fpie' },
         (veTodo && editor) || (editor && t.created_by === yo.id) ? h('button', { class: 'btn small ac-ag-borrar', type: 'button', title: 'Borrar tarea', 'aria-label': 'Borrar tarea', onclick: async () => { if (await confirmar({ titulo: 'Borrar tarea', texto: t.titulo, ok: 'Borrar', peligro: true })) { try { await api.del('ac_tareas', t.id); tareas.splice(tareas.indexOf(t), 1); tarPor.delete(t.id); S.ficha = null; pintar(); } catch (ex) { err(ex); } } } }, '🗑 Borrar tarea') : null),
       h('textarea', { rows: 3, placeholder: 'Notas…', disabled: dis, 'aria-label': 'Notas', onchange: (e) => guardarT(t, { notas: e.target.value.trim() || null }) }, t.notas || ''),

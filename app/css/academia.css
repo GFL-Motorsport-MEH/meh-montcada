@@ -1166,3 +1166,9 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 .ac-ag-tli { display: flex; align-items: center; gap: 6px; }
 .ac-ag-tli input { flex: 1; min-width: 0; font: inherit; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: inherit; }
 .ac-ag-tbul { color: var(--text-muted); }
+.ac-ag-meses { display: flex; flex-wrap: wrap; gap: 3px; }
+.ac-ag-mes1 { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--text-muted); cursor: pointer; }
+.ac-ag-mes1.on { background: color-mix(in oklab, #b42318 12%, var(--surface)); border-color: #b42318; color: #b42318; text-decoration: line-through; }
+.ac-ag-rem { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 8px; background: color-mix(in oklab, #b45309 7%, var(--surface)); border: 1px solid color-mix(in oklab, #b45309 25%, var(--border)); }
+.ac-ag-remh { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ac-ag-reml { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

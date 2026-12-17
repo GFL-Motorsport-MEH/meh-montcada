@@ -245,8 +245,10 @@ export async function renderRemesas(view, ctx) {
   const esIban = (t) => /iban|n[uú]mero de cuenta|cuenta bancaria/i.test(t || '');
   const AVISO_IBAN = { titulo: 'Cambio de número de cuenta hecho', texto: 'Recuerda cambiar también el IBAN en la ficha del alumno (Alumnos → ficha → responsable), para que coincida con la remesa.', ok: 'Entendido', cancelar: 'Cerrar' };
   // cada cambio crea su tarea en Tareas (área «Domiciliaciones y pagos»), una sola vez
+  // 18-dic-2026: ya no se crea una tarea por cada cambio (era duplicar). En la Agenda hay una sola tarea periódica para
+  // María Gómez («Revisar Cambios del mes en Remesas», el 20 de cada mes salvo julio y agosto) con la vista previa de los cambios.
   async function asegurarTarea(r) {
-    if (r.tarea_id || !r.alumno_id || !r.cambio) return;
+    if (true || r.tarea_id || !r.alumno_id || !r.cambio) return; // eslint-disable-line no-constant-condition
     const a = alPor.get(r.alumno_id);
     try {
       const t = await api.ins('ac_tareas', { titulo: `Remesas · ${r.cambio} · ${a ? nombreAlumno(a) : ''} (${a ? a.num : ''})`, notas: r.info || null, area: 'pagos', etiqueta: esIban(r.cambio) ? 'Cambio de IBAN' : r.cambio, origen: `remesa_cambio:${r.id}`,

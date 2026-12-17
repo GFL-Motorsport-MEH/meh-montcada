@@ -449,9 +449,8 @@ try:
         expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("summary")).to_contain_text("por hacer")
         page.locator(".ac-rcam-hecho").get_by_role("button", name="✓").click(); page.wait_for_timeout(400)
         check(not [c for c in db(page, "ac_remesa_cambios") if c.get("auto")][0].get("hecho_at"), "desmarcar «Hecho» lo deja pendiente otra vez")
-        # cada cambio crea su tarea (área Domiciliaciones y pagos) y «Hecho» la cierra
-        tar = [t for t in db(page, "ac_tareas") if str(t.get("origen", "")).startswith("remesa_cambio:")]
-        check(len(tar) == 1 and tar[0]["area"] == "pagos" and "Cambio de cuota" in tar[0]["titulo"], "el cambio de cuota crea su tarea en Tareas (Domiciliaciones y pagos)")
+        # desde el 18-dic los cambios ya no crean una tarea cada uno (hay una tarea mensual de revisión en la Agenda)
+        check(not [t for t in db(page, "ac_tareas") if str(t.get("origen", "")).startswith("remesa_cambio:")], "los cambios del mes ya no crean tareas sueltas")
         # tipos de cambio propios: se añaden a la lista
         panel = page.locator(".ac-rresumen", has_text="Cambios del mes")
         panel.locator("input[aria-label='Nuevo tipo de cambio']").fill("Nuevo mandato"); panel.get_by_role("button", name="＋ Añadir tipo").click(); page.wait_for_timeout(400)
@@ -1222,6 +1221,17 @@ try:
         check(any(p["texto"] == "Niño que muerde" and p.get("padre_id") == "ap1" for p in db(page, "ac_reunion_plantilla")), "Agenda: el punto se hace fijo dentro de su apartado")
         page.locator(".ac-ag-det button", has_text="Estructura").first.click(); page.wait_for_timeout(300)
         check(page.locator(".ac-ag-ficha[aria-label='Estructura de la reunión'] input[aria-label='Nombre del apartado']").count() == 1, "Agenda: panel de estructura de la reunión")
+        page.keyboard.press("Escape"); page.wait_for_timeout(200)
+        # tarea única de Remesas con vista previa de los cambios y meses en los que no toca
+        page.evaluate("""() => { const d = window.__mock.db; const x = new Date(); const f = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+          d.ac_tareas.push({ id: 'rrev', titulo: 'Revisar Cambios del mes en Remesas', notas: null, items: [], hecha: false, prioridad: 0, estado: 'pend', area: 'pagos', vence: f, repite: 'mensual', repite_sin_meses: [7, 8], asignados: [d.profiles[0].id], asignado_a: d.profiles[0].id, origen: 'remesa_revision', comentarios: [], created_at: new Date().toISOString() });
+          d.cursos.forEach((c, i) => { d.ac_remesa_cambios.push({ id: 'rc' + i, curso_id: c.id, mes: 'enero', alumno_id: null, cambio: 'Baja', hecho_at: null, created_at: new Date().toISOString() }); d.ac_remesa_cambios.push({ id: 'rcb' + i, curso_id: c.id, mes: 'enero', alumno_id: null, cambio: 'Cambio de IBAN', hecho_at: null, created_at: new Date().toISOString() }); });
+          return import('/js/academia/api.js').then((m) => m.invalidar()); }""")
+        ir(page, "ac_alumnos"); page.wait_for_timeout(300); ir(page, "ac_tareas"); page.wait_for_timeout(700)
+        page.locator(".ac-cum-barra button", has_text="Hoy").click(); page.wait_for_timeout(300)
+        page.locator(".ac-ag-grid .ac-ag-it.tarea", has_text="Revisar Cambios del mes").first.click(); page.wait_for_timeout(300)
+        check(page.locator(".ac-ag-ficha .ac-ag-rem", has_text="Cambios por hacer: 2").count() == 1, "Agenda: la tarea de Remesas enseña la vista previa de los cambios")
+        check(page.locator(".ac-ag-ficha .ac-ag-mes1.on").count() == 2, "Agenda: la periódica marca los meses en los que no toca (julio y agosto)")
         page.keyboard.press("Escape"); page.wait_for_timeout(200)
         page.locator(".ac-ag-busca").fill("flashcards"); page.wait_for_timeout(300)
         check(page.locator(".ac-ag-res .ac-ag-it", has_text="Preparar flashcards L2").count() == 1, "Agenda: buscador de tareas (también hechas y sin fecha)")
