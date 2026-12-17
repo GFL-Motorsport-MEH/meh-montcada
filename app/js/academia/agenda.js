@@ -38,7 +38,7 @@ export function siguienteRep(f, rep) {
   let n = suma(f, 1); while (dsem(n) >= 5) n = suma(n, 1);
   return n;
 }
-const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false, sel: null, tareaEn: null };
+const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false, sel: null, tareaEn: null, ficha: null, notas: new Set() };
 function cargaS() {
   const g = leerV('agenda.S', {}) || {};
   if (['mes', 'semana', 'dia', 'lista'].includes(g.vista)) S.vista = g.vista;
@@ -164,14 +164,15 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     el.addEventListener('dragleave', () => el.classList.remove('sobre'));
     el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('sobre'); const v = e.dataTransfer.getData('text/plain'); if (v.startsWith('tarea:')) mover(v.slice(6), f); });
   };
+  const abrirFicha = (id) => { S.ficha = id; pintar(); };
   const elegir = (sel) => { S.sel = sel; S.tareaEn = null; pintar(); setTimeout(() => cuerpo.querySelector('.ac-ag-det')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); };
 
   // ---- piezas ----
   const av = (t) => h('span', { class: 'ac-ag-av', style: `background:${colorDe(nombreQuien(t))}`, title: nombreQuien(t) }, sigQuien(t));
   const tarjeta = (it) => {
-    const sel = S.sel && ((it.t && S.sel.k === 'tarea' && S.sel.id === it.t.id) || (it.k === 'reu' && S.sel.k === 'reu' && S.sel.tipo === it.tipo && S.sel.fecha === it.fecha));
+    const sel = (it.t && S.ficha === it.t.id) || (S.sel && ((it.k === 'reu' && S.sel.k === 'reu' && S.sel.tipo === it.tipo && S.sel.fecha === it.fecha)));
     const el = h('button', { type: 'button', class: `ac-ag-it ${it.k}${it.hecha ? ' hecha' : ''}${it.venc ? ' venc' : ''}${sel ? ' sel' : ''}`, style: `--c:${it.color}`, title: it.tip || it.txt,
-      draggable: it.k === 'tarea' && puede(it.t) && !it.hecha ? 'true' : null, onclick: (e) => { e.stopPropagation(); if (it.t) elegir({ k: 'tarea', id: it.t.id }); else if (it.k === 'reu') elegir({ k: 'reu', tipo: it.tipo, fecha: it.fecha, id: it.id }); } },
+      draggable: it.k === 'tarea' && puede(it.t) && !it.hecha ? 'true' : null, onclick: (e) => { e.stopPropagation(); if (it.t) abrirFicha(it.t.id); else if (it.k === 'reu') elegir({ k: 'reu', tipo: it.tipo, fecha: it.fecha, id: it.id }); } },
       it.k === 'reu' ? h('span', { class: 'ac-ag-ico' }, it.ico) : it.k === 'fantasma' || it.t?.repite ? h('span', { class: 'ac-ag-rep' }, '↻') : it.venc ? h('span', { class: 'ac-ag-rep venc' }, '!') : null,
       h('span', { class: 'ac-ag-tx' }, it.txt),
       it.k === 'reu' && it.n ? h('span', { class: 'ac-ag-n2' }, String(it.n)) : null,
@@ -224,7 +225,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     tit.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
     setTimeout(() => tit.focus(), 0);
     return h('div', { class: 'ac-nueva ac-ag-nueva' }, tit, res, fec, rep, fin, are, h('button', { class: 'btn primary', type: 'button', onclick: crear }, 'Añadir'), h('button', { class: 'btn', type: 'button', onclick: () => { S.nuevoF = null; pintar(); } }, 'Cancelar'),
-      h('small', { class: 'muted' }, 'Sin fecha = tarea general (va al listado de abajo).'));
+      h('small', { class: 'muted' }, 'Sin fecha = tarea general (va a «Tareas generales», debajo).'));
   }
 
   // ---- vistas del calendario ----
@@ -285,9 +286,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function listado(titulo, ico, lista, vacio, pie) {
     return h('section', { class: 'ac-ag-list' }, h('h4', {}, `${ico} ${titulo}`, h('span', { class: 'ac-ag-n' }, String(lista.length))),
       lista.length ? lista.slice().sort((a, b) => (b.prioridad || 0) - (a.prioridad || 0) || a.titulo.localeCompare(b.titulo, 'es')).map((t) => {
-        const f = h('div', { class: 'ac-ag-li' + (S.sel?.id === t.id ? ' sel' : ''), draggable: puede(t) ? 'true' : null, style: `--c:${colorDe(nombreQuien(t))}` },
+        const f = h('div', { class: 'ac-ag-li' + (S.ficha === t.id ? ' sel' : ''), draggable: puede(t) ? 'true' : null, style: `--c:${colorDe(nombreQuien(t))}` },
           h('input', { type: 'checkbox', class: 'ac-cb', disabled: !puede(t), 'aria-label': 'Marcar como hecha', onchange: () => estadoT(t, 'hecha') }),
-          h('button', { type: 'button', class: 'ac-ag-lt', title: t.titulo, onclick: () => elegir({ k: 'tarea', id: t.id }) }, t.prioridad ? h('b', { class: 'ac-ag-prio' }, t.prioridad > 1 ? '!!' : '!') : null, t.titulo),
+          h('button', { type: 'button', class: 'ac-ag-lt', title: t.titulo, onclick: () => abrirFicha(t.id) }, t.prioridad ? h('b', { class: 'ac-ag-prio' }, t.prioridad > 1 ? '!!' : '!') : null, t.titulo),
           t.repite ? h('small', { class: 'muted' }, `↻ ${REP_TXT[t.repite]}${t.repite_hasta ? ' hasta ' + corto(t.repite_hasta) : ''}${t.vence ? ' · próxima ' + corto(t.vence) : ''}`) : null,
           h('small', { class: 'ac-ag-ar', title: AREAS[t.area] }, AREA_ICO[t.area] || ''), av(t));
         f.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'tarea:' + t.id));
@@ -302,6 +303,20 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   }
 
   // ---- detalle dentro de la Agenda: tarea o reunión ----
+  // desplegable pequeño de persona: círculo con siglas y color; al pulsar, lista con el avatar de cada una
+  function selPersona(actual, on, dis, etiqueta) {
+    const u = actual ? uPor.get(actual) : null;
+    const caja = h('span', { class: 'ac-ag-selp' });
+    const cerrar = () => { caja.querySelector('.ac-ag-selm')?.remove(); document.removeEventListener('pointerdown', fuera, true); };
+    const fuera = (e) => { if (!caja.contains(e.target)) cerrar(); };
+    const ficha = (x) => h('span', { class: 'ac-ag-av', style: `background:${x ? colorDe(x.nombre || x.email) : '#9aa3ad'}` }, x ? siglasDe(x) : '?');
+    caja.append(h('button', { type: 'button', class: 'ac-ag-selb', disabled: dis, title: `${etiqueta}: ${u ? u.nombre : 'sin asignar'}`, 'aria-label': `${etiqueta}: ${u ? u.nombre : 'sin asignar'}`,
+      onclick: (e) => { e.stopPropagation(); if (caja.querySelector('.ac-ag-selm')) return cerrar();
+        caja.append(h('div', { class: 'ac-ag-selm', role: 'menu' }, [null, ...personas].map((x) => h('button', { type: 'button', role: 'menuitem', class: (x?.id || null) === (actual || null) ? 'on' : '',
+          onclick: () => { cerrar(); on(x ? x.id : null); } }, ficha(x), x ? (x.nombre || x.email) : 'Sin asignar'))));
+        document.addEventListener('pointerdown', fuera, true); } }, ficha(u), h('span', { class: 'ac-ag-car' }, '▾')));
+    return caja;
+  }
   const selS = (ops, v, extra, on) => { const s = h('select', extra, ops.map(([k, l]) => h('option', { value: k, selected: k === v }, l))); s.addEventListener('change', () => on(s.value)); return s; };
   const respOps = (actual) => { const o = [['', 'Sin asignar'], ...personas.map((u) => ['u:' + u.id, u.nombre || u.email])]; const v = actual.asignado_a ? 'u:' + actual.asignado_a : actual.responsable ? 'r:' + actual.responsable : ''; if (v.startsWith('r:')) o.push([v, actual.responsable]); return [o, v]; };
   function detTarea(t) {
@@ -311,23 +326,25 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     com.addEventListener('keydown', (e) => { if (e.key === 'Enter' && com.value.trim()) guardarT(t, { comentarios: [...(t.comentarios || []), { by: yo.id, n: miNombre, t: com.value.trim(), at: ahora() }] }); });
     const nuevoIt = h('input', { type: 'text', placeholder: '+ Elemento de la lista (Enter)', disabled: dis, 'aria-label': 'Nuevo elemento' });
     nuevoIt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && nuevoIt.value.trim()) guardarT(t, { items: [...items, { t: nuevoIt.value.trim(), ok: false }] }); });
-    return h('div', { class: 'ac-ag-det', style: `--c:${colorDe(nombreQuien(t))}` },
+    const campo = (et, el) => h('label', { class: 'ac-ag-fc' }, h('small', {}, et), el);
+    return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Ficha de la tarea', style: `--c:${colorDe(nombreQuien(t))}` },
       h('div', { class: 'ac-ag-dh' },
-        h('input', { type: 'text', class: 'ac-ag-dt', value: t.titulo, disabled: dis, 'aria-label': 'Título', onchange: (e) => { if (e.target.value.trim()) guardarT(t, { titulo: e.target.value.trim() }); else e.target.value = t.titulo; } }),
-        h('button', { class: 'btn small', type: 'button', onclick: () => { S.sel = null; pintar(); } }, 'Cerrar')),
+        h('textarea', { rows: 2, class: 'ac-ag-dt', disabled: dis, 'aria-label': 'Título', onchange: (e) => { if (e.target.value.trim()) guardarT(t, { titulo: e.target.value.trim() }); else e.target.value = t.titulo; } }, t.titulo),
+        h('button', { class: 'ac-x', type: 'button', title: 'Cerrar (Esc)', 'aria-label': 'Cerrar', onclick: () => { S.ficha = null; pintar(); } }, '✕')),
       h('div', { class: 'ac-ag-df' },
-        selS([['pend', 'Pendiente'], ['curso', 'En curso'], ['hecha', 'Hecha']], t.estado, { disabled: dis, 'aria-label': 'Estado' }, (x) => estadoT(t, x)),
-        selS(ops, v, { disabled: dis, 'aria-label': 'Responsable' }, (x) => guardarT(t, x === '' ? { asignado_a: null, responsable: null } : x.startsWith('u:') ? { asignado_a: x.slice(2), responsable: null } : { asignado_a: null, responsable: x.slice(2) })),
-        selS(areasPropias.concat(areasPropias.includes(t.area) ? [] : [t.area]).map((a) => [a, `${AREA_ICO[a]} ${AREAS[a]}`]), t.area, { disabled: dis, 'aria-label': 'Área' }, (x) => guardarT(t, { area: x })),
-        h('input', { type: 'date', value: t.vence || '', disabled: dis, 'aria-label': 'Fecha', onchange: (e) => guardarT(t, { vence: e.target.value || null }) }),
-        selS([['0', 'Normal'], ['1', 'Importante'], ['2', 'Urgente']], String(t.prioridad || 0), { disabled: dis, 'aria-label': 'Prioridad' }, (x) => guardarT(t, { prioridad: Number(x) })),
-        selS([['', 'No se repite'], ...Object.entries(REP_TXT).map(([k, l]) => [k, l[0].toUpperCase() + l.slice(1)])], t.repite || '', { disabled: dis, 'aria-label': 'Repetición' }, (x) => guardarT(t, { repite: x || null, ...(x ? {} : { repite_hasta: null }) })),
-        t.repite ? h('input', { type: 'date', value: t.repite_hasta || '', disabled: dis, 'aria-label': 'Repetir hasta', title: 'Repetir hasta (opcional)', onchange: (e) => guardarT(t, { repite_hasta: e.target.value || null }) }) : null,
-        (veTodo && editor) || (editor && t.created_by === yo.id) ? h('button', { class: 'ac-x', type: 'button', title: 'Borrar tarea', 'aria-label': 'Borrar tarea', onclick: async () => { if (await confirmar({ titulo: 'Borrar tarea', texto: t.titulo, ok: 'Borrar', peligro: true })) { try { await api.del('ac_tareas', t.id); tareas.splice(tareas.indexOf(t), 1); tarPor.delete(t.id); S.sel = null; pintar(); } catch (ex) { err(ex); } } } }, '✕') : null),
-      h('textarea', { rows: 2, placeholder: 'Notas…', disabled: dis, 'aria-label': 'Notas', onchange: (e) => guardarT(t, { notas: e.target.value.trim() || null }) }, t.notas || ''),
+        campo('Estado', selS([['pend', 'Pendiente'], ['curso', 'En curso'], ['hecha', 'Hecha']], t.estado, { disabled: dis, 'aria-label': 'Estado' }, (x) => estadoT(t, x))),
+        campo('Responsable', selS(ops, v, { disabled: dis, 'aria-label': 'Responsable' }, (x) => guardarT(t, x === '' ? { asignado_a: null, responsable: null } : x.startsWith('u:') ? { asignado_a: x.slice(2), responsable: null } : { asignado_a: null, responsable: x.slice(2) }))),
+        campo('Área', selS(areasPropias.concat(areasPropias.includes(t.area) ? [] : [t.area]).map((a) => [a, `${AREA_ICO[a]} ${AREAS[a]}`]), t.area, { disabled: dis, 'aria-label': 'Área' }, (x) => guardarT(t, { area: x }))),
+        campo('Fecha', h('input', { type: 'date', value: t.vence || '', disabled: dis, 'aria-label': 'Fecha', onchange: (e) => guardarT(t, { vence: e.target.value || null }) })),
+        campo('Prioridad', selS([['0', 'Normal'], ['1', 'Importante'], ['2', 'Urgente']], String(t.prioridad || 0), { disabled: dis, 'aria-label': 'Prioridad' }, (x) => guardarT(t, { prioridad: Number(x) }))),
+        campo('Se repite', selS([['', 'No'], ...Object.entries(REP_TXT).map(([k, l]) => [k, l[0].toUpperCase() + l.slice(1)])], t.repite || '', { disabled: dis, 'aria-label': 'Repetición' }, (x) => guardarT(t, { repite: x || null, ...(x ? {} : { repite_hasta: null }) }))),
+        t.repite ? campo('Hasta', h('input', { type: 'date', value: t.repite_hasta || '', disabled: dis, 'aria-label': 'Repetir hasta', onchange: (e) => guardarT(t, { repite_hasta: e.target.value || null }) })) : null),
+      h('div', { class: 'ac-ag-fpie' },
+        (veTodo && editor) || (editor && t.created_by === yo.id) ? h('button', { class: 'btn small ac-ag-borrar', type: 'button', title: 'Borrar tarea', 'aria-label': 'Borrar tarea', onclick: async () => { if (await confirmar({ titulo: 'Borrar tarea', texto: t.titulo, ok: 'Borrar', peligro: true })) { try { await api.del('ac_tareas', t.id); tareas.splice(tareas.indexOf(t), 1); tarPor.delete(t.id); S.ficha = null; pintar(); } catch (ex) { err(ex); } } } }, '🗑 Borrar tarea') : null),
+      h('textarea', { rows: 3, placeholder: 'Notas…', disabled: dis, 'aria-label': 'Notas', onchange: (e) => guardarT(t, { notas: e.target.value.trim() || null }) }, t.notas || ''),
       items.length || editor ? h('div', { class: 'ac-ag-items' }, items.map((it, i) => h('label', { class: 'ac-ag-item' + (it.ok ? ' ok' : '') }, h('input', { type: 'checkbox', checked: !!it.ok, disabled: dis, onchange: (e) => { items[i] = { ...it, ok: e.target.checked }; guardarT(t, { items: [...items] }); } }), ' ', it.t)), nuevoIt) : null,
       h('div', { class: 'ac-ag-com' }, (t.comentarios || []).slice(-6).map((c) => h('div', { class: 'ac-ag-c' + (c.sys ? ' sys' : '') }, c.sys ? '' : h('b', {}, `${c.n || ''} `), c.t, h('small', { class: 'muted' }, ` · ${corto(String(c.at).slice(0, 10))}`))), com),
-      h('small', { class: 'muted' }, `Registrada el ${corto(String(t.created_at).slice(0, 10))}${t.etiqueta ? ' · ' + t.etiqueta : ''}`));
+      h('small', { class: 'muted' }, `${nombreQuien(t)} · registrada el ${corto(String(t.created_at).slice(0, 10))}${t.etiqueta ? ' · ' + t.etiqueta : ''}`));
   }
   async function asegurarReunion(sel) {
     let r = reuniones.find((x) => (sel.id ? x.id === sel.id : x.tipo === sel.tipo && x.fecha === sel.fecha));
@@ -360,11 +377,12 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         h('div', { class: 'ac-ag-tl' },
           h('input', { type: 'checkbox', class: 'ac-cb', checked: t.tratado, disabled: !editor, 'aria-label': 'Tratado', onchange: (e) => guardarTema(t, { tratado: e.target.checked }) }),
           h('input', { type: 'text', value: t.texto, disabled: !editor, 'aria-label': 'Tema', onchange: (e) => { if (e.target.value.trim()) guardarTema(t, { texto: e.target.value.trim() }); else e.target.value = t.texto; } }),
-          selS([['', 'Sin asignar'], ...personas.map((u) => [u.id, siglasDe(u)])], t.asignado_a || '', { disabled: !editor, 'aria-label': 'Responsable del tema' }, (x) => guardarTema(t, { asignado_a: x || null })),
-          tar ? h('button', { type: 'button', class: 'ac-ag-lnk', title: 'Abrir la tarea enlazada aquí mismo', onclick: () => elegir({ k: 'tarea', id: tar.id }) }, `${tar.estado === 'hecha' ? '✅' : '📌'} ${tar.titulo.slice(0, 40)}`)
+          selPersona(t.asignado_a, (x) => guardarTema(t, { asignado_a: x }), !editor, 'Responsable del tema'),
+          tar ? h('button', { type: 'button', class: 'ac-ag-lnk', title: 'Abrir la tarea enlazada aquí mismo', onclick: () => abrirFicha(tar.id) }, `${tar.estado === 'hecha' ? '✅' : '📌'} ${tar.titulo.slice(0, 40)}`)
             : editor ? h('button', { class: 'btn small', type: 'button', onclick: () => { S.tareaEn = t.id; pintar(); } }, '＋ Tarea') : null,
+          editor && !t.notas && !S.notas.has(t.id) ? h('button', { class: 'btn small', type: 'button', title: 'Añadir seguimiento, notas o lo que se acordó', onclick: () => { S.notas.add(t.id); pintar(); setTimeout(() => cuerpo.querySelector(`textarea[data-tema="${t.id}"]`)?.focus(), 0); } }, '＋ Notas') : null,
           editor ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar tema', 'aria-label': 'Quitar tema', onclick: async () => { if (!(await confirmar({ titulo: 'Quitar tema', texto: t.texto, ok: 'Quitar', peligro: true }))) return; try { await api.del('ac_reunion_temas', t.id); temas.splice(temas.indexOf(t), 1); pintar(); } catch (ex) { err(ex); } } }, '✕') : null),
-        h('textarea', { rows: 1, class: 'ac-ag-tn', placeholder: 'Notas, lo que se acordó…', disabled: !editor, 'aria-label': 'Notas del tema', onchange: (e) => guardarTema(t, { notas: e.target.value.trim() || null }) }, t.notas || ''), form);
+        t.notas || S.notas.has(t.id) ? h('textarea', { rows: 2, class: 'ac-ag-tn', 'data-tema': t.id, placeholder: 'Seguimiento, notas, lo que se acordó…', disabled: !editor, 'aria-label': 'Notas del tema', onchange: (e) => guardarTema(t, { notas: e.target.value.trim() || null }) }, t.notas || '') : null, form);
     };
     return h('div', { class: 'ac-ag-det', style: `--c:${sel.tipo === 'otra' ? REU.otra.c : REU[sel.tipo].c}` },
       h('div', { class: 'ac-ag-dh' }, h('b', { class: 'ac-ag-dt2' }, `${REU[sel.tipo].ico} ${nombreR} · ${largo(sel.fecha)}`), h('button', { class: 'btn small', type: 'button', onclick: () => { S.sel = null; pintar(); } }, 'Cerrar')),
@@ -402,20 +420,22 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
             return h('td', {}, sl);
           })))))) : h('p', { class: 'small muted' }, 'No hay más personas en el equipo.'));
   }
+  function ficha() { const t = S.ficha ? tarPor.get(S.ficha) : null; return t ? detTarea(t) : null; }
   function detalle() {
     if (!S.sel) return null;
-    if (S.sel.k === 'tarea') { const t = tarPor.get(S.sel.id); return t ? detTarea(t) : null; }
     return detReunion(S.sel);
   }
 
   const cuerpo = h('div', { class: 'ac-ag-cuerpo' });
   function pintar() {
     calcular();
-    clear(cuerpo, barra(), formNuevo(), capas(), quienVe(), S.vista === 'mes' ? vMes() : S.vista === 'semana' ? vSemana() : S.vista === 'dia' ? vDia() : vLista(), detalle(),
+    clear(cuerpo, ficha(), barra(), formNuevo(), capas(), quienVe(), S.vista === 'mes' ? vMes() : S.vista === 'semana' ? vSemana() : S.vista === 'dia' ? vDia() : vLista(), detalle(),
       h('div', { class: 'ac-ag-abajo' },
-        listado('Sin fecha o generales', '📥', sinFecha, 'Nada con estas capas.', rapida()),
+        listado('Tareas generales', '📥', sinFecha, 'Nada con estas capas.', rapida()),
         listado('Periódicas', '🔁', periodicas, 'Ninguna.', null)), tira());
   }
+  if (!S.esc) { S.esc = true; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.ficha && document.querySelector('.ac-ag-ficha') && !document.querySelector('.dialog')) { S.ficha = null; S.repintar?.(); } }); }
+  S.repintar = pintar;
   clear(view, cabecera('Agenda', `${pendientes().length} tareas pendientes`, conmutador), cuerpo);
   pintar();
 }
