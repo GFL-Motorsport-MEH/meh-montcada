@@ -62,13 +62,14 @@ try:
         check("0 préstamos" in page.locator("main").inner_text(), "Biblioteca: vacía al principio")
 
         print("3. profesora y aula")
+        # la ficha de profesora se crea en Usuarios; aquí se mete directamente en la base de prueba
+        page.evaluate("() => { window.__mock.db.ac_profesoras.push({ id: 'prof-paula', nombre: 'Paula', color: '#4f7cff', activa: true, orden: 1 }); }")
         ir(page, "ac_grupos")
-        page.get_by_role("tab", name="Profesoras y aulas").click()
-        page.get_by_placeholder("Nombre de la profesora").fill("Paula")
-        page.get_by_role("button", name="Añadir").first.click(); page.wait_for_timeout(400)
-        page.get_by_role("tab", name="Profesoras y aulas").click()
-        page.get_by_placeholder(re.compile("Nombre del aula")).fill("L1")
-        page.get_by_role("button", name="Añadir").nth(1).click(); page.wait_for_timeout(400)
+        check(page.get_by_role("tab", name="Profesoras y aulas").count() == 0, "Grupos ya no tiene la pestaña Profesoras y aulas")
+        ir(page, "ac_horarios"); page.get_by_role("tab", name="Uso de aulas").click(); page.wait_for_timeout(300)
+        page.get_by_role("button", name="Aulas…").click()
+        page.get_by_placeholder("Nombre del aula nueva").fill("L1")
+        page.get_by_role("button", name="Añadir aula").click(); page.wait_for_timeout(500)
         check(len(db(page, "ac_profesoras")) == 1 and len(db(page, "ac_aulas")) == 1, "profesora y aula creadas")
 
         print("4. grupo con sesiones")

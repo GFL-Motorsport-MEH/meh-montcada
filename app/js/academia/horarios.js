@@ -113,7 +113,7 @@ export async function renderHorarios(view, ctx) {
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const editor = ctx.edita('ac_calendario');
-  const veGrupos = ctx.ve('ac_grupos') || ctx.edita('ac_grupos'); // el listado de grupos va dentro de Horarios
+  const veGrupos = ctx.veAlgo('ac_grupos'); // también la profesora («lo suyo»): ve sus grupos // el listado de grupos va dentro de Horarios
   if (vista === 'grupos' && !veGrupos) vista = 'franjas';
   const [todosGrupos, profes, aulas, alumnos, ls, bloqueosTodos, insc, docs, cuotasCurso, aulaUsos] = await Promise.all([api.grupos(curso.id), api.profesoras(), api.aulas(), api.alumnos(), api.listas(), api.bloqueos().catch(() => []), api.inscripciones(curso.id).catch(() => []), api.alumnoDocs().catch(() => []), api.cuotas(curso.id).catch(() => []), api.aulaUsos(curso.id).catch(() => [])]);
   // código de colores de los alumnos: rojo = apuntado pero no matriculado · verde = falta la ficha de inscripción · naranja = fuera de edad
@@ -775,7 +775,7 @@ export async function renderHorarios(view, ctx) {
         h('tfoot', {}, h('tr', {}, h('th', {}, 'Total'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, hNum(filas.reduce((a, [, x]) => a + (x.dias[d] || 0), 0)))),
           h('th', { class: 'num' }, hNum(tot.centro)), h('th', { class: 'num' }, hNum(tot.fuera)), h('th', { class: 'num' }, hNum(tot.otras)), h('th', { class: 'num' }, hNum(tot.total)), h('th', { class: 'num' }, hNum(tot.pagar)), h('th'))))),
       h('p', { class: 'small muted' }, 'Cuenta las clases de los grupos abiertos (a la media hora, como el Excel) y las horas de trabajo que añadas a cada profesora: reunión semanal, coordinación, marketing u otras. Las horas «no disponible» no suman.')) : null;
-    return tarjetas.length ? [resumen, h('div', { class: 'ac-cal-cont' }, tarjetas)] : h('div', { class: 'card empty' }, 'Todavía no hay profesoras ni sesiones. Créalas en «Grupos».');
+    return tarjetas.length ? [resumen, h('div', { class: 'ac-cal-cont' }, tarjetas)] : h('div', { class: 'card empty' }, 'Todavía no hay profesoras ni sesiones. Las profesoras se crean en Usuarios (ficha de profesora) y las sesiones en los grupos.');
   }
 
   // ---------- uso de aulas (como el Excel «Uso clases 2026») ----------
@@ -796,8 +796,29 @@ export async function renderHorarios(view, ctx) {
             const td = h('td', { class: 'ac-ocup-c ' + cls }, n ? `${n}/${act.length}` : ''); if (n) conInfo(td, () => [h('strong', {}, `${n} grupo(s) a la vez`), h('ul', { class: 'small' }, l.map((x) => h('li', {}, `${x.g.nombre} · ${aHora(x.ini)}-${aHora(x.fin)}`)))]); return td; })));
         } return out; })()))));
     const tarjetas = act.map((a) => rejillaAula(a, aulaUsos.filter((u) => u.aula_id === a.id), rango));
-    return [h('p', { class: 'small muted' }, editor ? 'Uso de cada aula como en el Excel. Clic en un hueco para añadir, clic en un bloque para cambiarlo y arrastra un bloque para moverlo (pide confirmación).' : 'Uso de cada aula como en el Excel.'),
-      ocup, act.length ? h('div', { class: 'ac-aulas-cont' }, tarjetas) : h('div', { class: 'card empty' }, 'No hay aulas: créalas en «Grupos» › «Profesoras y aulas».')];
+    return [h('div', { class: 'ac-fila' }, h('p', { class: 'small muted', style: 'margin:0' }, editor ? 'Uso de cada aula como en el Excel. Clic en un hueco para añadir, clic en un bloque para cambiarlo y arrastra un bloque para moverlo (pide confirmación).' : 'Uso de cada aula como en el Excel.'),
+        editor ? h('button', { class: 'btn small', type: 'button', style: 'margin-left:auto', onclick: gestionarAulas }, 'Aulas…') : null),
+      ocup, act.length ? h('div', { class: 'ac-aulas-cont' }, tarjetas) : h('div', { class: 'card empty' }, 'No hay aulas: créalas con el botón «Aulas…».')];
+  }
+  // aulas de cada centro: nombre, aforo, centro y si se usan (antes en Grupos › Profesoras y aulas)
+  function gestionarAulas() {
+    const d = drawer({ titulo: 'Aulas', ancho: 560 });
+    const centros = (ctx.state?.centros || []).filter((c) => c.activo !== false);
+    const guardarCampo = async (id, parche) => { try { await api.upd('ac_aulas', id, parche); toast('Guardado'); cambiado = true; } catch (ex) { toast(ex.message, 'error'); } };
+    let cambiado = false;
+    const selCentro = (valor, onchange) => sel([['', 'Todos los centros'], ...centros.map((c) => [c.id, c.nombre])], valor || '', { onchange });
+    const fila = (a) => h('div', { class: 'ac-fila ac-aula-f' },
+      h('input', { type: 'text', class: 'cell cell-text', value: a.nombre, 'aria-label': 'Nombre del aula', onchange: (e) => guardarCampo(a.id, { nombre: e.target.value.trim() || a.nombre }) }),
+      h('input', { type: 'number', class: 'cell ac-imp', value: a.capacidad ?? '', placeholder: 'aforo', 'aria-label': `Aforo de ${a.nombre}`, onchange: (e) => guardarCampo(a.id, { capacidad: e.target.value ? Number(e.target.value) : null }) }),
+      centros.length > 1 ? selCentro(a.centro_id, (e) => guardarCampo(a.id, { centro_id: e.target.value || null })) : null,
+      h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: a.activa, onchange: (e) => guardarCampo(a.id, { activa: e.target.checked }) }), ' activa'));
+    const nuevo = h('input', { type: 'text', placeholder: 'Nombre del aula nueva', 'aria-label': 'Nombre del aula nueva' });
+    const cNuevo = centros.length > 1 ? selCentro(ctx.state?.centroId || '') : null;
+    d.cuerpo.append(h('div', {}, aulas.map(fila)), h('div', { class: 'fila-anadir' }, nuevo, cNuevo, h('button', { class: 'btn small', type: 'button', onclick: async () => {
+      if (!nuevo.value.trim()) return;
+      try { await api.ins('ac_aulas', { nombre: nuevo.value.trim(), orden: aulas.length + 1, ...(cNuevo?.value ? { centro_id: cNuevo.value } : {}) }); toast('Aula creada'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); }
+    } }, 'Añadir aula')));
+    d.pie.append(h('span'), h('button', { class: 'btn primary', type: 'button', onclick: () => { d.cerrar(); if (cambiado) recargar(); } }, 'Hecho'));
   }
   function rejillaAula(a, usos, [min, max]) {
     const dias = [1, 2, 3, 4, 5]; const filas = (max - min) / PASO;

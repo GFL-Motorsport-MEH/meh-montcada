@@ -57,7 +57,16 @@ export async function renderUsuarios(view, ctx) {
         fichasProf = await ac.profesoras(); toast('Ficha creada'); pintar();
       } catch (ex) { toast(ex.message, 'error'); }
     } }, 'Crear ficha');
-    return h('div', { class: 'ficha-vinculo' }, h('div', { class: 'small muted' }, 'Ficha de profesora'), sel,
+    // datos de la profesora (antes en Grupos › Profesoras y aulas): color en el horario, horas de contrato y si da clase este curso
+    const guardarF = async (parche, msg = 'Guardado') => { try { await ac.upd('ac_profesoras', actual.id, parche); Object.assign(actual, parche); ac.invalidar(); toast(msg); } catch (ex) { toast(ex.message, 'error'); pintar(); } };
+    const datosProf = actual ? h('div', { class: 'ficha-prof-datos small' },
+      h('label', { title: 'Color de la profesora en los horarios (también su color en Tareas y Reuniones)' }, h('input', { type: 'color', value: actual.color || '#4f7cff', 'aria-label': `Color de ${actual.nombre}`,
+        onchange: async (e) => { await guardarF({ color: e.target.value }, 'Color guardado'); try { await actualizarPerfil(p.id, { color: e.target.value }); } catch { /* el del perfil es opcional */ } } }), ' color'),
+      h('label', { title: 'Horas semanales de contrato (salen en Horarios › Por profesora)' }, h('input', { type: 'number', step: '0.5', min: '0', class: 'cell ac-imp', value: actual.horas_semana ?? '', placeholder: 'h/sem', 'aria-label': `Horas de contrato de ${actual.nombre}`,
+        onchange: (e) => guardarF({ horas_semana: e.target.value === '' ? null : Number(e.target.value) }) }), ' h/sem contrato'),
+      h('label', { class: 'check', title: 'Si no está marcada, no sale en los horarios (p. ej. ya no trabaja con nosotros)' }, h('input', { type: 'checkbox', checked: actual.activa !== false, 'aria-label': `${actual.nombre} da clase`,
+        onchange: (e) => guardarF({ activa: e.target.checked }) }), ' da clase (sale en Horarios)')) : null;
+    return h('div', { class: 'ficha-vinculo' }, h('div', { class: 'small muted' }, 'Ficha de profesora'), sel, datosProf,
       actual ? null : h('div', {}, p.rol === 'profesora' ? h('span', { class: 'pill warn', title: 'Sin ficha no ve sus grupos, tutorías ni alumnos' }, 'Sin ficha: no verá nada suyo') : null, ' ', crear));
   }
 

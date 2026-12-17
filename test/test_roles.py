@@ -36,7 +36,7 @@ try:
         print("1. profesora: solo sus pestañas")
         pg = abrir(b, "profesora", "ac_pagos")
         t = tabs(pg); print("  ", t)
-        for quiere in ["Grupos", "Calendario", "Tutorías", "Seguimiento", "Biblioteca"]:
+        for quiere in ["Horarios", "Calendario", "Tutorías", "Seguimiento", "Biblioteca"]:  # Grupos está dentro de Horarios
             check(any(quiere in x for x in t), f"profesora ve {quiere}")
         for no in ["Pagos", "Remesas", "Alumnos", "Bajas", "Recogidas", "Tareas"]:
             check(not any(x.startswith(no) for x in t), f"profesora NO ve {no}")
@@ -131,6 +131,9 @@ try:
         fp = pg.locator("table.tabla-usuarios tbody tr").filter(has=pg.locator("input[aria-label*='paula' i]"))
         expect(fp.get_by_role("button", name="Crear ficha")).to_be_visible()
         check(fp.get_by_text("Sin ficha: no verá nada suyo").count() == 0, "coordinación puede tener ficha de profesora, sin el aviso de «no verá nada»")
+        fp.get_by_role("button", name="Crear ficha").click(); pg.wait_for_timeout(500)
+        hc = fp.get_by_label(re.compile("^Horas de contrato de")); hc.fill("20"); hc.dispatch_event("change"); pg.wait_for_timeout(400)
+        check(pg.evaluate("window.__mock.db.ac_profesoras.some(p => p.horas_semana == 20)") and fp.get_by_label(re.compile(" da clase$")).is_checked(), "ficha de profesora en Usuarios: color, horas de contrato y «da clase»")
         yo_fila = pg.locator("table.tabla-usuarios tbody tr").first
         check(yo_fila.get_by_role("button", name="Eliminar").count() == 0 and yo_fila.get_by_role("button", name="Bloquear").count() == 0, "uno mismo no puede bloquearse ni eliminarse")
         pg.close()

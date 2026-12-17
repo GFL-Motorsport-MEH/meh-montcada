@@ -31,7 +31,8 @@ export async function renderGrupos(view, ctx) {
   const nombresAlumnos = (g) => activos(g).map((m) => aluPor.get(m.alumno_id)).filter(Boolean).map(nombreAlumno).sort((a, b) => a.localeCompare(b, 'es'));
   const cont = h('div');
   if (!['lista', 'codigos', 'recursos'].includes(vistaActual) || (propio && vistaActual === 'recursos')) vistaActual = 'lista';
-  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['lista', 'Grupos'], ['codigos', 'Por código'], ...(propio ? [] : [['recursos', 'Profesoras y aulas']])].map(([k, l]) =>
+  if (vistaActual === 'recursos') vistaActual = 'lista'; // profesoras → Usuarios (ficha de profesora); aulas → Horarios › Uso de aulas
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['lista', 'Grupos'], ['codigos', 'Por código']].map(([k, l]) =>
     h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vistaActual === k), onclick: () => { vistaActual = k; guardarV('grupos.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); pintar(); } }, l)));
 
   // solo los grupos confirmados (activos); los no abiertos no salen en el listado
