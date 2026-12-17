@@ -827,3 +827,12 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 /* bloques del uso de aulas (como el Excel) */
 .ac-uso { color: #1d1d1d; border: 1px solid rgba(0,0,0,.25); }
 .ac-uso.choque { outline: 2px solid #d63c3c; }
+
+/* Calendario: hoy recuadrado, días de clase por día de la semana, lista de días marcados por grupos, colegios propuestos */
+.ac-ano-d.hoy { outline: 2px solid var(--text, #222); outline-offset: -2px; font-weight: 700; }
+.ac-dias-clase { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.ac-lista-grupo + .ac-lista-grupo { margin-top: 6px; }
+.ac-lista-gtit { margin: 4px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-muted); }
+.ac-cole-tramo { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.ac-cole-tramo.propuesto { background: rgba(240,200,40,.14); }
+.ac-cole-acc { display: flex; gap: 4px; white-space: nowrap; }

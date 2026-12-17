@@ -1,5 +1,5 @@
 // Cumpleaños de los alumnos, semana a semana: siete columnas (lunes a domingo) con quién cumple años cada día, junto a los festivos,
-// formaciones, eventos e hitos de esa semana. Debajo, una tira con las próximas semanas (cuántos cumpleaños hay en cada una).
+// eventos e hitos de esa semana (las formaciones no: solo en el calendario). Debajo, una tira con las próximas semanas (cuántos cumpleaños hay en cada una).
 // Solo salen los alumnos inscritos con fecha de nacimiento; por defecto solo los menores de 18. Los cumpleaños no salen nunca en los
 // enlaces .ics: son datos de niños y solo los ve quien ya puede ver a los alumnos (la base de datos lo decide).
 import { h, clear } from '../ui.js';
@@ -95,7 +95,7 @@ export async function vistaCumpleanos({ curso, editor, capas, estilo, nuevoEvent
     const columnas = DIAS.map((nombre, i) => {
       const f = sumar(semana, i); const ms = marcas.get(f) || [];
       const vistos = new Set();
-      const eventos = ms.filter((m) => m._ev && !vistos.has(m._ev.id) && vistos.add(m._ev.id)).map((m) => m._ev)
+      const eventos = ms.filter((m) => m._ev && m._ev.tipo !== 'formacion' && !vistos.has(m._ev.id) && vistos.add(m._ev.id)).map((m) => m._ev) // las formaciones no salen en Cumpleaños
         .sort((x, y) => (x.hora_inicio || '').localeCompare(y.hora_inicio || '') || x.titulo.localeCompare(y.titulo, 'es'));
       const dias = ms.filter((m) => !m._ev);
       const cs = cumples.get(f) || [];
