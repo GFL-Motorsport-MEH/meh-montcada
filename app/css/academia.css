@@ -1138,3 +1138,23 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 @media (max-width: 1000px) { .ac-ag-abajo { grid-template-columns: 1fr; } .ac-ag-cuerpo .ac-cum-semanas { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .ac-ag-piramide { width: 100%; align-self: stretch; }
 .ac-ag-busca { flex: 0 1 210px; }
+
+/* Agenda 18-dic (2): barra en una línea a todo el ancho, semana en salmón claro, apartados de las reuniones */
+.ac-ag-cuerpo { align-items: stretch; }
+.ac-ag-cuerpo .ac-cum-barra { flex-wrap: nowrap; overflow-x: auto; }
+.ac-ag-cuerpo .ac-cum-barra > * { flex: none; }
+.ac-ag-cuerpo .ac-cum-barra .ac-ag-busca { flex: 1 1 180px; min-width: 140px; max-width: 320px; }
+.ac-ag-cuerpo .ac-cum-barra .sp { flex: 1 1 0; min-width: 0; }
+.ac-ag-sem .ac-cum-dia { background: #fff1ec; border-color: #f6d5c8; }
+.ac-ag-sem .ac-cum-dia.finde { background: #fbe6de; }
+:root[data-theme="dark"] .ac-ag-sem .ac-cum-dia { background: color-mix(in oklab, #f08a6a 12%, var(--surface)); border-color: color-mix(in oklab, #f08a6a 25%, var(--border)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ac-ag-sem .ac-cum-dia { background: color-mix(in oklab, #f08a6a 12%, var(--surface)); border-color: color-mix(in oklab, #f08a6a 25%, var(--border)); } }
+.ac-ag-apart { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 8px; border-radius: 8px; background: color-mix(in oklab, var(--c) 5%, var(--surface)); border: 1px solid color-mix(in oklab, var(--c) 18%, var(--border)); }
+.ac-ag-apart.otros { background: transparent; border-style: dashed; }
+.ac-ag-apt { font-weight: 800; font-size: 13.5px; letter-spacing: .03em; text-transform: uppercase; color: color-mix(in oklab, var(--c) 70%, var(--text-primary)); padding: 2px 0 4px; }
+.ac-ag-apt.otros { text-transform: none; letter-spacing: 0; color: var(--text-muted); font-weight: 600; }
+.ac-ag-apt small { font-weight: 600; color: var(--text-muted); letter-spacing: 0; }
+.ac-ag-apart .ac-ag-tema { padding-left: 14px; }
+.ac-ag-punto { font: inherit; font-size: 12.5px; padding: 4px 8px; margin-left: 14px; border: 1px dashed var(--border); border-radius: 6px; background: transparent; color: inherit; }
+.ac-ag-tema.fijo .ac-ag-tl input[type=text] { font-weight: 600; }
+.ac-ag-punto { box-sizing: border-box; width: calc(100% - 14px); }

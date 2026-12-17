@@ -227,9 +227,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       h('input', { type: 'search', class: 'ac-ag-busca', placeholder: '🔎 Buscar tareas y temas (también hechas)', 'aria-label': 'Buscar tareas y temas', value: S.q,
         oninput: (e) => { const pos = e.target.selectionStart; S.q = e.target.value; pintar(); const n = cuerpo.querySelector('.ac-ag-busca'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* */ } } } }),
       h('span', { class: 'sp' }),
-      editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => nuevo('tarea') }, '＋ Tarea') : null,
-      puedeReunion ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevo('reu') }, '＋ Reunión') : null,
-      puedeFormacion ? h('button', { class: 'btn small', type: 'button', title: 'Se guarda también en el Calendario', onclick: () => formularioEvento({ curso, tipo0: 'formacion', f0: S.dia || hoy, alGuardar: () => { api.invalidar(); refrescar(); } }) }, '＋ Formación') : null);
+      editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => nuevo('tarea') }, '＋ Nueva tarea') : null,
+      puedeReunion ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevo('reu') }, '🤝 ＋ Reunión') : null,
+      puedeFormacion ? h('button', { class: 'btn small', type: 'button', title: 'Se guarda también en el Calendario', onclick: () => formularioEvento({ curso, tipo0: 'formacion', f0: S.dia || hoy, alGuardar: () => { api.invalidar(); refrescar(); } }) }, '🎓 ＋ Formación') : null);
   };
   // ---- altas en el panel lateral ----
   const nuevo = (k, fecha) => { S.crear = { k, fecha: fecha ?? (S.dia || hoy) }; S.ficha = null; S.fichaEv = null; pintar(); };
@@ -392,22 +392,8 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   }
 
   // ---- detalle dentro de la Agenda: tarea o reunión ----
-  // desplegable pequeño de persona: círculo con siglas y color; al pulsar, lista con el avatar de cada una
-  function selPersona(actual, on, dis, etiqueta) {
-    const u = actual ? uPor.get(actual) : null;
-    const caja = h('span', { class: 'ac-ag-selp' });
-    const cerrar = () => { caja.querySelector('.ac-ag-selm')?.remove(); document.removeEventListener('pointerdown', fuera, true); };
-    const fuera = (e) => { if (!caja.contains(e.target)) cerrar(); };
-    const ficha = (x) => h('span', { class: 'ac-ag-av', style: `background:${x ? colorDe(x.nombre || x.email) : '#9aa3ad'}` }, x ? siglasDe(x) : '?');
-    caja.append(h('button', { type: 'button', class: 'ac-ag-selb', disabled: dis, title: `${etiqueta}: ${u ? u.nombre : 'sin asignar'}`, 'aria-label': `${etiqueta}: ${u ? u.nombre : 'sin asignar'}`,
-      onclick: (e) => { e.stopPropagation(); if (caja.querySelector('.ac-ag-selm')) return cerrar();
-        caja.append(h('div', { class: 'ac-ag-selm', role: 'menu' }, [null, ...personas].map((x) => h('button', { type: 'button', role: 'menuitem', class: (x?.id || null) === (actual || null) ? 'on' : '',
-          onclick: () => { cerrar(); on(x ? x.id : null); } }, ficha(x), x ? (x.nombre || x.email) : 'Sin asignar'))));
-        document.addEventListener('pointerdown', fuera, true); } }, ficha(u), h('span', { class: 'ac-ag-car' }, '▾')));
-    return caja;
-  }
   // selector de VARIAS personas (tareas): grupos arriba, personas con casilla. Siempre al menos una.
-  function selPersonas(ids, on, dis, etiqueta) {
+  function selPersonas(ids, on, dis, etiqueta, vacio = false) {
     let sel = [...ids];
     const caja = h('span', { class: 'ac-ag-selp' });
     const boton = () => h('button', { type: 'button', class: 'ac-ag-selb', disabled: dis, title: `${etiqueta}: ${sel.map(nombreUno).join(', ') || 'nadie'}`, 'aria-label': `${etiqueta}: ${sel.map(nombreUno).join(', ') || 'nadie'}`, onclick: abrir },
@@ -416,7 +402,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     const cerrar = () => { caja.querySelector('.ac-ag-selm')?.remove(); document.removeEventListener('pointerdown', fuera, true); };
     const fuera = (e) => { if (!caja.contains(e.target)) cerrar(); };
     const poner = (nuevos) => {
-      if (!nuevos.length) { toast('Una tarea tiene que estar asignada a alguien.', 'error'); return false; }
+      if (!nuevos.length && !vacio) { toast('Una tarea tiene que estar asignada a alguien.', 'error'); return false; }
       sel = nuevos; repinta(); on(sel); return true;
     };
     function menu() {
@@ -472,29 +458,35 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function detReunion(sel) {
     const fila = reuniones.find((x) => (sel.id ? x.id === sel.id : x.tipo === sel.tipo && x.fecha === sel.fecha));
     const todos = fila ? temasDe(fila.id) : [];
-    // puntos fijos (se tratan siempre): salen aunque la reunión aún no tenga temas; el tema se guarda al tocarlo
-    const fijos = plantilla.filter((p) => p.tipo === sel.tipo && p.activo !== false).sort((a, b) => (a.orden || 0) - (b.orden || 0));
-    const lFijos = fijos.map((p) => todos.find((t) => t.plantilla_id === p.id) || { id: 'v:' + p.id, virtual: true, plantilla_id: p.id, texto: p.texto, tratado: false });
-    const lista = todos.filter((t) => !t.plantilla_id || !fijos.some((p) => p.id === t.plantilla_id));
+    // estructura del tipo de reunión: apartados (encabezados) y, dentro, los puntos fijos; los demás puntos son de cada reunión
+    const ordenP = (a, b) => (a.orden || 0) - (b.orden || 0);
+    const plan = plantilla.filter((p) => p.tipo === sel.tipo && p.activo !== false);
+    const apartados = plan.filter((p) => p.es_apartado).sort(ordenP);
+    const fijosDe = (apId) => plan.filter((p) => !p.es_apartado && (p.padre_id || null) === apId).sort(ordenP);
+    const esFijoActivo = (t) => t.plantilla_id && plan.some((p) => p.id === t.plantilla_id && !p.es_apartado);
+    const virtualDe = (p) => todos.find((t) => t.plantilla_id === p.id) || { id: 'v:' + p.id, virtual: true, plantilla_id: p.id, apartado_id: p.padre_id || null, texto: p.texto, tratado: false, asignados: [] };
+    const apDe = (t) => (t.apartado_id && apartados.some((a) => a.id === t.apartado_id) ? t.apartado_id : null);
+    const libresDe = (apId) => todos.filter((t) => apDe(t) === apId && !(esFijoActivo(t) && fijosDe(apId).some((p) => p.id === t.plantilla_id)));
+    const puntosDe = (apId) => [...fijosDe(apId).map(virtualDe), ...libresDe(apId)];
     const prevIds = new Set(reuniones.filter((r) => r.tipo === sel.tipo && r.fecha < sel.fecha).map((r) => r.id));
     const atras = sel.tipo === 'otra' ? [] : temas.filter((t) => prevIds.has(t.reunion_id) && !t.tratado && !t.plantilla_id);
     async function guardarTema(t, parche, sinPintar) {
       try {
-        if (t.virtual) { const r0 = await asegurarReunion(sel); const n = await api.ins('ac_reunion_temas', { reunion_id: r0.id, texto: t.texto, plantilla_id: t.plantilla_id, orden: 0, ...parche }); temas.push(n);
+        if (t.virtual) { const r0 = await asegurarReunion(sel); const n = await api.ins('ac_reunion_temas', { reunion_id: r0.id, texto: t.texto, plantilla_id: t.plantilla_id, apartado_id: t.apartado_id || null, orden: 0, ...parche }); temas.push(n);
           if (S.notas.has(t.id)) S.notas.add(n.id); if (S.tareaEn === t.id) S.tareaEn = n.id; Object.assign(t, n, { virtual: false }); }
         else Object.assign(t, await api.upd('ac_reunion_temas', t.id, parche));
       } catch (ex) { err(ex); }
       if (!sinPintar) pintar();
     }
-    // marcar / desmarcar un tema como punto fijo de este tipo de reunión
+    // marcar / desmarcar un punto como fijo (dentro de su apartado) para las reuniones de este tipo
     async function fijar(t) {
       try {
-        if (t.plantilla_id) {
+        if (esFijoActivo(t)) {
           if (!(await confirmar({ titulo: 'Quitar de los puntos fijos', texto: `«${t.texto}» dejará de salir solo en las próximas reuniones de ${REU[sel.tipo].n}. En esta reunión se queda.`, ok: 'Quitar' }))) return;
           const p = plantilla.find((x) => x.id === t.plantilla_id); if (p) Object.assign(p, await api.upd('ac_reunion_plantilla', p.id, { activo: false }));
           if (!t.virtual) await guardarTema(t, { plantilla_id: null }, true);
         } else {
-          const p = await api.ins('ac_reunion_plantilla', { tipo: sel.tipo, texto: t.texto, orden: fijos.length + 1 }); plantilla.push(p);
+          const p = await api.ins('ac_reunion_plantilla', { tipo: sel.tipo, texto: t.texto, padre_id: apDe(t), orden: fijosDe(apDe(t)).length + 1 }); plantilla.push(p);
           await guardarTema(t, { plantilla_id: p.id }, true); toast('Será un punto fijo en todas las reuniones de ' + REU[sel.tipo].n);
         }
       } catch (ex) { err(ex); }
@@ -508,13 +500,21 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       } catch (ex) { chk.checked = !si; err(ex); }
     }
     const nombreR = sel.tipo === 'otra' ? (fila?.titulo || 'Reunión') : `Reunión ${REU[sel.tipo].n}`;
-    const nuevo = h('input', { type: 'text', placeholder: 'Añadir un tema a tratar… (Enter)', disabled: !editor, 'aria-label': 'Nuevo tema' });
-    nuevo.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !nuevo.value.trim()) return; try { const r = await asegurarReunion(sel); const t = await api.ins('ac_reunion_temas', { reunion_id: r.id, texto: nuevo.value.trim(), orden: todos.length + 1 }); temas.push(t); pintar(); } catch (ex) { err(ex); } });
+    // campo para añadir un punto a un apartado (o a «Otros temas»)
+    const entrada = (ap) => {
+      const i = h('input', { type: 'text', class: 'ac-ag-punto', placeholder: ap ? `＋ Punto a tratar en ${ap.texto}… (Enter)` : 'Añadir un tema a tratar… (Enter)', disabled: !editor, 'aria-label': ap ? `Nuevo punto en ${ap.texto}` : 'Nuevo tema' });
+      i.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !i.value.trim()) return;
+        try { const r = await asegurarReunion(sel); temas.push(await api.ins('ac_reunion_temas', { reunion_id: r.id, texto: i.value.trim(), apartado_id: ap ? ap.id : null, orden: todos.length + 1 })); pintar();
+          setTimeout(() => cuerpo.querySelector(`input[aria-label="${i.getAttribute('aria-label')}"]`)?.focus(), 0); } catch (ex) { err(ex); } });
+      return i;
+    };
+    const asigT = (t) => (Array.isArray(t.asignados) && t.asignados.length ? t.asignados : t.asignado_a ? [t.asignado_a] : []);
     const tema = (t) => {
       const tar = t.tarea_id ? tarPor.get(t.tarea_id) : null;
+      const fijo = esFijoActivo(t);
       const form = S.tareaEn === t.id ? (() => {
         const ti = h('input', { type: 'text', value: t.texto, 'aria-label': 'Título de la tarea' });
-        let quienT = [t.asignado_a || yo.id];
+        let quienT = asigT(t).length ? asigT(t) : [yo.id];
         const q = selPersonas(quienT, (ids) => { quienT = ids; }, false, 'Para quién');
         const a = h('select', { 'aria-label': 'Área' }, areasPropias.map((k) => h('option', { value: k }, AREAS[k])));
         const f = h('input', { type: 'date', 'aria-label': 'Fecha' });
@@ -524,25 +524,52 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
             tareas.push(n); tarPor.set(n.id, n); await guardarTema(t, { tarea_id: n.id }, true); S.tareaEn = null; toast('Tarea creada y enlazada'); } catch (ex) { err(ex); } pintar(); } }, 'Crear tarea'),
           h('button', { class: 'btn small', type: 'button', onclick: () => { S.tareaEn = null; pintar(); } }, 'Cancelar'));
       })() : null;
-      return h('div', { class: 'ac-ag-tema' + (t.tratado ? ' hecho' : '') + (t.plantilla_id ? ' fijo' : '') },
+      return h('div', { class: 'ac-ag-tema' + (t.tratado ? ' hecho' : '') + (fijo ? ' fijo' : '') },
         h('div', { class: 'ac-ag-tl' },
           h('input', { type: 'checkbox', class: 'ac-cb', checked: t.tratado, disabled: !editor, 'aria-label': 'Tratado', onchange: (e) => guardarTema(t, { tratado: e.target.checked }) }),
           h('input', { type: 'text', value: t.texto, disabled: !editor || !!t.virtual, 'aria-label': 'Tema', onchange: (e) => { if (e.target.value.trim()) guardarTema(t, { texto: e.target.value.trim() }); else e.target.value = t.texto; } }),
-          selPersona(t.asignado_a, (x) => guardarTema(t, { asignado_a: x }), !editor, 'Responsable del tema'),
+          selPersonas(asigT(t), (ids) => guardarTema(t, { asignados: ids, asignado_a: ids[0] || null }), !editor, 'Quién lo lleva', true),
           tar ? h('button', { type: 'button', class: 'ac-ag-lnk', title: 'Abrir la tarea enlazada aquí mismo', onclick: () => abrirFicha(tar.id) }, `${tar.estado === 'hecha' ? '✅' : '📌'} ${tar.titulo.slice(0, 40)}`)
             : editor ? h('button', { class: 'btn small', type: 'button', onclick: () => { S.tareaEn = t.id; pintar(); } }, '＋ Tarea') : null,
           editor && !t.notas && !S.notas.has(t.id) ? h('button', { class: 'btn small', type: 'button', title: 'Añadir seguimiento, notas o lo que se acordó', onclick: () => { S.notas.add(t.id); pintar(); setTimeout(() => cuerpo.querySelector(`textarea[data-tema="${t.id}"]`)?.focus(), 0); } }, '＋ Notas') : null,
-          editor && sel.tipo !== 'otra' ? h('button', { class: 'ac-ag-pin' + (t.plantilla_id ? ' on' : ''), type: 'button', title: t.plantilla_id ? 'Punto fijo: sale en todas las reuniones. Pulsa para quitarlo.' : 'Marcar como punto fijo (saldrá en todas las reuniones de este tipo)', 'aria-label': t.plantilla_id ? 'Quitar de puntos fijos' : 'Marcar como punto fijo', onclick: () => fijar(t) }, '📌') : null,
-          editor && !t.virtual ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar tema', 'aria-label': 'Quitar tema', onclick: async () => { if (!(await confirmar({ titulo: 'Quitar tema', texto: t.texto, ok: 'Quitar', peligro: true }))) return; try { await api.del('ac_reunion_temas', t.id); temas.splice(temas.indexOf(t), 1); pintar(); } catch (ex) { err(ex); } } }, '✕') : null),
+          editor && sel.tipo !== 'otra' ? h('button', { class: 'ac-ag-pin' + (fijo ? ' on' : ''), type: 'button', title: fijo ? 'Punto fijo: sale en todas las reuniones. Pulsa para quitarlo.' : 'Marcar como punto fijo (saldrá en todas las reuniones de este tipo)', 'aria-label': fijo ? 'Quitar de puntos fijos' : 'Marcar como punto fijo', onclick: () => fijar(t) }, '📌') : null,
+          editor && !t.virtual ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar punto', 'aria-label': 'Quitar tema', onclick: async () => { if (!(await confirmar({ titulo: 'Quitar punto', texto: t.texto, ok: 'Quitar', peligro: true }))) return; try { await api.del('ac_reunion_temas', t.id); temas.splice(temas.indexOf(t), 1); pintar(); } catch (ex) { err(ex); } } }, '✕') : null),
         t.notas || S.notas.has(t.id) ? h('textarea', { rows: 2, class: 'ac-ag-tn', 'data-tema': t.id, placeholder: 'Seguimiento, notas, lo que se acordó…', disabled: !editor, 'aria-label': 'Notas del tema', onchange: (e) => guardarTema(t, { notas: e.target.value.trim() || null }) }, t.notas || '') : null, form);
     };
+    const seccion = (ap) => { const ps = puntosDe(ap ? ap.id : null);
+      return h('div', { class: 'ac-ag-apart' + (ap ? '' : ' otros') }, ap ? h('div', { class: 'ac-ag-apt' }, ap.texto, ps.length ? h('small', {}, ` ${ps.filter((x) => x.tratado).length}/${ps.length}`) : null) : apartados.length ? h('div', { class: 'ac-ag-apt otros' }, 'Otros temas') : null,
+        ps.map(tema), ap || !apartados.length || editor ? entrada(ap) : null); };
     return h('div', { class: 'ac-ag-det', style: `--c:${sel.tipo === 'otra' ? REU.otra.c : REU[sel.tipo].c}` },
-      h('div', { class: 'ac-ag-dh' }, h('b', { class: 'ac-ag-dt2' }, `${REU[sel.tipo].ico} ${nombreR} · ${largo(sel.fecha)}`), h('button', { class: 'btn small', type: 'button', onclick: () => { S.sel = null; pintar(); } }, 'Cerrar')),
+      h('div', { class: 'ac-ag-dh' }, h('b', { class: 'ac-ag-dt2' }, `${REU[sel.tipo].ico} ${nombreR} · ${largo(sel.fecha)}`),
+        editor && sel.tipo !== 'otra' ? h('button', { class: 'btn small ghost', type: 'button', title: 'Apartados y puntos fijos de estas reuniones', onclick: () => nuevo('estructura', sel.tipo) }, '⚙ Estructura') : null,
+        h('button', { class: 'btn small', type: 'button', onclick: () => { S.sel = null; pintar(); } }, 'Cerrar')),
       editor && curso ? h('label', { class: 'check small ac-ag-calg' }, h('input', { type: 'checkbox', checked: !!evR, onchange: (e) => alCalendario(e.target.checked, e.target) }), ' Mostrar esta reunión en el Calendario') : null,
-      lFijos.length ? h('div', { class: 'ac-ag-fijos' }, h('small', { class: 'ac-ag-selt' }, '📌 Puntos fijos (se tratan siempre)'), lFijos.map(tema)) : null,
-      lista.length ? lista.map(tema) : !lFijos.length ? h('p', { class: 'small muted' }, 'Todavía no hay temas. Añade lo que hay que hablar.') : null, nuevo,
-      atras.length ? h('div', { class: 'ac-ag-atras' }, h('b', { class: 'small' }, `Sin tratar de reuniones anteriores (${atras.length})`), atras.map((t) => h('div', { class: 'ac-ag-tl' }, h('span', { class: 'ac-ag-tx' }, t.texto),
+      apartados.map(seccion), seccion(null),
+      atras.length ? h('div', { class: 'ac-ag-atras' }, h('b', { class: 'small' }, `Sin tratar de reuniones anteriores (${atras.length})`), atras.map((t) => h('div', { class: 'ac-ag-tl' }, h('span', { class: 'ac-ag-tx' }, `${apartados.find((a) => a.id === t.apartado_id)?.texto ? apartados.find((a) => a.id === t.apartado_id).texto + ' · ' : ''}${t.texto}`),
         editor ? h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const r = await asegurarReunion(sel); await guardarTema(t, { reunion_id: r.id }); } catch (ex) { err(ex); } } }, 'Traer aquí') : null))) : null);
+  }
+  // estructura de un tipo de reunión (apartados y puntos fijos): se puede cambiar, pero cada cambio pide confirmación
+  function panelEstructura(tipo) {
+    const ordenP = (a, b) => (a.orden || 0) - (b.orden || 0);
+    const plan = plantilla.filter((p) => p.tipo === tipo && p.activo !== false);
+    const aps = plan.filter((p) => p.es_apartado).sort(ordenP);
+    const fijos = (apId) => plan.filter((p) => !p.es_apartado && (p.padre_id || null) === apId).sort(ordenP);
+    const pide = (titulo, texto, ok = 'Cambiar') => confirmar({ titulo, texto: `${texto} Afecta a todas las reuniones de ${REU[tipo].n} a partir de ahora.`, ok });
+    const upd = async (p, parche) => { try { Object.assign(p, await api.upd('ac_reunion_plantilla', p.id, parche)); } catch (ex) { err(ex); } pintar(); };
+    async function mover(i, d) { const a = aps[i], b = aps[i + d]; if (!a || !b) return; if (!(await pide('Cambiar el orden', `«${a.texto}» pasará ${d < 0 ? 'antes' : 'después'} de «${b.texto}».`))) return;
+      try { const oa = a.orden || i + 1, ob = b.orden || i + d + 1; Object.assign(a, await api.upd('ac_reunion_plantilla', a.id, { orden: ob === oa ? ob + d : ob })); Object.assign(b, await api.upd('ac_reunion_plantilla', b.id, { orden: oa })); } catch (ex) { err(ex); } pintar(); }
+    const nuevoA = h('input', { type: 'text', placeholder: 'Nombre del apartado nuevo', 'aria-label': 'Apartado nuevo' });
+    return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Estructura de la reunión', style: `--c:${REU[tipo].c}` }, cabLat(`${REU[tipo].ico} Reunión ${REU[tipo].n}`, 'Estructura'),
+      h('small', { class: 'muted' }, 'Los apartados son los encabezados que salen en cada reunión; dentro van los puntos a tratar. Los puntos fijos (📌) salen siempre. Cada cambio pide confirmación.'),
+      aps.map((a, i) => h('div', { class: 'ac-ag-grp' },
+        h('div', { class: 'ac-ag-tl' },
+          h('input', { type: 'text', value: a.texto, 'aria-label': 'Nombre del apartado', onchange: async (e) => { const v = e.target.value.trim(); if (!v || v === a.texto || !(await pide('Cambiar el nombre del apartado', `«${a.texto}» pasará a llamarse «${v}».`))) { e.target.value = a.texto; return; } upd(a, { texto: v }); } }),
+          h('button', { class: 'ac-x', type: 'button', title: 'Subir', 'aria-label': `Subir ${a.texto}`, disabled: i === 0, onclick: () => mover(i, -1) }, '▲'),
+          h('button', { class: 'ac-x', type: 'button', title: 'Bajar', 'aria-label': `Bajar ${a.texto}`, disabled: i === aps.length - 1, onclick: () => mover(i, 1) }, '▼'),
+          h('button', { class: 'ac-x', type: 'button', title: 'Quitar apartado', 'aria-label': `Quitar ${a.texto}`, onclick: async () => { if (await pide('Quitar apartado', `El apartado «${a.texto}» dejará de salir. Lo ya escrito en reuniones pasadas se conserva.`, 'Quitar')) upd(a, { activo: false }); } }, '✕')),
+        fijos(a.id).length ? h('div', { class: 'ac-ag-gm' }, fijos(a.id).map((p) => h('span', { class: 'ac-ag-gp on' }, '📌 ', p.texto, h('button', { class: 'ac-x', type: 'button', title: 'Quitar punto fijo', 'aria-label': `Quitar punto fijo ${p.texto}`, onclick: async () => { if (await pide('Quitar punto fijo', `«${p.texto}» dejará de salir solo.`, 'Quitar')) upd(p, { activo: false }); } }, '✕')))) : h('small', { class: 'muted' }, 'Sin puntos fijos: márcalos con 📌 dentro de la reunión.'))),
+      h('div', { class: 'ac-ag-tl' }, nuevoA, h('button', { class: 'btn small', type: 'button', onclick: async () => { const v = nuevoA.value.trim(); if (!v || !(await pide('Añadir apartado', `Se añadirá el apartado «${v}».`, 'Añadir'))) return;
+        try { plantilla.push(await api.ins('ac_reunion_plantilla', { tipo, texto: v, es_apartado: true, orden: (aps.at(-1)?.orden || aps.length) + 1 })); } catch (ex) { err(ex); } pintar(); } }, '＋ Añadir apartado')));
   }
   // ficha lateral de una formación o evento: asistencia, notas/aprendizajes y tareas que salen de ella
   function detEvento(ev) {
@@ -581,7 +608,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       editor ? h('div', { class: 'ac-ag-tl' }, nt, selPersonas(quienN, (ids) => { quienN = ids; }, false, 'Para quién')) : null);
   }
   function ficha() {
-    if (S.crear) return S.crear.k === 'reu' ? crearReu(S.crear) : S.crear.k === 'grupos' ? panelGrupos() : crearTarea(S.crear);
+    if (S.crear) return S.crear.k === 'reu' ? crearReu(S.crear) : S.crear.k === 'grupos' ? panelGrupos() : S.crear.k === 'estructura' ? panelEstructura(S.crear.fecha) : crearTarea(S.crear);
     if (S.fichaEv) { const ev = eventos.find((x) => x.id === S.fichaEv); if (ev) return detEvento(ev); S.fichaEv = null; }
     const t = S.ficha ? tarPor.get(S.ficha) : null; return t ? detTarea(t) : null;
   }
