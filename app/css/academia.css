@@ -910,3 +910,36 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-ag-n { margin-left: auto; font-size: 11px; background: color-mix(in oklab, var(--text-muted) 16%, transparent); border-radius: 999px; padding: 0 7px; }
 @media (max-width: 1000px) { .ac-ag-cuerpo { grid-template-columns: 1fr; } .ac-ag-dia { min-height: 80px; } }
 @media print { .ac-ag-band, .ac-ag-capas, .ac-cum-tira { display: none; } }
+/* ---------- Calendario de talleres ---------- */
+.ac-tall-chip { display: inline-flex; align-items: baseline; gap: 2px; padding: 1px 6px; border-radius: 6px; font-size: 12px; line-height: 1.5; background: color-mix(in srgb, var(--c) 22%, transparent); border-left: 3px solid var(--c); white-space: nowrap; margin: 1px 2px 1px 0; }
+.ac-tall-chip small { opacity: .8; }
+.ac-tall-meses { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; }
+.ac-tall-mes h3, .ac-tall-mesn h3 { text-transform: capitalize; font-size: 15px; margin: 0 0 6px; }
+.ac-tall-tabla { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ac-tall-tabla th, .ac-tall-tabla td { padding: 2px 3px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.ac-tall-tabla td.clic { cursor: pointer; }
+.ac-tall-tabla td.clic:hover { background: var(--surface-2, rgba(0,0,0,.04)); }
+.ac-tall-tabla td.falta { background: color-mix(in srgb, #e0a800 18%, transparent); text-align: center; }
+.ac-tall-tabla td.choque .ac-tall-chip { outline: 2px solid #d64545; }
+.ac-tall-tabla tr.fiesta td { background: color-mix(in srgb, #d64545 8%, transparent); }
+.ac-tall-tabla tr.hoy td { box-shadow: inset 0 2px 0 var(--accent, #2563eb), inset 0 -2px 0 var(--accent, #2563eb); }
+.ac-tall-f { white-space: nowrap; font-weight: 600; width: 52px; }
+.ac-tall-cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; }
+.ac-tall-sem, .ac-tall-dias { display: grid; grid-template-columns: repeat(5, 1fr) .45fr .45fr; gap: 2px; }
+.ac-tall-sem span { font-size: 11px; color: var(--text-muted); text-align: center; }
+.ac-tall-d { min-height: 44px; border: 1px solid var(--border); border-radius: 5px; padding: 1px 2px; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.ac-tall-d .ac-tall-chip { font-size: 10.5px; padding: 0 3px; flex-direction: column; align-items: flex-start; white-space: normal; line-height: 1.2; }
+.ac-tall-d.fin { opacity: .45; min-height: 0; }
+.ac-tall-d.fiesta { background: color-mix(in srgb, #d64545 10%, transparent); }
+.ac-tall-d.falta { background: color-mix(in srgb, #e0a800 18%, transparent); }
+.ac-tall-d.hoy { outline: 2px solid var(--accent, #2563eb); }
+.ac-tall-d.clic { cursor: pointer; }
+.ac-tall-d.clic:hover { border-color: var(--text-muted); }
+.ac-tall-n { font-size: 11px; font-weight: 600; }
+.ac-tall-fest { font-size: 9.5px; line-height: 1.1; }
+.ac-tall-unidades { margin-top: 10px; }
+.ac-tall-lista { margin: 4px 0; padding-left: 18px; }
+.ac-tall-lista li { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 2px 0; }
+.ac-tall-mat { border-left: 4px solid var(--c); padding-left: 8px; }
+.ac-tall-mat h3 { font-size: 14px; margin: 0 0 4px; }
+.ac-tall-nivel { display: flex; flex-direction: column; gap: 8px; }

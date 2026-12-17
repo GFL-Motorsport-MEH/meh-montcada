@@ -766,6 +766,29 @@ try:
         page.locator(".drawer").get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(600)
         check(page.locator(".ac-ano-d.cole").count() == 2, "una vez validados salen en el calendario")
         page.screenshot(path=str(SHOTS / "ac_calendario_anual.png"), full_page=True)
+        check("Días sin cole" not in page.locator(".ac-cal-cuerpo").inner_text(), "ya no hay lista «Días sin cole» debajo del calendario")
+        # talleres: cada nivel en un aula; un día de clase sin taller sale avisado; se edita un día y se apuntan materiales de la unidad
+        page.evaluate("""() => { const d = window.__mock.db; const m = d.ac_calendario_marcas[0]; const y = m.fecha.slice(0, 4);
+          const curso = m.curso_id; const T = ['arts','cooking','drama','science','writers'];
+          d.ac_calendario_marcas.push({ id: 'ic1', curso_id: curso, fecha: y + '-09-07', tipo: 'inicio_clases', nombre: 'Inicio' });
+          for (let n = 1; n <= 5; n++) d.ac_talleres_plan.push({ id: 'tp' + n, curso_id: curso, variante: 'academia', nivel: n, fecha: y + '-09-07', taller: T[n - 1], unidad: '1' }); }""")
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        page.get_by_role("tab", name="🎨 Talleres").click(); page.wait_for_timeout(700)
+        check(page.locator(".ac-tall-tabla").count() >= 1 and page.locator(".ac-tall-chip", has_text="Arts").count() >= 1, "pestaña Talleres: todos los niveles por día con su taller")
+        check(page.locator(".ac-tall-tabla td.falta").count() > 0, "los días de clase sin taller apuntado salen marcados")
+        page.get_by_role("tab", name="Level 1", exact=True).click(); page.wait_for_timeout(500)
+        check(page.locator(".ac-tall-d .ac-tall-chip").count() == 1 and page.locator(".ac-tall-unidades tbody tr").count() == 1, "vista de un nivel: calendario por meses y lista de unidades")
+        page.locator(".ac-tall-d.falta").first.click(); page.wait_for_timeout(300)
+        page.locator(".drawer select").first.select_option("cooking"); page.locator(".drawer input[type=text]").first.fill("1")
+        page.locator(".drawer").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(600)
+        check(len([x for x in db(page, "ac_talleres_plan") if x["nivel"] == 1]) == 2, "se apunta el taller de un día de un nivel")
+        page.locator(".ac-tall-unidades").get_by_role("button").first.click(); page.wait_for_timeout(300)
+        mat = page.locator(".drawer .ac-tall-mat").first
+        mat.locator("input").first.fill("Cartulinas"); mat.get_by_role("button", name="Añadir").click(); page.wait_for_timeout(400)
+        check(any(x["material"] == "Cartulinas" and x["unidad"] == "1" and x["nivel"] == 1 for x in db(page, "ac_taller_materiales")), "materiales de una unidad por taller")
+        page.locator(".drawer").get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(300)
+        page.screenshot(path=str(SHOTS / "ac_talleres.png"), full_page=True)
+        page.get_by_role("tab", name="Calendario del curso").click(); page.wait_for_timeout(500)
 
         # 17-dic: varios días a la vez y listado de grupos dentro de Horarios
         ir(page, "ac_horarios"); page.get_by_role("tab", name="Por franjas").click(); page.wait_for_timeout(300)
