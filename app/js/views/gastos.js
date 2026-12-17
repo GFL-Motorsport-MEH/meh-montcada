@@ -49,7 +49,8 @@ export function parsearFecha(txt) {
   return f.toISOString().slice(0, 10);
 }
 
-export async function renderGastos(view, ctx) {
+// modoB = la ventana «Gastos B» (pagos en efectivo y sin factura) dentro de Gastos: la misma hoja, solo con esos gastos
+export async function renderGastos(view, ctx, { modoB = false } = {}) {
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const { state } = ctx;
@@ -60,7 +61,7 @@ export async function renderGastos(view, ctx) {
   if (!state.listas) { try { state.listas = await getListas(); } catch { state.listas = []; } }
   ctx.cargarSugerencias(); // empresas y valores más usados, en segundo plano
 
-  const f = vista('gastos.f', { q: '', estado: '' }); // la búsqueda y el estado se mantienen al refrescar
+  const f = vista(modoB ? 'gastosB.f' : 'gastos.f', { q: '', estado: '' }); // la búsqueda y el estado se mantienen al refrescar
   let pila = []; // orden por varias columnas: la primera manda y las siguientes desempatan; vacía = por último movimiento
   let limite = POR_PAGINA;
   const varios = state.centros.length > 1;
@@ -335,7 +336,7 @@ export async function renderGastos(view, ctx) {
     const cmpCol = (k, a, b) => { const o = COLDEF[k].orden; const va = o(a), vb = o(b); return typeof va === 'string' ? va.localeCompare(vb, 'es', { sensitivity: 'base', numeric: true }) : va - vb; };
     const porPila = om.comparar(pila, cmpCol);
     return gastos.filter((g) => {
-      if (esGastoB(g)) return false; // efectivo sin factura: están en «Gastos B»
+      if (esGastoB(g) !== modoB) return false; // efectivo sin factura: van en la ventana «Gastos B»
       if (!enCentro.has(g)) return false;
       if (f.estado === 'revisar' && g.revisado !== false) return false;
       if (f.estado === 'resaltados' && !g.resaltado) return false;
@@ -367,7 +368,7 @@ export async function renderGastos(view, ctx) {
       const nuevo = await actualizarGasto(g.id, cambios);
       Object.assign(g, nuevo);
       el?.classList.remove('saving');
-      if (!eraB && esGastoB(g)) { toast('Pagado en efectivo y sin factura: pasa a la hoja «Gastos B»'); ctx.refrescarResumen?.(); pintar(); return true; }
+      if (eraB !== esGastoB(g)) { toast(esGastoB(g) ? 'Pagado en efectivo y sin factura: pasa a «Gastos B»' : 'Ya no es efectivo sin factura: vuelve a Gastos'); ctx.refrescarResumen?.(); pintar(); return true; }
       if (el) { el.classList.add('saved'); setTimeout(() => el.classList.remove('saved'), 900); }
       actualizarTotales();
       if (['revisado', 'check_banca', 'fiscontal', 'link_factura', 'sin_factura', 'resaltado'].some((k) => k in cambios)) { ctx.refrescarResumen?.(); const tr = el?.closest('tr'); if (tr) { tr.className = ['clickable', ...clasesColor(g)].join(' '); tr.title = tituloColor(g) || ''; } }
@@ -555,7 +556,7 @@ export async function renderGastos(view, ctx) {
   let listaActual = [];
   function actualizarTotales() {
     const total = listaActual.reduce((s, g) => s + num(g.cantidad), 0);
-    const generales = gastos.filter((g) => !esGastoB(g));
+    const generales = gastos.filter((g) => esGastoB(g) === modoB);
     titulo.textContent = `${listaActual.length} de ${generales.length} gastos · total ${fmtEUR2(total)}`;
     // Pendiente de pago: gastos metidos y no marcados como pagados (los abonos, con importe negativo, restan)
     const sinPagar = (l) => l.filter((g) => !esVerdad(g.pago));
@@ -598,7 +599,7 @@ export async function renderGastos(view, ctx) {
     gastos = gastos.filter((x) => x.id !== (viejo && viejo.id));
     if (nuevo.curso_id === curso.id) gastos.unshift(nuevo);
     else ctx.invalidar(nuevo.curso_id);
-    if (esGastoB(nuevo) && !esGastoB(viejo)) toast('Pagado en efectivo y sin factura: está en la hoja «Gastos B»');
+    if (esGastoB(nuevo) !== modoB) toast(esGastoB(nuevo) ? 'Pagado en efectivo y sin factura: está en «Gastos B»' : 'No es efectivo sin factura: está en Gastos');
     ctx.setGastos(curso.id, gastos);
     pintar();
   }
@@ -611,6 +612,7 @@ export async function renderGastos(view, ctx) {
     } catch (ex) { toast('No se han guardado los gastos: ' + ex.message, 'error'); }
   }
   function nuevoGasto(inicial, escaneo) {
+    if (modoB) inicial = { metodo_pago: 'Efectivo', sin_factura: true, pago: 'True', ...(inicial || {}) };
     abrirGastoForm({ gasto: null, ctx, inicial, escaneo, onGuardado: (nuevo) => reemplazar(null, nuevo), onBorrado: () => {} });
   }
   function exportar() {
@@ -654,12 +656,18 @@ export async function renderGastos(view, ctx) {
   if (f.estado && ![...fEstado.options].some((o) => o.value === f.estado)) f.estado = '';
   fEstado.value = f.estado; fQ.value = f.q;
 
+  const nB = ctx.filtrarCentro(gastos).filter(esGastoB).length;
+  const ventanas = h('div', { class: 'segmented ventanas-gastos', role: 'tablist', 'aria-label': 'Hoja de gastos' },
+    h('a', { class: 'seg-btn', role: 'tab', href: '#/gastos', 'aria-selected': String(!modoB) }, 'Gastos'),
+    h('a', { class: 'seg-btn', role: 'tab', href: '#/gastos_b', 'aria-selected': String(modoB), title: 'Pagos en efectivo y sin factura' }, `Gastos B · efectivo sin factura${nB ? ` (${nB})` : ''}`));
+
   clear(view,
+    ventanas,
     avisoRevision,
     h('div', { class: 'banner' }, h('span', {}, 'Los cambios de la tabla se guardan al salir de cada celda. ', h('strong', {}, 'Deshacer'), ' (arriba, o Ctrl+Z fuera de un campo) vuelve atrás el último cambio.')),
     h('div', { class: 'section-head' },
-      h('div', {}, h('h2', {}, `Gastos · ${curso.nombre}`), titulo, pendPago, btnUltimo,
-        gastos.some(esGastoB) ? h('div', { class: 'count small muted' }, `Los pagos en efectivo sin factura (${gastos.filter(esGastoB).length} este curso) están aparte, en `, h('a', { href: '#/gastos_b' }, 'Gastos B'), '.') : null),
+      h('div', {}, h('h2', {}, modoB ? `Gastos B · ${curso.nombre}` : `Gastos · ${curso.nombre}`), titulo, pendPago, btnUltimo,
+        modoB ? h('div', { class: 'count small muted' }, 'Pagos en efectivo y sin factura (las dos cosas). No salen en Gastos ni en lo que se envía a la gestoría; en los balances sí cuentan (en Balance se pueden quitar).') : null),
       h('div', { class: 'section-actions' },
         btnSuma,
         btnReg,

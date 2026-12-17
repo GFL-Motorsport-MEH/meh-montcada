@@ -915,3 +915,6 @@ table.modo-suma td:has(> input.gc-num) input { cursor: copy; pointer-events: non
   table.tabla-movs .select-celda { border: none; background: none; appearance: none; font-size: 10px; }
   table.tabla-movs tr { break-inside: avoid; }
 }
+/* Gastos: ventanas «Gastos» / «Gastos B» */
+.ventanas-gastos { margin-bottom: 10px; display: inline-flex; }
+.ventanas-gastos a.seg-btn { text-decoration: none; color: inherit; }
