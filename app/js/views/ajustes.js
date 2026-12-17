@@ -4,6 +4,7 @@ import * as db from '../db.js';
 import * as api from '../academia/api.js';
 import { ajustes, cambiarAjustes, AJUSTES_BASE } from '../ajustes.js';
 import { registrarPersonas, colorAuto, PALETA } from '../personas.js';
+import { seccionAvisos } from './avisos-email.js';
 
 const iguales = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
 
@@ -95,7 +96,7 @@ export async function renderAjustes(view, ctx) {
     h('div', { class: 'aj-linea' }, h('button', { class: 'btn small', type: 'button', onclick: () => { cambiarAjustes({ ...AJUSTES_BASE }); toast('Ajustes restaurados'); pintar(); } }, 'Restaurar todos mis ajustes')));
   const pintar = async () => {
     clear(view, h('div', { class: 'section-head' }, h('div', {}, h('h2', {}, 'Configuración'), h('div', { class: 'count' }, 'Ajustes de la app, colores y preferencias'))), cont);
-    clear(cont, basicos(), seccionPestanas(ctx, pintar), await seccionPersonas(ctx));
+    clear(cont, basicos(), await seccionAvisos(ctx).catch((ex) => { console.error('avisos', ex); return null; }), seccionPestanas(ctx, pintar), await seccionPersonas(ctx));
   };
   await pintar();
 }
