@@ -1,6 +1,7 @@
 // Pestaña Gastos: tabla tipo hoja de cálculo, una línea por gasto y editable en la propia fila
 // (desplegables para las listas, casillas para Pago / Banco / Gestoría). La ficha completa sigue en el botón ⋯.
 import { h, clear, fmtEUR2, fmtFecha, fmtFechaCorta, num, MESES, MESES_CORTO, capitalizar, tituloCategoria, normalizar, cargando, descargarCSV, mesDeFecha, hoyISO, toast, confirmar, fmtFechaHora, diaDeInstante, importeEscrito } from '../ui.js';
+import { anioContable } from '../gastos-ops.js';
 import { ordenGuardado, guardarOrden } from '../orden-compartido.js';
 import * as om from '../orden-multi.js';
 import { abrirGastoForm } from './gasto-form.js';
@@ -68,7 +69,7 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
   const conCentro = varios && !state.centroId;
   const nombreCentro = new Map(state.centros.map((c) => [c.id, ctx.tituloCentro(c.nombre)]));
   const y0 = Number((curso.fecha_inicio || curso.nombre).slice(0, 4));
-  const etiquetaContable = (mes) => { const i = MESES.indexOf(mes); return i < 0 ? '—' : `${MESES_CORTO[i]} ${String(i <= 3 ? y0 : y0 + 1).slice(2)}`; };
+  const etiquetaContable = (mes) => { const i = MESES.indexOf(mes); return i < 0 ? '—' : `${MESES_CORTO[i]} ${String(anioContable(y0, mes)).slice(2)}`; }; // julio y agosto: año de inicio del curso
   const valoresLista = (lista, campo) => {
     const v = (state.listas || []).filter((x) => x.lista === lista).sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0)).map((x) => x.valor);
     const usados = gastos.map((g) => g[campo]).filter(Boolean);

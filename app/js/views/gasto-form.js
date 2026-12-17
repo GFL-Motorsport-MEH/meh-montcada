@@ -1,5 +1,6 @@
 // Formulario lateral para crear / editar un gasto.
 import { h, toast, confirmar, MESES, capitalizar, mesDeFecha, hoyISO, tituloCategoria, fmtEUR2, fmtFecha, fmtFechaHora, importeEscrito } from '../ui.js';
+import { cursoContable } from '../gastos-ops.js';
 import { crearGasto, crearGastos, actualizarGasto, borrarGasto } from '../db.js';
 import { dividirEnMeses, dividirEnCentros } from '../gastos-ops.js';
 import { bloqueConciliacionGasto } from '../vinculos.js';
@@ -91,7 +92,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
   }
   function cursoAuto() {
     if (cursoTocado || !fFechaFactura.value) return;
-    const c = cursosVisibles.find((c) => c.fecha_inicio <= fFechaFactura.value && fFechaFactura.value <= c.fecha_fin);
+    const c = cursoContable(cursosVisibles, fFechaFactura.value); // julio y agosto → curso siguiente
     if (c) fCurso.value = c.id;
   }
   fMes.value = g.mes || mesDeFecha(g.fecha_pago || g.fecha_factura) || 'septiembre';

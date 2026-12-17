@@ -38,11 +38,22 @@ export function dividirEnCentros(g, repartos, nombreCentro = (id) => id) {
   return { original: parte(0), nuevos: repartos.slice(1).map((_, k) => ({ ...copia(g), ...parte(k + 1) })) };
 }
 
-// Fecha dentro del mes del curso (sep-dic = año de inicio; ene-ago = año siguiente)
+// Contabilidad: julio y agosto pertenecen SIEMPRE al curso siguiente (julio 2026 → curso 2026.27), como en Balance
+// (que empieza en julio). Así, en un curso: jul-dic = año de inicio; ene-jun = año siguiente.
+export const anioContable = (y0, mes) => { const i = MESES.indexOf(mes); return i <= 3 || i >= 10 ? y0 : y0 + 1; };
+// curso contable de una fecha (para gastos): julio y agosto van al curso que empieza ese septiembre
+export function cursoContable(cursos, fecha) {
+  if (!fecha) return null;
+  const m = Number(fecha.slice(5, 7));
+  if (m === 7 || m === 8) return (cursos || []).find((c) => String(c.fecha_inicio || c.nombre || '').slice(0, 4) === fecha.slice(0, 4)) || null;
+  return (cursos || []).find((c) => c.fecha_inicio <= fecha && fecha <= c.fecha_fin) || null;
+}
+
+// Fecha dentro del mes del curso (jul-dic = año de inicio; ene-jun = año siguiente)
 export function fechaEnMes(curso, mes, dia = 1) {
   const y0 = Number((curso.fecha_inicio || curso.nombre).slice(0, 4));
   const i = MESES.indexOf(mes);
-  const anio = i <= 3 ? y0 : y0 + 1;
+  const anio = anioContable(y0, mes);
   const m = ((i + 8) % 12) + 1;
   const ultimo = new Date(anio, m, 0).getDate();
   return `${anio}-${String(m).padStart(2, '0')}-${String(Math.min(Math.max(1, dia || 1), ultimo)).padStart(2, '0')}`;

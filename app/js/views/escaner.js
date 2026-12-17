@@ -1,6 +1,7 @@
 // Escáner de facturas: lee un PDF o una foto, saca proveedor, NIF, fecha, nº e importe, y propone el gasto
 // completando la clasificación con la del último gasto de ese proveedor. Todo se hace en el navegador.
 import { h, clear, toast, fmtEUR2, fmtFecha, mesDeFecha, MESES, hoyISO, normalizar, num, tituloCategoria, capitalizar, importeEscrito } from '../ui.js';
+import { cursoContable } from '../gastos-ops.js';
 import * as od from '../onedrive.js';
 import { subirFactura, escanerProveedores, escanerEmpresas, escanerSugerencia, escanerDuplicado, gastosDeEmpresaMes, getPlantillas } from '../db.js';
 import { analizarFactura, rutaSugerida, idPedido, tipoAbono, mejorNombre } from '../escaner-parse.js';
@@ -363,7 +364,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       if (Number.isNaN(importe)) { toast('El importe no es válido: escríbelo como 44,20.', 'error'); iTotal.focus(); return; }
       const fecha = iFecha.value || hoy;
       const mes = bp.mes() || mesDeFecha(fecha) || null;
-      const cursoFecha = state.cursos.find((c) => c.fecha_inicio <= fecha && fecha <= c.fecha_fin);
+      const cursoFecha = cursoContable(state.cursos, fecha);
       const cat = state.taxonomia.find((c) => c.id === iCat.value);
       const sub = cat?.subcategorias.find((x) => x.id === iSub.value);
       const mismaClasif = !!ultimo && cat?.id === ultimo.categoria_id;   // método y periodicidad solo valen si no cambia la categoría
@@ -474,7 +475,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     const revisarExistentes = async () => {
       existentes.length = 0;
       const fecha = iFecha.value, emp = iTrab.value.trim();
-      const curso = state.cursos.find((c) => c.fecha_inicio <= fecha && fecha <= c.fecha_fin);
+      const curso = cursoContable(state.cursos, fecha);
       let lista = [];
       if (fecha && emp && curso) { try { lista = await gastosDeEmpresaMes(emp, curso.id, mesDeFecha(fecha)); } catch { /* opcional */ } }
       for (const d of defs) {
@@ -501,7 +502,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       const emp = iTrab.value.trim(), fecha = iFecha.value;
       if (!emp) { toast('Falta el trabajador.', 'error'); iTrab.focus(); return; }
       if (!fecha) { toast('Falta la fecha (último día del mes de la nómina).', 'error'); iFecha.focus(); return; }
-      const cursoFecha = state.cursos.find((c) => c.fecha_inicio <= fecha && fecha <= c.fecha_fin);
+      const cursoFecha = cursoContable(state.cursos, fecha);
       if (!cursoFecha) { toast('No hay ningún curso para esa fecha.', 'error'); return; }
       const elegidos = [];
       for (const d of defs) {

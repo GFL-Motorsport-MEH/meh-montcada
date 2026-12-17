@@ -1,6 +1,7 @@
 // Pestaña «Escáner»: escanear facturas y tickets y añadirlos como gasto.
 // Es la única pestaña que ve el usuario con rol «escaner»; sus gastos quedan pendientes de revisar (amarillo en Gastos).
 import { h, clear, toast, normalizar, fmtEUR2, fmtFecha, fmtFechaCorta, num, mesDeFecha, hoyISO, tituloCategoria, cargando, importeEscrito } from '../ui.js';
+import { cursoContable } from '../gastos-ops.js';
 import { crearGasto, crearGastos, getGastosPendientes, actualizarGasto, getListas, escanerEmpresas, agrupar } from '../db.js';
 import { montarEscaner } from './escaner.js';
 import { comboEmpresa } from '../combo-empresa.js';
@@ -78,7 +79,7 @@ export async function renderEscanerVista(view, ctx) {
 
     function datos() {
       const fecha = fFecha.value;
-      const curso = state.cursos.find((c) => c.fecha_inicio <= fecha && fecha <= c.fecha_fin) || ctx.cursoActual();
+      const curso = cursoContable(state.cursos, fecha) || ctx.cursoActual();
       const cat = state.taxonomia.find((c) => c.id === fCat.value);
       const sub = cat?.subcategorias.find((s) => s.id === fSub.value);
       return {

@@ -1,5 +1,6 @@
 // Control > Conciliación bancaria: cuentas, importar extractos (CSV/Excel), conciliar con los gastos y revisar lo pendiente.
 import { h, clear, cargando, toast, confirmar, fmtEUR2, fmtFecha, num, normalizar, leerHojaArchivo, descargarCSV } from '../ui.js';
+import { cursoContable } from '../gastos-ops.js';
 import * as db from '../db.js';
 import { vista, filtroFecha, pasaFecha, describirFecha, crearAviso, vincular as vincularCampo, FECHA_VACIA } from '../vista.js';
 import { registrarSeccion } from './control.js';
@@ -739,7 +740,7 @@ async function renderConciliacion(cont, ctx) {
     } catch (ex) { toast(ex.message, 'error'); }
   }
   function crearGasto(m) {
-    const curso = state.cursos.find((c) => c.fecha_inicio <= m.fecha && m.fecha <= c.fecha_fin) || ctx.cursoActual();
+    const curso = cursoContable(state.cursos, m.fecha) || ctx.cursoActual();
     abrirGastoForm({ ctx, gasto: null, inicial: { curso_id: curso.id, fecha_factura: m.fecha, fecha_pago: m.fecha, cantidad: Math.abs(num(m.importe)), concepto: m.concepto || '', centro_id: m.centro_id || null, check_banca: true },
       onGuardado: async (g) => {
         refrescarGastos([g]);
