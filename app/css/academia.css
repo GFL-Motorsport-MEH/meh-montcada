@@ -1083,3 +1083,15 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-ag-selm button { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; border-radius: 5px; cursor: pointer; }
 .ac-ag-selm button:hover, .ac-ag-selm button.on { background: color-mix(in oklab, var(--accent, #4f7cff) 12%, var(--surface)); }
 @media (max-width: 700px) { .ac-ag-tl { flex-wrap: wrap; } }
+.ac-ag-m2 { display: flex; flex-wrap: wrap; gap: 3px; margin: 1px 0 2px; }
+.ac-ag-m2 .ac-ag-pt { max-width: 90px; }
+button.ac-ag-pil { border: 0; font: inherit; font-size: 11px; cursor: pointer; }
+button.ac-ag-pil:hover { filter: brightness(1.1); }
+.ac-ag-pil.sel { box-shadow: 0 0 0 2px var(--accent, #4f7cff); }
+.ac-ag-evt { font-weight: 700; font-size: 15px; line-height: 1.3; }
+.ac-ag-fh { margin: 6px 0 0; font-size: 13px; }
+.ac-ag-asis { display: flex; flex-direction: column; gap: 3px; }
+.ac-ag-asl { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.ac-ag-asl.ok { color: #15803d; }
+.ac-ag-lt.hecha { text-decoration: line-through; opacity: .6; }
+.ac-ag-pnom { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

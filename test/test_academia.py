@@ -1139,12 +1139,27 @@ try:
             page.locator(".ac-ag-det .ac-ag-selb").first.click(); page.wait_for_timeout(150)
             page.locator(".ac-ag-selm button").nth(1).click(); page.wait_for_timeout(400)
             check(any(t["texto"] == "Tema desde la agenda" and t.get("asignado_a") for t in db(page, "ac_reunion_temas")), "Agenda: tema asignado con el selector de persona")
-        page.locator(".ac-ag-capas button", has_text="Quién ve qué").click(); page.wait_for_timeout(300)
-        if page.locator(".ac-ag-ptab tbody select").count():
-            page.locator(".ac-ag-ptab tbody select").first.select_option("ver"); page.wait_for_timeout(400)
-            check(len(db(page, "ac_tareas_compartir")) == 1, "Agenda: se da permiso para ver las tareas de otra persona")
-        else:
-            check(page.locator(".ac-ag-perm").count() == 1, "Agenda: panel Quién ve qué")
+        # formación: píldora en la 2.ª línea, ficha lateral con asistencia, aprendizajes y tareas
+        page.evaluate("""() => { const d = window.__mock.db; const x = new Date(); const f = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+          d.cursos.forEach((c, i) => d.ac_calendario_eventos.push({ id: i ? 'evf1-' + i : 'evf1', curso_id: c.id, tipo: 'formacion', titulo: 'Formación agenda', fecha: f, fecha_fin: null, hora_inicio: '16:00', hora_fin: null, lugar: null, descripcion: null, audiencia: 'equipo', pide_asistencia: true, en_tareas: true, reunion_id: null }));
+          d.cursos.forEach((c, i) => d.ac_evento_asignados.push({ id: 'ea' + i, evento_id: i ? 'evf1-' + i : 'evf1', profile_id: d.profiles[0].id, asistio: null }));
+          return import('/js/academia/api.js').then((m) => m.invalidar()); }""")
+        page.locator(".ac-conm [data-k=tareas]").click(); page.wait_for_timeout(300); page.locator(".ac-conm [data-k=agenda]").click(); page.wait_for_timeout(700)
+        page.locator(".ac-cum-barra .seg-btn", has_text="Mes").click(); page.wait_for_timeout(300)
+        check(page.locator(".ac-ag-m2 button.ac-ag-pil", has_text="Formación agenda").count() == 1, "Agenda: la formación va en la segunda línea del día")
+        page.locator(".ac-ag-m2 button.ac-ag-pil", has_text="Formación agenda").click(); page.wait_for_timeout(300)
+        check(page.locator(".ac-ag-ficha", has_text="Asistencia").count() == 1 and page.locator(".ac-ag-diav").count() == 0, "Agenda: la formación abre su ficha lateral (no la vista del día)")
+        page.locator(".ac-ag-ficha .ac-ag-asl input").check(); page.wait_for_timeout(400)
+        check(any(a["asistio"] is True for a in db(page, "ac_evento_asignados")), "Agenda: se marca la asistencia en la ficha")
+        page.locator(".ac-ag-ficha textarea").fill("Aprendimos a usar flashcards"); page.locator(".ac-ag-ficha textarea").blur(); page.wait_for_timeout(400)
+        check(any(e.get("aprendizajes") == "Aprendimos a usar flashcards" for e in db(page, "ac_calendario_eventos")), "Agenda: notas y aprendizajes de la formación")
+        page.locator(".ac-ag-ficha input[aria-label='Nueva tarea de la formación']").fill("Preparar flashcards L2"); page.keyboard.press("Enter"); page.wait_for_timeout(400)
+        check(any(t["titulo"] == "Preparar flashcards L2" and str(t.get("evento_id") or "").startswith("evf1") for t in db(page, "ac_tareas")), "Agenda: tarea creada desde la formación")
+        page.keyboard.press("Escape"); page.wait_for_timeout(200)
+        page.locator(".ac-cum-barra button", has_text="Reunión").click(); page.wait_for_timeout(200)
+        page.locator("input[aria-label='Título de la reunión']").fill("Reunión con el colegio"); page.keyboard.press("Enter"); page.wait_for_timeout(500)
+        check(any(r["tipo"] == "otra" and r["titulo"] == "Reunión con el colegio" for r in db(page, "ac_reuniones")) and page.locator(".ac-ag-det", has_text="Reunión con el colegio").count() == 1, "Agenda: se añade una reunión desde la Agenda y se abre")
+        check(page.locator(".ac-cum-barra button", has_text="Formación").count() == 1, "Agenda: botón ＋ Formación (va al Calendario)")
         page.evaluate("() => { window.__mock.db.ac_reuniones.length = 0; window.__mock.db.ac_reunion_temas.length = 0; return import('/js/academia/api.js').then((m) => m.invalidar()); }")
         page.locator(".ac-conm [data-k=tareas]").click(); page.wait_for_timeout(300)
 

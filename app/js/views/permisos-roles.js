@@ -3,6 +3,7 @@
 import { h, clear, toast, cargando, confirmar } from '../ui.js';
 import { getRoles, getPermisosRoles, guardarPermisos } from '../db.js';
 import { GRUPOS_PERMISOS, OPCIONES, celda, RECOMENDADOS } from '../permisos.js';
+import { renderPermisosTareas } from './permisos-tareas.js';
 
 export async function renderPermisosRoles(cont, ctx) {
   clear(cont, cargando());
@@ -81,6 +82,7 @@ export async function renderPermisosRoles(cont, ctx) {
     toast('Valores recomendados puestos: revisa y pulsa «Guardar cambios».');
   } }, 'Poner lo recomendado');
 
+  const cajaTareas = h('div', { style: 'margin-top:12px' });
   clear(cont,
     h('div', { class: 'card' },
       h('h3', {}, 'Qué puede hacer cada rol'),
@@ -92,5 +94,6 @@ export async function renderPermisosRoles(cont, ctx) {
           editables.map((r) => h('th', { class: 'rol-col', title: r.descripcion || '' }, r.nombre, h('div', { class: 'small muted' }, r.descripcion ? '' : '')))) ),
         tbody)),
       h('div', { class: 'ac-fila', style: 'margin-top:10px; flex-wrap:wrap; gap:8px' }, btnGuardar, btnDescartar, h('span', { class: 'muted small', style: 'margin-left:auto' }, 'Restablecer rol: '), selReset, btnReset),
-      h('ul', { class: 'small muted' }, editables.map((r) => h('li', {}, h('strong', {}, r.nombre), ': ', r.descripcion || '')))));
+      h('ul', { class: 'small muted' }, editables.map((r) => h('li', {}, h('strong', {}, r.nombre), ': ', r.descripcion || '')))), cajaTareas);
+  renderPermisosTareas(cajaTareas, ctx);
 }

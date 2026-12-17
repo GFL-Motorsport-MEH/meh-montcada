@@ -6,7 +6,7 @@ import { leerV, guardarV } from '../vista.js';
 import * as api from './api.js';
 import { cabecera, refrescar, colorDe, iniciales } from './kit.js';
 import { fechasFijas } from './reuniones.js';
-import { diasDeEvento, COLOR_EVENTO, NOMBRE_EVENTO, claveMarca, horaEvento } from './eventos.js';
+import { diasDeEvento, COLOR_EVENTO, NOMBRE_EVENTO, claveMarca, horaEvento, formularioEvento } from './eventos.js';
 
 const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -38,7 +38,7 @@ export function siguienteRep(f, rep) {
   let n = suma(f, 1); while (dsem(n) >= 5) n = suma(n, 1);
   return n;
 }
-const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false, sel: null, tareaEn: null, ficha: null, notas: new Set() };
+const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false, sel: null, tareaEn: null, ficha: null, fichaEv: null, nuevaReu: false, notas: new Set() };
 function cargaS() {
   const g = leerV('agenda.S', {}) || {};
   if (['mes', 'semana', 'dia', 'lista'].includes(g.vista)) S.vista = g.vista;
@@ -61,12 +61,14 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   if (!S.ref) S.ref = hoyISO();
   clear(view, cargando());
   const curso = ctx.cursoActual?.();
-  const [tareas, usuarios, reuniones, temas, compartir, marcas, eventos] = await Promise.all([
-    api.tareas(), api.usuarios().catch(() => []), api.reuniones().catch(() => []), api.temas().catch(() => []), api.tareasCompartir().catch(() => []),
+  const [tareas, usuarios, reuniones, temas, compartir, asignados, marcas, eventos] = await Promise.all([
+    api.tareas(), api.usuarios().catch(() => []), api.reuniones().catch(() => []), api.temas().catch(() => []), api.tareasCompartir().catch(() => []), api.eventoAsignados().catch(() => []),
     curso ? api.calendarioDias(curso.id).catch(() => []) : [], curso ? api.calendarioEventos(curso.id).catch(() => []) : []]);
   const yo = ctx.state.perfil;
   const editor = ctx.edita('ac_tareas');
-  const veTodo = ctx.ve('ac_tareas'); // admin y Dirección (o quien tenga «ver todo»): ven las tareas de todos
+  const veTodo = ctx.ve('ac_tareas');
+  const puedeFormacion = !!curso && ctx.ve('ac_calendario') && ctx.edita('ac_calendario');
+  const puedeReunion = editor && ctx.edita('ac_reuniones'); // admin y Dirección (o quien tenga «ver todo»): ven las tareas de todos
   if (!S.verP) { S.verP = ['p:' + ctx.state.perfil.id]; }
   const misPermisos = compartir.filter((c) => c.usuario_id === ctx.state.perfil.id);
   const editaDe = new Set(misPermisos.filter((c) => c.editar).map((c) => c.de_usuario));
@@ -117,7 +119,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     }
     if (activo('reu')) {
       const ini = suma(S.ref.slice(0, 7) + '-01', -40); const fin = suma(S.ref.slice(0, 7) + '-01', 75);
-      ['coordinacion', 'profesoras'].forEach((tipo) => {
+      (ctx.veAlgo('ac_reuniones') ? ['coordinacion', 'profesoras'] : ['profesoras']).forEach((tipo) => {
         [...fechasFijas(tipo, ini), ...fechasFijas(tipo, fin)].filter((f, i, a) => a.indexOf(f) === i && f >= ini && f <= fin).forEach((f) => {
           const fila = reuniones.find((r) => r.tipo === tipo && r.fecha === f); const ts = fila ? temasDe(fila.id) : [];
           poner(f, { k: 'reu', ord: 1, color: REU[tipo].c, ico: REU[tipo].ico, txt: tipo === 'coordinacion' ? 'Coordinación' : 'Profesoras', n: ts.filter((x) => !x.tratado).length, tipo, fecha: f, tip: `Reunión ${REU[tipo].n}: ${ts.length ? ts.filter((x) => !x.tratado).length + ' de ' + ts.length + ' temas por tratar' : 'sin temas'}` });
@@ -130,7 +132,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       const [ico, color, grupo] = MARCA[m.tipo] || ['📅', '#888', 'act'];
       if (activo(grupo === 'dias' ? 'cal' : 'act')) ponerMarca(m.fecha, { ico, color, txt: m.nombre || m.tipo, cierra: grupo === 'dias' });
     });
-    if (activo('ev')) evFilas.forEach((ev) => diasDeEvento(ev).forEach((f) => ponerMarca(f, { ico: EV_ICO[ev.tipo] || '🎉', color: COLOR_EVENTO[claveMarca(ev.tipo)] || '#888', txt: `${ev.titulo}${horaEvento(ev) ? ' ' + horaEvento(ev) : ''}`, cierra: false })));
+    if (activo('ev')) evFilas.forEach((ev) => diasDeEvento(ev).forEach((f) => ponerMarca(f, { ico: EV_ICO[ev.tipo] || '🎉', color: COLOR_EVENTO[claveMarca(ev.tipo)] || '#888', txt: `${ev.titulo}${horaEvento(ev) ? ' ' + horaEvento(ev) : ''}`, cierra: false, ev })));
     porFecha.forEach((l) => l.sort((a, b) => a.ord - b.ord || String(a.txt).localeCompare(String(b.txt), 'es')));
   }
   const itemsDe = (f) => porFecha.get(f) || [];
@@ -164,7 +166,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     el.addEventListener('dragleave', () => el.classList.remove('sobre'));
     el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('sobre'); const v = e.dataTransfer.getData('text/plain'); if (v.startsWith('tarea:')) mover(v.slice(6), f); });
   };
-  const abrirFicha = (id) => { S.ficha = id; pintar(); };
+  const abrirFicha = (id) => { S.ficha = id; S.fichaEv = null; pintar(); };
   const elegir = (sel) => { S.sel = sel; S.tareaEn = null; pintar(); setTimeout(() => cuerpo.querySelector('.ac-ag-det')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); };
 
   // ---- piezas ----
@@ -180,7 +182,11 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     if (el.draggable) el.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'tarea:' + it.t.id));
     return el;
   };
-  const pildora = (m) => h('span', { class: 'ac-ag-pil' + (m.cierra ? ' cierra' : ''), style: `--c:${m.color}`, title: m.txt }, h('span', {}, m.ico), h('span', { class: 'ac-ag-pt' }, m.txt));
+  // píldora de calendario; las formaciones y eventos se abren en su ficha lateral
+  const abrirEv = (e, ev) => { e.stopPropagation(); S.fichaEv = ev.id; S.ficha = null; pintar(); };
+  const pildora = (m) => h(m.ev ? 'button' : 'span', { type: m.ev ? 'button' : null, class: 'ac-ag-pil' + (m.cierra ? ' cierra' : '') + (m.ev ? ' ev' : '') + (m.ev && S.fichaEv === m.ev.id ? ' sel' : ''), style: `--c:${m.color}`, title: m.txt, onclick: m.ev ? (e) => abrirEv(e, m.ev) : null }, h('span', {}, m.ico), h('span', { class: 'ac-ag-pt' }, m.txt));
+  // primera línea: temáticas, camps, fun days…; segunda: festivos y formaciones/eventos
+  const linea1 = (ms) => ms.filter((m) => !m.cierra && !m.ev); const linea2 = (ms) => ms.filter((m) => m.cierra || m.ev);
   const chip = (k, ico, txt, extra = {}) => h('button', { type: 'button', class: 'ac-ag-capa' + (activo(k) ? ' on' : ''), 'aria-pressed': String(activo(k)), style: extra.color ? `--c:${extra.color}` : null, title: extra.tip || txt,
     onclick: () => { conmuta(k); pintar(); } }, ico ? h('span', { class: 'ac-ag-ico' }, ico) : null, txt);
   const claveP = new Map(); tareas.forEach((t) => claveP.set(quien(t), nombreQuien(t)));
@@ -189,7 +195,6 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const capas = () => h('div', { class: 'ac-ag-capas' },
     h('span', { class: 'ac-ag-capa-t' }, 'Qué se ve'),
     h('button', { type: 'button', class: 'btn small', title: 'Ver solo mis tareas', onclick: () => ponerP(['p:' + yo.id]) }, '👤 Solo yo'),
-    veTodo && editor ? h('button', { type: 'button', class: 'btn small', title: 'Dar permiso a una persona para ver las tareas de otra', onclick: () => { S.permisos = !S.permisos; pintar(); } }, '👁 Quién ve qué') : null,
     claveP.size > 1 ? h('button', { type: 'button', class: 'btn small', title: 'Ver las tareas de todas las personas que puedo ver', onclick: () => ponerP([...claveP.keys()]) }, '👥 Todos') : null,
     [...claveP.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([k, n]) => { const u = uPor.get(k.slice(2)); return chip(k, null, k === 'p:' ? '?' : u ? siglasDe(u) : iniciales(n), { color: colorDe(n), tip: n }); }),
     h('span', { class: 'ac-ag-sep' }),
@@ -208,7 +213,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         h('button', { class: 'seg-btn', type: 'button', 'aria-selected': String(S.vista === k), onclick: () => { S.vista = k; guardaS(); pintar(); } }, l))),
       vencidas.length ? h('span', { class: 'ac-ag-venc' }, `⚠️ ${vencidas.length} vencida${vencidas.length === 1 ? '' : 's'}`) : h('span', { class: 'ac-cum-total' }, '✅ Nada vencido'),
       h('span', { class: 'sp' }),
-      editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => { S.nuevoF = S.nuevoF || (S.vista === 'dia' ? S.ref : hoy); pintar(); } }, '＋ Nueva tarea') : null);
+      editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => { S.nuevoF = S.nuevoF || (S.vista === 'dia' ? S.ref : hoy); pintar(); } }, '＋ Nueva tarea') : null,
+      puedeReunion ? h('button', { class: 'btn small', type: 'button', onclick: () => { S.nuevaReu = !S.nuevaReu; pintar(); } }, '🤝 ＋ Reunión') : null,
+      puedeFormacion ? h('button', { class: 'btn small', type: 'button', title: 'Se guarda también en el Calendario', onclick: () => formularioEvento({ curso, tipo0: 'formacion', f0: S.vista === 'dia' ? S.ref : hoy, alGuardar: () => { api.invalidar(); refrescar(); } }) }, '🎓 ＋ Formación') : null);
   };
   function formNuevo() {
     if (!S.nuevoF) return null;
@@ -237,8 +244,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       const f = suma(ini, i); const its = itemsDe(f); const ms = marcasDe(f); const fuera = aD(f).getMonth() !== p.getMonth();
       const c = h('div', { class: 'ac-ag-dia' + (fuera ? ' fuera' : '') + (f === hoy ? ' hoy' : '') + (dsem(f) >= 5 ? ' finde' : '') + (ms.some((m) => m.cierra) ? ' cerrado' : ''), onclick: () => dia(f) },
         h('div', { class: 'ac-ag-dn' }, h('span', { class: 'ac-ag-num' }, String(aD(f).getDate())),
-          ms.length ? h('span', { class: 'ac-ag-marcas' }, ms.length === 1 ? pildora(ms[0]) : ms.map((m) => h('span', { class: 'ac-ag-mi', style: `--c:${m.color}`, title: m.txt }, m.ico))) : null,
+          linea1(ms).length ? h('span', { class: 'ac-ag-marcas' }, linea1(ms).length === 1 ? pildora(linea1(ms)[0]) : linea1(ms).map((m) => h('span', { class: 'ac-ag-mi', style: `--c:${m.color}`, title: m.txt }, m.ico))) : null,
           pend(f) ? h('span', { class: 'ac-ag-cuenta', title: `${pend(f)} tareas pendientes` }, String(pend(f))) : null, nuevoEn(f)),
+        linea2(ms).length ? h('div', { class: 'ac-ag-m2' }, linea2(ms).map(pildora)) : null,
         its.slice(0, 6).map(tarjeta), its.length > 6 ? h('span', { class: 'ac-ag-mas' }, `+${its.length - 6} más`) : null);
       soltable(c, f); celdas.push(c);
     }
@@ -252,8 +260,8 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         h('header', { class: 'ac-cum-cab ac-ag-cab', onclick: () => dia(f) },
           // primera línea: fecha + camps, fun days y eventos; segunda línea: solo los festivos
           h('div', { class: 'ac-ag-l1' }, h('span', { class: 'ac-cum-dsem' }, nombre.slice(0, 3)), h('span', { class: 'ac-cum-num' }, String(aD(f).getDate())), h('span', { class: 'ac-cum-mes' }, MESES[aD(f).getMonth()].slice(0, 3)),
-            marcasDe(f).filter((m) => !m.cierra).map(pildora)),
-          marcasDe(f).some((m) => m.cierra) ? h('div', { class: 'ac-ag-l2' }, marcasDe(f).filter((m) => m.cierra).map(pildora)) : null),
+            linea1(marcasDe(f)).map(pildora)),
+          linea2(marcasDe(f)).length ? h('div', { class: 'ac-ag-l2' }, linea2(marcasDe(f)).map(pildora)) : null),
         its.map(tarjeta), !its.length ? h('div', { class: 'ac-cum-vacio' }, '·') : null, nuevoEn(f));
       soltable(col, f); return col;
     }));
@@ -390,37 +398,59 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       atras.length ? h('div', { class: 'ac-ag-atras' }, h('b', { class: 'small' }, `Sin tratar de reuniones anteriores (${atras.length})`), atras.map((t) => h('div', { class: 'ac-ag-tl' }, h('span', { class: 'ac-ag-tx' }, t.texto),
         editor ? h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const r = await asegurarReunion(sel); await guardarTema(t, { reunion_id: r.id }); } catch (ex) { err(ex); } } }, 'Traer aquí') : null))) : null);
   }
-  // «Quién ve qué»: admin y Dirección dan permiso a una persona para ver (o ver y editar) las tareas de otra
-  function quienVe() {
-    if (!S.permisos || !(veTodo && editor)) return null;
-    const filas = personas.filter((u) => !['admin', 'direccion'].includes(u.rol)).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
-    const cols = personas.slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
-    const fila = (u, d) => compartir.find((c) => c.usuario_id === u.id && c.de_usuario === d.id);
-    async function cambiar(u, d, v) {
-      const c = fila(u, d);
-      try {
-        if (!v) { if (c) { await api.del('ac_tareas_compartir', c.id); compartir.splice(compartir.indexOf(c), 1); } }
-        else if (c) Object.assign(c, await api.upd('ac_tareas_compartir', c.id, { editar: v === 'editar' }));
-        else compartir.push(await api.ins('ac_tareas_compartir', { usuario_id: u.id, de_usuario: d.id, editar: v === 'editar' }));
-        toast('Permiso guardado');
-      } catch (ex) { err(ex); }
-      pintar();
-    }
-    return h('div', { class: 'ac-ag-det ac-ag-perm', style: '--c:#475569' },
-      h('div', { class: 'ac-ag-dh' }, h('b', { class: 'ac-ag-dt2' }, '👁 Quién ve las tareas de quién'), h('button', { class: 'btn small', type: 'button', onclick: () => { S.permisos = false; pintar(); } }, 'Cerrar')),
-      h('p', { class: 'small muted' }, 'Administración y Dirección ven todas las tareas. El resto ve las suyas (asignadas o creadas por ella) y, además, las de las personas que marques aquí. Solo sirve si su rol tiene «Agenda y tareas» en Usuarios › Permisos de los roles. Las de Contabilidad y Domiciliaciones siguen necesitando permiso de Pagos.'),
-      filas.length ? h('div', { class: 'tabla-wrap' }, h('table', { class: 'tabla ac-ag-ptab' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Puede ver las tareas de →'), cols.map((d) => h('th', { title: d.nombre || d.email }, siglasDe(d))))),
-        h('tbody', {}, filas.map((u) => h('tr', {}, h('th', { scope: 'row' }, `${siglasDe(u)} · ${u.nombre || u.email}`),
-          cols.map((d) => {
-            if (d.id === u.id) return h('td', { class: 'muted', title: 'Sus propias tareas: siempre' }, '✓');
-            const c = fila(u, d); const v = c ? (c.editar ? 'editar' : 'ver') : '';
-            const sl = h('select', { 'aria-label': `${u.nombre} ve las tareas de ${d.nombre}`, class: v ? 'on' : '' }, [['', '—'], ['ver', '👁 Ver'], ['editar', '✏️ Ver y editar']].map(([k, l]) => h('option', { value: k, selected: k === v }, l)));
-            sl.addEventListener('change', () => cambiar(u, d, sl.value));
-            return h('td', {}, sl);
-          })))))) : h('p', { class: 'small muted' }, 'No hay más personas en el equipo.'));
+  function formReu() {
+    if (!S.nuevaReu) return null;
+    const ti = h('input', { type: 'text', placeholder: 'Reunión con… / de qué es (Enter)', 'aria-label': 'Título de la reunión', class: 'ac-tarea-nueva' });
+    const fe = h('input', { type: 'date', value: S.vista === 'dia' ? S.ref : hoy, 'aria-label': 'Fecha de la reunión' });
+    const crear = async () => {
+      if (!ti.value.trim() || !fe.value) return;
+      try { const r0 = await api.ins('ac_reuniones', { tipo: 'otra', titulo: ti.value.trim(), fecha: fe.value }); reuniones.push(r0); S.nuevaReu = false; S.ref = fe.value; elegir({ k: 'reu', tipo: 'otra', fecha: r0.fecha, id: r0.id }); } catch (ex) { err(ex); }
+    };
+    ti.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
+    setTimeout(() => ti.focus(), 0);
+    return h('div', { class: 'ac-nueva ac-ag-nueva' }, h('b', {}, '🤝 Nueva reunión'), ti, fe, h('button', { class: 'btn primary', type: 'button', onclick: crear }, 'Crear'), h('button', { class: 'btn', type: 'button', onclick: () => { S.nuevaReu = false; pintar(); } }, 'Cancelar'),
+      h('small', { class: 'muted' }, 'Coordinación (lunes) y Profesoras (martes) ya salen solas.'));
   }
-  function ficha() { const t = S.ficha ? tarPor.get(S.ficha) : null; return t ? detTarea(t) : null; }
+  // ficha lateral de una formación o evento: asistencia, notas/aprendizajes y tareas que salen de ella
+  function detEvento(ev) {
+    const asig = asignados.filter((a) => a.evento_id === ev.id);
+    const susTareas = tareas.filter((t) => t.evento_id === ev.id);
+    const soyAsig = asig.some((a) => a.profile_id === yo.id);
+    const escribe = (veTodo && editor) || puedeFormacion || soyAsig;
+    const marcar = async (a, si) => { try { Object.assign(a, await api.upd('ac_evento_asignados', a.id, { asistio: si, marcado_at: si ? ahora() : null })); } catch (ex) { err(ex); } pintar(); };
+    const nt = h('input', { type: 'text', placeholder: 'Tarea que sale de la formación… (Enter)', 'aria-label': 'Nueva tarea de la formación', disabled: !editor });
+    let quienN = yo.id;
+    nt.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter' || !nt.value.trim()) return;
+      try { const n = await api.ins('ac_tareas', { titulo: nt.value.trim(), area: 'aca', asignado_a: quienN, evento_id: ev.id, comentarios: [{ sys: true, t: `Creada desde la formación «${ev.titulo}» (${corto(ev.fecha)})`, at: ahora() }] });
+        tareas.push(n); tarPor.set(n.id, n); toast('Tarea creada'); } catch (ex) { err(ex); }
+      pintar();
+    });
+    const nombreTipo = NOMBRE_EVENTO[claveMarca(ev.tipo)] || ev.tipo;
+    return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': `Ficha: ${ev.titulo}`, style: `--c:${COLOR_EVENTO[claveMarca(ev.tipo)] || '#0f766e'}` },
+      h('div', { class: 'ac-ag-dh' }, h('div', { style: 'flex:1' }, h('small', { class: 'muted' }, `${EV_ICO[ev.tipo] || '🎉'} ${nombreTipo}`), h('div', { class: 'ac-ag-evt' }, ev.titulo)),
+        h('button', { class: 'ac-x', type: 'button', title: 'Cerrar (Esc)', 'aria-label': 'Cerrar', onclick: () => { S.fichaEv = null; pintar(); } }, '✕')),
+      h('div', { class: 'small' }, `📅 ${largo(ev.fecha)}${ev.fecha_fin ? ' – ' + largo(ev.fecha_fin) : ''}${horaEvento(ev) ? ' · ' + horaEvento(ev) : ''}${ev.lugar ? ' · 📍 ' + ev.lugar : ''}`),
+      ev.descripcion ? h('p', { class: 'small muted', style: 'margin:0' }, ev.descripcion) : null,
+      puedeFormacion ? h('div', {}, h('button', { class: 'btn small', type: 'button', onclick: () => formularioEvento({ curso, ev, alGuardar: () => { api.invalidar(); refrescar(); } }) }, '✏️ Editar en el Calendario')) : null,
+      h('h4', { class: 'ac-ag-fh' }, `✅ Asistencia${ev.pide_asistencia ? '' : ' (no se pide confirmar)'}`),
+      asig.length ? h('div', { class: 'ac-ag-asis' }, asig.map((a) => { const u = uPor.get(a.profile_id); const puedeM = a.profile_id === yo.id || puedeFormacion;
+        return h('label', { class: 'ac-ag-asl' + (a.asistio ? ' ok' : '') }, h('input', { type: 'checkbox', checked: !!a.asistio, disabled: !puedeM, onchange: (e) => marcar(a, e.target.checked) }),
+          h('span', { class: 'ac-ag-av', style: `background:${colorDe(u?.nombre || '?')}` }, u ? siglasDe(u) : '?'), u?.nombre || 'Persona', a.asistio ? h('small', { class: 'muted' }, ' asistió') : null); }))
+        : h('p', { class: 'small muted' }, puedeFormacion ? 'Nadie asignado. Asígnalo con «Editar en el Calendario».' : 'Nadie asignado.'),
+      h('h4', { class: 'ac-ag-fh' }, '📝 Notas y aprendizajes'),
+      h('textarea', { rows: 5, placeholder: 'Qué se aprendió, ideas para aplicar, materiales…', disabled: !escribe, 'aria-label': 'Notas y aprendizajes',
+        onchange: async (e) => { try { await api.rpc('evento_aprendizajes', { p_id: ev.id, p_texto: e.target.value }); ev.aprendizajes = e.target.value.trim() || null; toast('Guardado'); } catch (ex) { err(ex); } } }, ev.aprendizajes || ''),
+      h('h4', { class: 'ac-ag-fh' }, `📌 Tareas de esta formación (${susTareas.length})`),
+      susTareas.map((t) => h('div', { class: 'ac-ag-li', style: `--c:${colorDe(nombreQuien(t))}` },
+        h('input', { type: 'checkbox', class: 'ac-cb', checked: t.estado === 'hecha', disabled: !puede(t), 'aria-label': 'Hecha', onchange: (e) => estadoT(t, e.target.checked ? 'hecha' : 'pend') }),
+        h('button', { type: 'button', class: 'ac-ag-lt' + (t.estado === 'hecha' ? ' hecha' : ''), onclick: () => { S.fichaEv = null; abrirFicha(t.id); } }, t.titulo), av(t))),
+      editor ? h('div', { class: 'ac-ag-tl' }, nt, selPersona(quienN, (x) => { quienN = x; const b = nt.parentNode.querySelector('.ac-ag-selb .ac-ag-av'); const u = uPor.get(x); if (b) { b.textContent = u ? siglasDe(u) : '?'; b.style.background = u ? colorDe(u.nombre) : '#9aa3ad'; } }, false, 'Para quién')) : null);
+  }
+  function ficha() {
+    if (S.fichaEv) { const ev = eventos.find((x) => x.id === S.fichaEv); if (ev) return detEvento(ev); S.fichaEv = null; }
+    const t = S.ficha ? tarPor.get(S.ficha) : null; return t ? detTarea(t) : null;
+  }
   function detalle() {
     if (!S.sel) return null;
     return detReunion(S.sel);
@@ -429,12 +459,12 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   const cuerpo = h('div', { class: 'ac-ag-cuerpo' });
   function pintar() {
     calcular();
-    clear(cuerpo, ficha(), barra(), formNuevo(), capas(), quienVe(), S.vista === 'mes' ? vMes() : S.vista === 'semana' ? vSemana() : S.vista === 'dia' ? vDia() : vLista(), detalle(),
+    clear(cuerpo, ficha(), barra(), formNuevo(), capas(), formReu(), S.vista === 'mes' ? vMes() : S.vista === 'semana' ? vSemana() : S.vista === 'dia' ? vDia() : vLista(), detalle(),
       h('div', { class: 'ac-ag-abajo' },
         listado('Tareas generales', '📥', sinFecha, 'Nada con estas capas.', rapida()),
         listado('Periódicas', '🔁', periodicas, 'Ninguna.', null)), tira());
   }
-  if (!S.esc) { S.esc = true; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.ficha && document.querySelector('.ac-ag-ficha') && !document.querySelector('.dialog')) { S.ficha = null; S.repintar?.(); } }); }
+  if (!S.esc) { S.esc = true; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.ficha || S.fichaEv) && document.querySelector('.ac-ag-ficha') && !document.querySelector('.dialog, .drawer')) { S.ficha = null; S.fichaEv = null; S.repintar?.(); } }); }
   S.repintar = pintar;
   clear(view, cabecera('Agenda', `${pendientes().length} tareas pendientes`, conmutador), cuerpo);
   pintar();

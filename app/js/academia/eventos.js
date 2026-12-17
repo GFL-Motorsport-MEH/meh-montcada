@@ -36,10 +36,10 @@ export const horaEvento = (ev) => (ev.hora_inicio ? `${hhmm(ev.hora_inicio)}${ev
 const hora = (valor) => h('input', { type: 'time', value: hhmm(valor) });
 
 // Formulario de evento en un panel lateral. ev = evento a editar (o nada para uno nuevo); f0 = fecha por defecto del nuevo.
-export function formularioEvento({ curso, ev = null, f0 = '', alGuardar }) {
-  const d = drawer({ titulo: ev ? 'Editar evento' : 'Nuevo evento', ancho: 480 });
+export function formularioEvento({ curso, ev = null, f0 = '', tipo0 = 'evento', alGuardar }) {
+  const d = drawer({ titulo: ev ? 'Editar evento' : tipo0 === 'formacion' ? 'Nueva formación' : 'Nuevo evento', ancho: 480 });
   const F = {
-    tipo: sel(TIPOS_EVENTO.map(([k, n]) => [k, n]), ev?.tipo || 'evento'),
+    tipo: sel(TIPOS_EVENTO.map(([k, n]) => [k, n]), ev?.tipo || tipo0),
     titulo: txt(ev?.titulo || '', { placeholder: 'Formación de primeros auxilios, Reunión con el colegio, Apertura de matrícula…', maxlength: 120 }),
     desde: fecha(ev?.fecha || f0), hasta: fecha(ev?.fecha_fin || ''),
     ini: hora(ev?.hora_inicio), fin: hora(ev?.hora_fin),

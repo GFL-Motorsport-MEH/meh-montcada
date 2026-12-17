@@ -358,3 +358,5 @@ export const filas = (tabla, cols = '*', build) => all(tabla, cols, build);
 
 // Agenda: quién puede ver (y editar) las tareas de quién, además de las suyas (ver 0175)
 export const tareasCompartir = () => memo('tareas_compartir', () => all('ac_tareas_compartir'));
+// llamada a una función de la base de datos (RPC)
+export const rpc = (fn, args) => supabase.rpc(fn, args).then(chk);

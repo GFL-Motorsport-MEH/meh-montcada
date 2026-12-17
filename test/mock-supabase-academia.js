@@ -169,6 +169,7 @@ export function createClient() {
         return { data: n, error: null };
       }
       if (fn === 'studyclub_generar') return { data: 0, error: null };
+      if (fn === 'evento_aprendizajes') { const ev = db.ac_calendario_eventos.find((x) => x.id === args.p_id); if (ev) ev.aprendizajes = String(args.p_texto || '').trim() || null; return { data: null, error: null }; }
       if (fn === 'equipo_tareas') return { data: db.profiles.map((x) => ({ id: x.id, nombre: x.nombre, email: x.email, rol: x.rol, siglas: x.siglas, centro_id: x.centro_id || null })), error: null };
       return { data: null, error: { message: 'función desconocida' } };
     },
