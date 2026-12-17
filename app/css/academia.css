@@ -836,3 +836,4 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-cole-tramo { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .ac-cole-tramo.propuesto { background: rgba(240,200,40,.14); }
 .ac-cole-acc { display: flex; gap: 4px; white-space: nowrap; }
+.ac-cole-g { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #d9d2ec; color: #2d2350; white-space: nowrap; }

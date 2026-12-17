@@ -37,12 +37,16 @@ export async function renderGrupos(view, ctx) {
     if (vistaActual === 'lista') {
       clear(cont, tabla([
         { t: 'Código', s: (g) => codigosOrden(g), v: (g) => h('span', { class: 'ac-codigos' }, codigosDe(g).map((c) => h('span', { class: 'ac-codigo-g', title: `${DIAS_CORTO[c.dia]} ${hhmm(c.hora_inicio)}` }, c.codigo))) },
-        { t: 'Grupo', v: (g) => h('strong', {}, g.nombre) },
+        { t: 'Grupo', s: (g) => `${g.nombre} ${g.colegio || ''}`, v: (g) => h('span', {}, h('strong', {}, g.nombre), g.colegio ? h('span', { class: 'ac-cole-g small' }, g.colegio) : null) },
         { t: 'Modalidad · nivel', s: (g) => [g.modalidad, g.nivel].filter(Boolean).join(' · '), v: (g) => h('span', {}, g.modalidad || '', g.modalidad && g.nivel ? ' · ' : '', pillNivel(g.nivel)) },
         { t: 'Profesora', v: (g) => (pPor.get(g.profesora_id) ? h('span', {}, h('span', { class: 'ac-punto', style: `background:${pPor.get(g.profesora_id).color}` }), pPor.get(g.profesora_id).nombre) : '') },
         { t: 'Aula', v: (g) => aPor.get(g.aula_id)?.nombre || '' },
         { t: 'Horario', v: sesionesTexto },
-        { t: 'Plazas', num: true, v: (g) => { const n = activos(g).length; return pill(`${n}/${g.capacidad}`, n > g.capacidad ? 'warn' : n === g.capacidad ? 'ok' : 'off'); } },
+        // plazas reales de cada día (cada código): cuenta los alumnos que vienen ese día (los de un solo día solo suman en el suyo)
+        { t: 'Plazas', num: true, s: (g) => activos(g).length, v: (g) => { const cs = codigosDe(g);
+          if (cs.length < 2) { const n = activos(g).length; return pill(`${n}/${g.capacidad}`, n > g.capacidad ? 'warn' : n === g.capacidad ? 'ok' : 'off'); }
+          return h('span', { class: 'ac-codigos' }, cs.map((c) => { const n = activos(g).filter((m) => !m.dias?.length || m.dias.includes(c.dia)).length;
+            return h('span', { title: `${c.codigo} · ${DIAS[c.dia]}` }, pill(`${DIAS_CORTO[c.dia]} ${n}/${g.capacidad}`, n > g.capacidad ? 'warn' : n === g.capacidad ? 'ok' : 'off')); })); } },
         ...(verAlumnos ? [{ t: 'Alumnos', s: (g) => nombresAlumnos(g).join(' '), v: (g) => h('div', { class: 'ac-alu-lista' }, nombresAlumnos(g).map((n) => h('span', {}, n))) }] : []),
         { t: '', v: (g) => (g.activo ? '' : pill('inactivo')) },
       ], grupos.slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true })), { onClick: (g) => abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar }), vacio: 'Aún no hay grupos en este curso. Crea el primero con «+ Nuevo grupo».' }));
@@ -81,7 +85,7 @@ export function abrirGrupo(g, { ctx, curso, profes, aulas, alumnos, ls, recargar
     nombre: txt(g?.nombre, { placeholder: 'KIDS 1, TEENS 5, ADULTS 6…' }), modalidad: sel(ls.modalidad || [], g?.modalidad, { vacio: '—' }), nivel: txt(g?.nivel, { placeholder: 'L1, A2, B1…' }),
     prof: sel(profes.filter((p) => p.activa || p.id === g?.profesora_id).map((p) => [p.id, p.nombre]), g?.profesora_id, { vacio: 'Sin asignar' }),
     aula: sel(aulas.filter((a) => a.activa || a.id === g?.aula_id).map((a) => [a.id, a.nombre]), g?.aula_id, { vacio: 'Sin asignar' }),
-    cap: numero(g?.capacidad ?? 8, { step: '1' }), anios: txt(g?.anios_nacimiento, { placeholder: '2015-2016' }), colegio: txt(g?.colegio, { placeholder: 'Solo extraescolares: Mas Rampinyo, Elvira Cuyàs, FEDAC…' }), notas: area(g?.notas),
+    cap: numero(g?.capacidad ?? 10, { step: '1' }) /* Kids 10, Teens y Adults 8 */, anios: txt(g?.anios_nacimiento, { placeholder: '2015-2016' }), colegio: txt(g?.colegio, { placeholder: 'Solo extraescolares: Mas Rampinyo, Elvira Cuyàs, FEDAC…' }), notas: area(g?.notas),
     activo: h('input', { type: 'checkbox', checked: g ? g.activo : true }),
   };
   let sesiones = (g?.sesiones || []).map((s) => ({ ...s })).sort((a, b) => a.dia - b.dia);

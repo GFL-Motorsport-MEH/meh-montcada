@@ -28,7 +28,9 @@ const COLOR_MCER = { A1: '#d3f3f6', A2: '#b5e6ee', B1: '#fde2b3', B2: '#f9cdb3',
 const mcer = (n) => (/\b([ABC][12])\b/i.exec(String(n || '')) || [])[1]?.toUpperCase() || null;
 export const colorDeNivel = (g) => colorNivel(g.nivel) || COLOR_MCER[mcer(g.nivel)] || colorGrupo(g);
 export const nivelCorto = (n) => (nivelNum(n) ? `L${nivelNum(n)}` : mcer(n) || (/bab/i.test(n || '') ? 'Babies' : (n || '')));
-const MAX_ALUMNOS = 10; // máximo de alumnos por grupo: línea roja después del 10.º
+const MAX_ALUMNOS = 10; // máximo de alumnos por grupo Kids (y extraescolares): línea roja después del 10.º
+// plazas por grupo: Kids 10, Teens 8, Adults 8 (los demás, 10)
+const maxDe = (g) => (/teens|adults/i.test(g?.modalidad || '') ? 8 : MAX_ALUMNOS);
 // orden de los niveles en las franjas: L1…L5, Babies, A1…C2, sin nivel
 const ordenNivel = (g) => { const n = nivelNum(g.nivel); if (n) return n; if (/bab/i.test(`${g.nivel} ${g.nombre}`)) return 0; const m = mcer(g.nivel); return m ? 10 + ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].indexOf(m) : 99; };
 // color de la franja de cabecera de cada grupo = color de su nivel (con texto legible encima)
@@ -205,12 +207,15 @@ export async function renderHorarios(view, ctx) {
     const visibles = base.filter((x) => (hoja === 'todos' || hojaDe(x.g) === hoja) && (!diasSel.length || diasSel.includes(x.s.dia)) && (!profSel || x.prof === profSel) && (!nivelSel || ordenNivel(x.g) === Number(nivelSel))
       && (!q || norm(x.g.nombre).includes(q) || (veMiembros(x.g) && alumnosDe(x.g).some((a) => norm(a.n).includes(q))) || (x.g.pendientes || []).some((p) => norm(nombrePend(p)).includes(q))));
     if (!visibles.length) return h('div', { class: 'card empty' }, base.length ? 'Ninguna sesión coincide con el filtro.' : 'Todavía no hay sesiones. Crea grupos con sus sesiones en «Grupos».');
-    const dias = diasSel.length ? ORDEN_DIAS.filter((d) => diasSel.includes(d)) : ORDEN_DIAS.filter((d) => d <= 5 || visibles.some((x) => x.s.dia === d));
+    const ordenDias = hoja === 'extra' ? [1, 2, 3, 4, 5, 6] : ORDEN_DIAS; // extraescolares: L, M, X, J, V seguidos
+    const dias = diasSel.length ? ordenDias.filter((d) => diasSel.includes(d)) : ordenDias.filter((d) => d <= 5 || visibles.some((x) => x.s.dia === d));
     // franjas: por hora en la academia; las extraescolares, por colegio (FEDAC, Elvira Cuyàs, Mas Rampinyo… no se mezclan)
-    const bandaDe = (x) => (hojaDe(x.g) === 'extra' ? `c:${x.g.colegio || 'Sin colegio'}` : `t:${String(x.ini).padStart(4, '0')}`);
+    // orden de los colegios: Mas Rampinyo, Elvira Cuyàs, FEDAC (los demás detrás)
+    const ordenCole = (c) => { const n = norm(c || ''); const i = ['rampinyo', 'elvira', 'fedac'].findIndex((k) => n.includes(k)); return i < 0 ? 9 : i; };
+    const bandaDe = (x) => (hojaDe(x.g) === 'extra' ? `c:${ordenCole(x.g.colegio)}:${x.g.colegio || 'Sin colegio'}` : `t:${String(x.ini).padStart(4, '0')}`);
     const turnos = [...new Set(visibles.map(bandaDe))].sort();
     // línea negra entre L·X | M·J | V (cada pareja de días es como un mismo grupo)
-    const parDe = (d) => (d === 1 || d === 3 ? 0 : d === 2 || d === 4 ? 1 : 2);
+    const parDe = (d) => (hoja === 'extra' ? d : d === 1 || d === 3 ? 0 : d === 2 || d === 4 ? 1 : 2); // extraescolares: línea entre cada día
     const sepDe = (i) => (i > 0 && parDe(dias[i]) !== parDe(dias[i - 1]) ? ' sep' : '');
     const out = h('div', { class: 'ac-cas', style: `--cols:${dias.length}` },
       h('div', { class: 'ac-cas-cab' }, dias.map((d, i) => h('div', { class: 'ac-cas-dia' + sepDe(i) }, DIAS[d]))));
@@ -220,18 +225,20 @@ export async function renderHorarios(view, ctx) {
       const esCole = banda.startsWith('c:'); const t = esCole ? null : Math.min(...xs.map((x) => x.ini));
       const fin = Math.max(...xs.map((x) => x.fin));
       out.append(h('div', { class: 'ac-cas-turno' + (esCole ? ' cole' : '') }, esCole
-        ? [h('strong', {}, `Extraescolares · ${banda.slice(2)}`), h('span', {}, ` · ${new Set(xs.map((x) => x.g.id)).size} grupo(s)`)]
+        ? [h('strong', {}, `Extraescolares · ${banda.split(':').slice(2).join(':')}`), h('span', {}, ` · ${new Set(xs.map((x) => x.g.id)).size} grupo(s)`)]
         : [h('strong', {}, `${aHora(t)} – ${aHora(fin)}`), h('span', {}, ` · ${['Primer', 'Segundo', 'Tercer', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo'][nTurno++] || `${nTurno}.º`} turno · ${new Set(xs.map((x) => x.g.id)).size} grupo(s)`)]));
       // una línea por nivel (y si hay dos grupos del mismo nivel a la vez, una línea para cada uno): todo cuadrado como en el Excel
-      const niveles = [...new Set(xs.map((x) => ordenNivel(x.g)))].sort((a, b) => a - b);
+      // si en el colegio hay un solo grupo por día (Elvira, FEDAC), todos los niveles van en la misma línea para ahorrar espacio
+      const unaLinea = esCole && dias.every((d) => xs.filter((x) => x.s.dia === d).length <= 1);
+      const niveles = unaLinea ? ['todos'] : [...new Set(xs.map((x) => ordenNivel(x.g)))].sort((a, b) => a - b);
       xs.sort((a, b) => a.ini - b.ini);
       for (const nv of niveles) {
-        const porDia = new Map(dias.map((d) => [d, xs.filter((x) => x.s.dia === d && ordenNivel(x.g) === nv).sort((a, b) => a.g.nombre.localeCompare(b.g.nombre, 'es', { numeric: true }))]));
+        const porDia = new Map(dias.map((d) => [d, xs.filter((x) => x.s.dia === d && (nv === 'todos' || ordenNivel(x.g) === nv)).sort((a, b) => a.g.nombre.localeCompare(b.g.nombre, 'es', { numeric: true }))]));
         const lineas = Math.max(...[...porDia.values()].map((l) => l.length));
         for (let k = 0; k < lineas; k++) {
           const enLinea = [...porDia.values()].map((l) => l[k]).filter(Boolean);
           const medidas = enLinea.map((x) => medir(x));
-          const filasN = Math.max(MAX_ALUMNOS, ...medidas.map((m) => m.total));
+          const filasN = Math.max(...enLinea.map((x) => maxDe(x.g)), ...medidas.map((m) => m.total));
           const esperaN = Math.max(0, ...medidas.map((m) => m.espera));
           const fila_ = h('div', { class: 'ac-cas-fila' });
           for (const d of dias) {
@@ -254,7 +261,7 @@ export async function renderHorarios(view, ctx) {
     return { total: ve ? alumnosDe(x.g, d).length + pendientesDe(x.g, 'alta', d).length : 0, espera: ve ? pendientesDe(x.g, 'espera', d).length : 0 };
   }
   function tarjeta(x, q, filasN = MAX_ALUMNOS, esperaN = 0) {
-    const g = x.g; const d = x.s.dia; const ve = veMiembros(g);
+    const g = x.g; const d = x.s.dia; const ve = veMiembros(g); const MAX = maxDe(g);
     const diasG = [...new Set(g.sesiones.map((s) => s.dia))];
     const al = ve ? alumnosDe(g, d) : []; const altas = pendientesDe(g, 'alta', d); const esp = pendientesDe(g, 'espera', d);
     const p = pPor.get(x.prof); const n = al.length + altas.length;
@@ -270,7 +277,7 @@ export async function renderHorarios(view, ctx) {
     const dos = diasG.length > 1 ? items.filter((it) => it.dos) : items; const uno = diasG.length > 1 ? items.filter((it) => !it.dos) : [];
     const huecos = Array(filasN).fill(null);
     dos.forEach((it, k) => { huecos[k] = it; });
-    if (dos.length + uno.length <= MAX_ALUMNOS) uno.forEach((it, k) => { huecos[MAX_ALUMNOS - uno.length + k] = it; });
+    if (dos.length + uno.length <= MAX) uno.forEach((it, k) => { huecos[MAX - uno.length + k] = it; });
     else uno.forEach((it, k) => { huecos[dos.length + k] = it; });
     const anios = [...new Set(items.map((it) => it.anio).filter(Boolean))].sort();
     const filas = huecos.map((it, k) => {
@@ -282,7 +289,7 @@ export async function renderHorarios(view, ctx) {
       if (it && est && !it.pe) li.classList.add(est);
       if (it && conf && !it.pe) li.classList.add('conflicto');
       if (!it) soltarAlumno(li, g, d);
-      if (k === MAX_ALUMNOS - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo 10 alumnos; los que pasen quedan debajo
+      if (k === MAX - 1) li.classList.add('ac-cap-fin'); // línea roja: máximo de plazas (Kids 10, Teens y Adults 8); los que pasen quedan debajo
       return li;
     });
     const [bg, fg] = colorCab(g);
@@ -302,7 +309,7 @@ export async function renderHorarios(view, ctx) {
         g.anios_nacimiento ? h('span', {}, g.anios_nacimiento) : null,
         g.nivel ? h('span', { class: 'ac-niv', style: `background:${bg};color:${fg}` }, nivelCorto(g.nivel)) : null,
         g.activo && aPor.get(x.aula) ? h('span', {}, aPor.get(x.aula).nombre) : null,
-        ve && g.activo ? pill(`${n}/${MAX_ALUMNOS}`, n > MAX_ALUMNOS ? 'warn' : n === MAX_ALUMNOS ? 'ok' : 'off') : null,
+        ve && g.activo ? pill(`${n}/${MAX}`, n > MAX ? 'warn' : n === MAX ? 'ok' : 'off') : null,
         editor && ve ? h('button', { class: 'ac-fr-add', type: 'button', title: 'Añadir alumno a este grupo', 'aria-label': `Añadir alumno a ${g.nombre}`, onclick: (e) => { e.stopPropagation(); nuevoAlumno({ g, d }); } }, '+') : null),
       ve ? h('ol', { class: 'ac-fr-alu' }, filas) : h('div', { class: 'small muted' }, 'Alumnos no visibles'),
       ve ? h('div', { class: 'ac-espera' },
@@ -316,7 +323,7 @@ export async function renderHorarios(view, ctx) {
   // crea (sin activar) un grupo como g0 un día y hora: mismo nivel, modalidad y años
   async function crearGrupoComo(g0, d, ini, fin) {
     const nombre = [String(g0.modalidad || 'Grupo').toUpperCase(), nivelCorto(g0.nivel)].filter(Boolean).join(' ') + ` · ${DIAS_CORTO[d]} ${aHora(ini)}`;
-    const g = await api.ins('ac_grupos', { curso_id: curso.id, nombre, modalidad: g0.modalidad, nivel: g0.nivel, anios_nacimiento: g0.anios_nacimiento, colegio: g0.colegio || null, capacidad: MAX_ALUMNOS, activo: false });
+    const g = await api.ins('ac_grupos', { curso_id: curso.id, nombre, modalidad: g0.modalidad, nivel: g0.nivel, anios_nacimiento: g0.anios_nacimiento, colegio: g0.colegio || null, capacidad: maxDe(g0), activo: false });
     const s = await api.ins('ac_sesiones', { grupo_id: g.id, dia: d, hora_inicio: aHora(ini), hora_fin: aHora(fin) });
     return { ...g, sesiones: [s], miembros: [], pendientes: [] };
   }
@@ -326,7 +333,7 @@ export async function renderHorarios(view, ctx) {
     const crear = () => crearGrupoComo(g0, d, modelo.ini, modelo.fin);
     const conGrupo = (fn) => async () => { try { fn(await crear()); } catch (ex) { toast('No se ha creado el grupo: ' + ex.message, 'error'); } };
     const [bg, fg] = colorCab(g0);
-    const filas = Array.from({ length: filasN }, (_, k) => h('li', { class: 'vacio' + (editor ? ' ed' : '') + (k === MAX_ALUMNOS - 1 ? ' ac-cap-fin' : ''), title: editor ? 'Pulsa para escribir aquí un alumno (se crea el grupo)' : '', onclick: editor ? (e) => escribirEnHueco(e.currentTarget, null, d, k, { g0, d, ini: modelo.ini, fin: modelo.fin }) : null }, h('span', { class: 'ac-num' }, `${k + 1}.`)));
+    const filas = Array.from({ length: filasN }, (_, k) => h('li', { class: 'vacio' + (editor ? ' ed' : '') + (k === maxDe(g0) - 1 ? ' ac-cap-fin' : ''), title: editor ? 'Pulsa para escribir aquí un alumno (se crea el grupo)' : '', onclick: editor ? (e) => escribirEnHueco(e.currentTarget, null, d, k, { g0, d, ini: modelo.ini, fin: modelo.fin }) : null }, h('span', { class: 'ac-num' }, `${k + 1}.`)));
     const el = h('article', { class: 'ac-fr-card posible', title: 'Grupo posible: todavía no existe. Apunta a alguien (o arrastra un nombre aquí) para crearlo.' },
       h('header', { class: 'ac-fr-cab', style: `background:${bg};color:${fg}` }, h('strong', { class: 'ac-fr-nombre' }, `${nivelCorto(g0.nivel) || g0.modalidad || ''}`), h('span', { class: 'small' }, `${DIAS[d]} ${aHora(modelo.ini)}-${aHora(modelo.fin)}`)),
       h('div', { class: 'ac-fr-meta small' }, h('span', {}, ' '), g0.anios_nacimiento ? h('span', {}, g0.anios_nacimiento) : null,
@@ -350,7 +357,7 @@ export async function renderHorarios(view, ctx) {
     if (li.querySelector('input')) return;
     if (!listaAl.childElementCount) listaAl.append(...alumnos.filter((a) => a.estado !== 'baja' && a.estado !== 'BAJA').map((a) => h('option', { value: nomAp(a) })));
     if (!listaAl.isConnected) document.body.append(listaAl);
-    const unDia = k >= MAX_ALUMNOS / 2;
+    const unDia = k >= maxDe(dameGrupo && typeof dameGrupo !== 'function' ? dameGrupo : hueco?.g0) / 2;
     const inp = h('input', { type: 'text', class: 'ac-hueco-in', list: 'ac-hor-alumnos', placeholder: unDia ? `Nombre (solo ${DIAS_CORTO[d]})` : 'Nombre (todos los días)', 'aria-label': 'Alumno en esta plaza' });
     let hecho = false;
     // al escribir el nombre se abre la ventana de alta con lo escrito: hay que completar los datos obligatorios
@@ -368,9 +375,9 @@ export async function renderHorarios(view, ctx) {
   // ---------- añadir alumno: nombre, apellidos, contacto del padre/madre, días y grupo (con plaza libre los dos días) ----------
   // sin plaza libre: se puede apuntar igualmente, pero con doble confirmación
   async function confirmarSinPlaza(llenos) {
-    const txt = llenos.map(({ o, k, n }) => `${o.nombre} el ${DIAS[k].toLowerCase()} (${n}/${MAX_ALUMNOS})`).join(', ');
+    const txt = llenos.map(({ o, k, n }) => `${o.nombre} el ${DIAS[k].toLowerCase()} (${n}/${maxDe(o)})`).join(', ');
     if (!await confirmar({ titulo: 'No hay plaza libre', texto: `No queda plaza en ${txt}. ¿Quieres apuntarlo igualmente?`, ok: 'Sí, apuntar', peligro: true })) return false;
-    return confirmar({ titulo: '¿Estás seguro?', texto: `El grupo superará el máximo de ${MAX_ALUMNOS} alumnos (${llenos.map(({ o, n }) => `${o.nombre}: ${n + 1}`).join(', ')}). Confirma de nuevo para apuntarlo.`, ok: 'Confirmar', peligro: true });
+    return confirmar({ titulo: '¿Estás seguro?', texto: `El grupo superará el máximo de ${maxDe(llenos[0]?.o)} alumnos (${llenos.map(({ o, n }) => `${o.nombre}: ${n + 1}`).join(', ')}). Confirma de nuevo para apuntarlo.`, ok: 'Confirmar', peligro: true });
   }
   const ocupadosDia = (g, d) => activos(g).filter((m) => !m.dias?.length || m.dias.includes(d)).length + pendientesDe(g, 'alta', d).length;
   async function nuevoAlumno({ g: g0, hueco, d: d0, texto = '', soloDia = false } = {}) {
@@ -425,7 +432,7 @@ export async function renderHorarios(view, ctx) {
         let o = g.sesiones.some((s2) => s2.dia === k) ? g : grupos.filter((x) => ordenNivel(x) === nv && hojaDe(x) === hj && x.sesiones.some((s2) => s2.dia === k && aMin(s2.hora_inicio) === ini)).sort((p, q) => Number(q.activo) - Number(p.activo))[0];
         if (!o) { toast(`No hay grupo de ${etiquetaNivel(nv)} el ${DIAS[k].toLowerCase()} a las ${aHora(ini)}: no se puede apuntar ${comboTxt(dias)}.`, 'error'); return; }
         const n = o.id === '__hueco' ? 0 : ocupadosDia(o, k);
-        if (n >= MAX_ALUMNOS) llenos.push({ o, k, n });
+        if (n >= maxDe(o)) llenos.push({ o, k, n });
         if (!destino.has(o.id)) destino.set(o.id, { o, dias: [] });
         destino.get(o.id).dias.push(k);
       }
@@ -496,7 +503,7 @@ export async function renderHorarios(view, ctx) {
     const diasTxt = (dd, gg) => (dd?.length ? dd : [...new Set(gg.sesiones.map((s2) => s2.dia))]).map((k) => DIAS_CORTO[k]).join('-');
     const texto = g1.id === g2.id ? `¿Cambiar a ${quien} al ${DIAS[d2].toLowerCase()} en ${g2.nombre}?` : `¿Pasar a ${quien} de ${g1.nombre} (${diasTxt(dias0, g1)}) a ${g2.nombre} (${diasTxt(dias, g2)})?`;
     const diasDest = dias || [...new Set(g2.sesiones.map((s2) => s2.dia))];
-    const llenos = g1.id === g2.id ? [] : diasDest.map((k) => ({ o: g2, k, n: ocupadosDia(g2, k) })).filter((x) => x.n >= MAX_ALUMNOS);
+    const llenos = g1.id === g2.id ? [] : diasDest.map((k) => ({ o: g2, k, n: ocupadosDia(g2, k) })).filter((x) => x.n >= maxDe(x.o));
     if (!yaConfirmado && !await confirmar({ titulo: avEdad.length ? '¿Estás seguro? Alumno fuera de rango de edad' : 'Confirmar cambio', texto: [texto, ...avEdad].join(' '), ok: avEdad.length ? 'Aceptar' : 'Mover' })) return;
     if (llenos.length && !(info.pe && info.pe.tipo === 'espera') && !await confirmarSinPlaza(llenos)) return;
     try {
@@ -549,7 +556,7 @@ export async function renderHorarios(view, ctx) {
           if (!destino.has(o.id)) destino.set(o.id, { o, dias: [] });
           destino.get(o.id).dias.push(d);
         }
-        const llenos = [...destino.values()].flatMap(({ o, dias: dd }) => dd.filter((k) => !o.miembros.some((m) => m.alumno_id === a.id && !m.fecha_baja && (!m.dias?.length || m.dias.includes(k))) && (o.sesiones ? ocupadosDia(o, k) : 0) >= MAX_ALUMNOS).map((k) => ({ o, k, n: ocupadosDia(o, k) })));
+        const llenos = [...destino.values()].flatMap(({ o, dias: dd }) => dd.filter((k) => !o.miembros.some((m) => m.alumno_id === a.id && !m.fecha_baja && (!m.dias?.length || m.dias.includes(k))) && (o.sesiones ? ocupadosDia(o, k) : 0) >= maxDe(o)).map((k) => ({ o, k, n: ocupadosDia(o, k) })));
         if (llenos.length && !await confirmarSinPlaza(llenos)) return;
         const hoy = new Date().toISOString().slice(0, 10);
         for (const { o, dias: dd } of destino.values()) {
