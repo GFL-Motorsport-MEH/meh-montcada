@@ -49,6 +49,16 @@ export function cursoContable(cursos, fecha) {
   return (cursos || []).find((c) => c.fecha_inicio <= fecha && fecha <= c.fecha_fin) || null;
 }
 
+// mes contable de un gasto según su fecha: los de WELCOME PACK de julio y agosto se contabilizan en septiembre de ese curso
+// (los de meses posteriores se quedan en su mes)
+export const esCategoriaWP = (nombreCategoria) => /welcome/i.test(String(nombreCategoria || ''));
+export function mesContable(fecha, nombreCategoria) {
+  const m = Number(String(fecha || '').slice(5, 7));
+  if (!m) return null;
+  if ((m === 7 || m === 8) && esCategoriaWP(nombreCategoria)) return 'septiembre';
+  return ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][m - 1];
+}
+
 // Fecha dentro del mes del curso (jul-dic = año de inicio; ene-jun = año siguiente)
 export function fechaEnMes(curso, mes, dia = 1) {
   const y0 = Number((curso.fecha_inicio || curso.nombre).slice(0, 4));

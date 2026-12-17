@@ -1,6 +1,6 @@
 // Formulario lateral para crear / editar un gasto.
 import { h, toast, confirmar, MESES, capitalizar, mesDeFecha, hoyISO, tituloCategoria, fmtEUR2, fmtFecha, fmtFechaHora, importeEscrito } from '../ui.js';
-import { cursoContable } from '../gastos-ops.js';
+import { cursoContable, mesContable, esCategoriaWP } from '../gastos-ops.js';
 import { crearGasto, crearGastos, actualizarGasto, borrarGasto } from '../db.js';
 import { dividirEnMeses, dividirEnCentros } from '../gastos-ops.js';
 import { bloqueConciliacionGasto } from '../vinculos.js';
@@ -84,11 +84,16 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
       ...(cat ? cat.subcategorias.map((s) => h('option', { value: s.id, selected: s.id === g.subcategoria_id }, s.nombre)) : []));
     fSub.disabled = !cat;
   }
-  fCategoria.addEventListener('change', () => { g.subcategoria_id = null; pintarSubs(); });
+  fCategoria.addEventListener('change', () => { g.subcategoria_id = null; pintarSubs(); mesAuto(); });
   pintarSubs();
 
+  const nombreCat = () => state.taxonomia.find((c) => c.id === fCategoria.value)?.nombre || '';
+  const avisoWP = h('span', { class: 'small muted', style: 'font-weight:400', hidden: true }, 'Welcome Pack de julio o agosto: se contabiliza en septiembre.');
   function mesAuto() {
-    if (!mesTocado) fMes.value = mesDeFecha(fFechaPago.value || fFechaFactura.value) || fMes.value;
+    const f = fFechaPago.value || fFechaFactura.value;
+    if (!mesTocado) fMes.value = mesContable(f, nombreCat()) || fMes.value;
+    const m = Number(String(f || '').slice(5, 7));
+    avisoWP.hidden = !(esCategoriaWP(nombreCat()) && (m === 7 || m === 8) && fMes.value === 'septiembre');
   }
   function cursoAuto() {
     if (cursoTocado || !fFechaFactura.value) return;
@@ -124,7 +129,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
         lEmpresa, campo('Nº factura', fFactura),
         lConcepto,
         lCantidad, campo('Tipo', fTipo, { ayuda: 'Factura, Recibo, Nomina…' }),
-        campo('Curso', fCurso), campo('Mes al que se imputa', fMes, { ayuda: 'Se rellena solo con la fecha de pago; cámbialo si toca otro mes.' }),
+        campo('Curso', fCurso), campo('Mes al que se imputa', fMes, { ayuda: 'Se rellena solo con la fecha de pago; cámbialo si toca otro mes.' }), avisoWP,
         state.centros.length > 1 ? campo('Centro', fCentro) : null),
       h('div', { class: 'form-section' },
         h('h3', {}, 'Clasificación'),

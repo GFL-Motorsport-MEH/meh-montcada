@@ -1,7 +1,7 @@
 // Escáner de facturas: lee un PDF o una foto, saca proveedor, NIF, fecha, nº e importe, y propone el gasto
 // completando la clasificación con la del último gasto de ese proveedor. Todo se hace en el navegador.
 import { h, clear, toast, fmtEUR2, fmtFecha, mesDeFecha, MESES, hoyISO, normalizar, num, tituloCategoria, capitalizar, importeEscrito } from '../ui.js';
-import { cursoContable } from '../gastos-ops.js';
+import { cursoContable, mesContable } from '../gastos-ops.js';
 import * as od from '../onedrive.js';
 import { subirFactura, escanerProveedores, escanerEmpresas, escanerSugerencia, escanerDuplicado, gastosDeEmpresaMes, getPlantillas } from '../db.js';
 import { analizarFactura, rutaSugerida, idPedido, tipoAbono, mejorNombre } from '../escaner-parse.js';
@@ -124,18 +124,19 @@ const CONF = { alta: ['ok', 'Seguro'], media: ['warn', 'Revisar'], baja: ['bad',
 // (los datos leídos + la clasificación del último gasto del proveedor) y el archivo ya subido.
 // Pago y mes de contabilización: «Pagado» sí/no, fecha de pago y mes en el que cuenta el gasto (por defecto, el de la fecha de pago
 // o, si no hay, el de la fecha de la factura; si se cambia a mano deja de seguirlas).
-function bloquePago(iFecha, pagadoIni = false) {
+// catNombre (opcional): nombre de la categoría elegida, para llevar el Welcome Pack de julio/agosto a septiembre
+function bloquePago(iFecha, pagadoIni = false, catNombre = () => '') {
   let mesTocado = false;
   const sPagado = h('select', { 'aria-label': 'Pagado' }, h('option', { value: 'False', selected: !pagadoIni }, 'No, pendiente de pago'), h('option', { value: 'True', selected: pagadoIni }, 'Sí, ya está pagado'));
   const iPago = h('input', { type: 'date', 'aria-label': 'Fecha de pago', disabled: !pagadoIni });
   const sMes = h('select', { 'aria-label': 'Mes en que se contabiliza', onchange: () => { mesTocado = true; } }, MESES.map((m) => h('option', { value: m }, capitalizar(m))));
-  const auto = () => { if (!mesTocado) sMes.value = mesDeFecha(iPago.value || iFecha.value) || sMes.value; };
+  const auto = () => { if (!mesTocado) sMes.value = mesContable(iPago.value || iFecha.value, catNombre()) || sMes.value; };
   sPagado.addEventListener('change', () => { const on = sPagado.value === 'True'; iPago.disabled = !on; if (on && !iPago.value) iPago.value = hoyISO(); if (!on) iPago.value = ''; auto(); });
   iPago.addEventListener('change', auto); iFecha.addEventListener('change', auto); iFecha.addEventListener('input', auto);
   auto();
   const fila = h('tr', {}, h('th', { scope: 'row' }, 'Pago y mes'), h('td', { colspan: 2 }, h('div', { class: 'escaner-tipopago' },
     h('label', { class: 'small muted' }, 'Pagado', sPagado), h('label', { class: 'small muted' }, 'Fecha de pago', iPago), h('label', { class: 'small muted' }, 'Mes contable', sMes))));
-  return { fila, sPagado, iPago, sMes, pago: () => sPagado.value === 'True', fechaPago: () => (sPagado.value === 'True' ? iPago.value || null : null), mes: () => sMes.value };
+  return { fila, sPagado, iPago, sMes, auto, pago: () => sPagado.value === 'True', fechaPago: () => (sPagado.value === 'True' ? iPago.value || null : null), mes: () => sMes.value };
 }
 
 export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar = () => {}, textoBoton = 'Revisar y crear el gasto' }) {
@@ -296,11 +297,12 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     const sMet = selLista('metodo_pago', ultimo?.metodo_pago || '', 'Método de pago');
     const sPer = selLista('periodicidad', ultimo?.periodicidad || '', 'Periodicidad');
     const sCentro = h('select', { 'aria-label': 'Centro' }, state.centros.map((c) => h('option', { value: c.id, selected: c.id === centroId }, c.nombre)));
-    const bp = bloquePago(iFecha);
+    let iCat = null;
+    const bp = bloquePago(iFecha, false, () => state.taxonomia.find((x) => x.id === iCat?.value)?.nombre || '');
     const iNum = h('input', { type: 'text', value: r.numero || '', autocomplete: 'off', 'aria-label': 'Nº factura' });
     const iConcepto = h('input', { type: 'text', value: '', autocomplete: 'off', placeholder: 'Ej. Material oficina', 'aria-label': 'Concepto' });
     const iTotal = h('input', { type: 'text', inputmode: 'decimal', value: importeIni, placeholder: '0,00', autocomplete: 'off', 'aria-label': 'Importe total' });
-    const iCat = h('select', { 'aria-label': 'Categoría' }, h('option', { value: '' }, '— Sin clasificar —'),
+    iCat = h('select', { 'aria-label': 'Categoría' }, h('option', { value: '' }, '— Sin clasificar —'),
       state.taxonomia.map((c) => h('option', { value: c.id, selected: c.id === ultimo?.categoria_id }, tituloCategoria(c.nombre))));
     const iSub = h('select', { 'aria-label': 'Subcategoría' });
     const pintarSub = () => {
@@ -308,7 +310,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       iSub.replaceChildren(h('option', { value: '' }, c ? 'Elige…' : '—'), ...(c ? c.subcategorias.map((s) => h('option', { value: s.id, selected: s.id === ultimo?.subcategoria_id && c.id === ultimo?.categoria_id }, s.nombre)) : []));
       iSub.disabled = !c;
     };
-    iCat.addEventListener('change', pintarSub); pintarSub();
+    iCat.addEventListener('change', () => { pintarSub(); bp.auto(); }); pintarSub(); bp.auto();
 
     const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [, 'pdf'])[1];
     let rutaTocada = false, conceptoTocado = false;
@@ -363,9 +365,9 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       const importe = leerImporte(iTotal.value);
       if (Number.isNaN(importe)) { toast('El importe no es válido: escríbelo como 44,20.', 'error'); iTotal.focus(); return; }
       const fecha = iFecha.value || hoy;
+      const cat = state.taxonomia.find((c) => c.id === iCat.value);
       const mes = bp.mes() || mesDeFecha(fecha) || null;
       const cursoFecha = cursoContable(state.cursos, fecha);
-      const cat = state.taxonomia.find((c) => c.id === iCat.value);
       const sub = cat?.subcategorias.find((x) => x.id === iSub.value);
       const mismaClasif = !!ultimo && cat?.id === ultimo.categoria_id;   // método y periodicidad solo valen si no cambia la categoría
       const concepto = iConcepto.value.trim();

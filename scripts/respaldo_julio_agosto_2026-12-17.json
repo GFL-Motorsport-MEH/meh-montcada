@@ -1,0 +1,1270 @@
+{
+"fecha": "2026-12-17",
+"motivo": "Julio y agosto pasan al curso siguiente (regla de Balance). Respaldo para deshacer: curso_id_antes de cada gasto.",
+"gastos": [
+{
+"id": "2350898b-65e9-4cf2-8575-1700496d8916",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-02",
+"cantidad": 3.99
+},
+{
+"id": "e69999fe-5f0e-479b-9668-b45fa079f363",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-05",
+"cantidad": 1.5
+},
+{
+"id": "fbb89e72-e3dc-4529-a607-e3d90b9b4ca8",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-05",
+"cantidad": 60.57
+},
+{
+"id": "6f8d9ea9-647b-49f4-815f-0f69049a4219",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-07",
+"cantidad": 2420
+},
+{
+"id": "54c69d92-c088-409b-bea6-a1f0a83d33a8",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-10",
+"cantidad": 8
+},
+{
+"id": "23256f27-c752-455c-ad3e-52322da0f6b6",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-11",
+"cantidad": 24.95
+},
+{
+"id": "9f62f69e-7954-49c0-b8f1-06cc287a2995",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-11",
+"cantidad": 2.6
+},
+{
+"id": "0339ec20-5996-400e-9812-b206ecc30095",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-12",
+"cantidad": 14.68
+},
+{
+"id": "86e7848f-a7a0-44ee-bf5d-f41cfa9dd583",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-18",
+"cantidad": 8.65
+},
+{
+"id": "cd1ba08a-4d69-496a-8c80-d16794d013ae",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-22",
+"cantidad": 2.4
+},
+{
+"id": "86ca766f-7ebf-40d8-9d48-98e8fcd66165",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-23",
+"cantidad": 5.5
+},
+{
+"id": "4418e518-9dc3-4efa-bd2d-164c10841ff6",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-26",
+"cantidad": 13.96
+},
+{
+"id": "b698ba0c-e6f2-4b34-8ed7-aa6dacfff457",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-26",
+"cantidad": 926.12
+},
+{
+"id": "a8413523-b0ca-4283-a247-fa3457079584",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-26",
+"cantidad": 37.46
+},
+{
+"id": "2f5cf898-861c-404e-9a0f-ee847d5041cd",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-26",
+"cantidad": 976.12
+},
+{
+"id": "5c2e62dc-608a-448a-b532-91a1e3a50dc4",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 6.66
+},
+{
+"id": "43f2055d-2e4b-4a2e-9078-83715b64641f",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 1.36
+},
+{
+"id": "789d71cd-0eb2-4ff3-bd7f-e8622d06a112",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 242
+},
+{
+"id": "381450c2-8946-4fb5-95f4-becc0399fcdf",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 69.36
+},
+{
+"id": "40c734b0-32d6-4319-a16f-422fb079c6d0",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 35
+},
+{
+"id": "09915c60-6e15-4220-a522-24b81f4a3df0",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 131.36
+},
+{
+"id": "be48c5ba-50bc-4672-b172-e0ce6594ed05",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 57.2
+},
+{
+"id": "80996672-f99a-4a54-8bdf-e3d0ea3241ed",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 1860
+},
+{
+"id": "c2d5346d-eaa4-446a-978e-1ea69696d669",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 169.4
+},
+{
+"id": "c766d3b0-54f8-4817-8358-0a84dae03041",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 96.8
+},
+{
+"id": "82f4c661-9170-43d3-86a4-7407cc4900e3",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-07-31",
+"cantidad": 14.52
+},
+{
+"id": "b177c531-fc00-4409-af36-356b976a38df",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-05",
+"cantidad": 60.38
+},
+{
+"id": "4d129b3e-2c8f-47ab-8fea-a969e9d65180",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-05",
+"cantidad": 2420
+},
+{
+"id": "658f59e6-9951-4927-900a-8aa55ca0fbb5",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-06",
+"cantidad": 31.9
+},
+{
+"id": "2627539d-42a4-4b2a-8fbb-f08678b7563a",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-06",
+"cantidad": 100.2
+},
+{
+"id": "2a4b2900-e50d-4b11-867d-a7340b52754a",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-13",
+"cantidad": 14.68
+},
+{
+"id": "eef8ba2c-f0d0-492e-a262-4a610b4b0455",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-26",
+"cantidad": 13.96
+},
+{
+"id": "15d55027-7a91-4616-b716-079f096f7966",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-26",
+"cantidad": 3.4
+},
+{
+"id": "eb856713-71e0-4877-befc-f27cb426e98c",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-08-30",
+"cantidad": 331.8
+},
+{
+"id": "ebeeb0d8-ea09-4e4e-966e-71ec8c10109e",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "julio",
+"fecha": "2024-08-30",
+"cantidad": 331.8
+},
+{
+"id": "ef4ecab7-9f25-4a95-92ae-a40c0fe64854",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 142.71
+},
+{
+"id": "0c5e4bfe-e00e-429f-ba63-40aa8aa77289",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 242
+},
+{
+"id": "a0672ddf-58b8-4d61-861b-cbeb5abce361",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 186.01
+},
+{
+"id": "43b43cc2-5b50-4864-9b44-512571e9bd61",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 37.46
+},
+{
+"id": "6a4a67f6-6450-4122-93b1-54a35bb8bb71",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 35
+},
+{
+"id": "f9d8367b-0a72-4d6c-b877-e7697dacb966",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 0.34
+},
+{
+"id": "3aebd721-71f1-4384-bf00-ca7a09313622",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 72.6
+},
+{
+"id": "7521e611-c08a-4d7a-a595-072426e8502b",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 1860
+},
+{
+"id": "04bd62f6-62df-4eff-96c7-72afdef17e1d",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 13.72
+},
+{
+"id": "d4082084-718f-46f5-917b-f7be05bee7e9",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 57.2
+},
+{
+"id": "133cf3c3-50e9-4810-b36c-d685f107b024",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 14.52
+},
+{
+"id": "e9e626a9-21c2-47a6-a7df-82335c2470a8",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-08-31",
+"cantidad": 6.66
+},
+{
+"id": "0ca17ab3-a276-4bb5-a5fe-115617234eae",
+"curso_antes": "2023.24",
+"curso_id_antes": "02315608-5ab9-4837-a0cd-e575fd0fa266",
+"mes": "agosto",
+"fecha": "2024-09-30",
+"cantidad": 76.61
+},
+{
+"id": "6b088eba-82f0-4e43-9b36-d82ccc89e77b",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-01",
+"cantidad": 11.99
+},
+{
+"id": "fd69802c-8d69-4314-96de-e9b3f6b1eadd",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-01",
+"cantidad": 7.99
+},
+{
+"id": "c5598cc6-cb0f-469e-a7ac-df94cec79729",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-01",
+"cantidad": 16.99
+},
+{
+"id": "0491dc28-3874-4765-8f84-a21859af30ad",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-01",
+"cantidad": 2420
+},
+{
+"id": "7a0a09d7-7293-445d-836c-90e88264ded1",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-01",
+"cantidad": 38.55
+},
+{
+"id": "74fb5d8c-047c-4c6a-b0c6-65300a873273",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-01",
+"cantidad": 14.21
+},
+{
+"id": "70943f8f-6bfb-4976-9b7d-3c3c72be239a",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-01",
+"cantidad": 22.2
+},
+{
+"id": "beec085a-2003-4410-8f5d-71364513a3d2",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-01",
+"cantidad": 8.2
+},
+{
+"id": "8607c66c-9487-47b1-be7e-d3305d6c6d6a",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-03",
+"cantidad": 12.1
+},
+{
+"id": "a6a597aa-80fd-4a4e-9701-16cccf94fb7a",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-07",
+"cantidad": 7.33
+},
+{
+"id": "62781a87-3451-489f-b926-c0859bf105ce",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-07",
+"cantidad": 3.1
+},
+{
+"id": "6b3a477f-8933-4a6d-b453-73d668cbe24a",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-08",
+"cantidad": 9
+},
+{
+"id": "f763481c-a470-4032-93ed-d36c61b5179b",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-09",
+"cantidad": 5.95
+},
+{
+"id": "2565f0a7-f4e0-4d6f-b099-3e22bde5d098",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-11",
+"cantidad": 5.5
+},
+{
+"id": "746e8a02-c318-4527-a5f3-f83336b80165",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-15",
+"cantidad": 8.35
+},
+{
+"id": "92a17ab5-d230-400a-8cc9-9e9051fb0bc5",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-17",
+"cantidad": 2
+},
+{
+"id": "31236f8b-3698-4b0c-ac8e-bd009dd1854d",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-18",
+"cantidad": 630
+},
+{
+"id": "45bcbcab-6c2c-4191-99eb-f3e790d476a0",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-18",
+"cantidad": 468
+},
+{
+"id": "3a40db10-9312-42f8-81ef-4f34b86159d3",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-18",
+"cantidad": 192.92
+},
+{
+"id": "f54e4d32-e51c-43f1-b9fb-9eda2a8bac40",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-18",
+"cantidad": 259.69
+},
+{
+"id": "e543c9ca-be4c-4e06-a97d-ed752bb21e94",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-23",
+"cantidad": 36.97
+},
+{
+"id": "8722c906-6f47-4cb6-8f55-6e8e64e82046",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-25",
+"cantidad": 95.7
+},
+{
+"id": "fe397863-52a3-4171-a0c3-e92abb256e82",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-26",
+"cantidad": 38.55
+},
+{
+"id": "9d095d84-2164-4c09-ac2b-6c5ae7f259f2",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-28",
+"cantidad": 3.5
+},
+{
+"id": "d428506f-b223-4383-8d35-41410a443f2d",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-30",
+"cantidad": 1860
+},
+{
+"id": "c1a1c67c-5bf3-453d-90a2-9af155987e0c",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-30",
+"cantidad": 370.89
+},
+{
+"id": "3f29603c-66f3-434b-bb1f-c2d61d165d4c",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-30",
+"cantidad": 242
+},
+{
+"id": "09d378f7-8f9e-401d-8e92-b5da16b86af4",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 18.86
+},
+{
+"id": "17e2908f-3170-4afa-8d06-3d414c8e493c",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 200
+},
+{
+"id": "9992470b-bd6b-4363-8533-dfab38cdd2b7",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 180
+},
+{
+"id": "ee935461-0257-42fe-9460-26ec2d4e63cb",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 101.32
+},
+{
+"id": "a57823a7-b253-42bf-9ef8-193e4324892e",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 96.25
+},
+{
+"id": "c96ff9e9-0f0f-4fa5-84a7-3039f0a0fe33",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 174.14
+},
+{
+"id": "1496aadc-dfe6-4b55-8b4e-faa520759006",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 162.59
+},
+{
+"id": "25d45a07-e4d1-4de8-a83f-0b6f726a8718",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 3.8
+},
+{
+"id": "af396ea9-0e00-45cd-a7fb-1a9a5833c770",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 269.2
+},
+{
+"id": "135f3341-bbe9-4362-a6e6-4ea302c5043c",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 125.89
+},
+{
+"id": "b1ccae72-39d0-433c-a155-f2ee293d1bd1",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 45.76
+},
+{
+"id": "4cc56275-5600-4928-9e01-a9683f15fa07",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 988.4
+},
+{
+"id": "2beb1de7-4bd7-45ec-b612-fcb054ad65fd",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 451.66
+},
+{
+"id": "5548f63c-234b-4232-95c0-4784d277de88",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 405
+},
+{
+"id": "c780fd74-e33a-4bfb-ab3c-d5fef64184dc",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 166.93
+},
+{
+"id": "32b07108-463a-4064-8509-b8a0bae73a91",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 47.43
+},
+{
+"id": "2d55f87b-9ae4-4954-a9d9-aaf8e8e1ed41",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "julio",
+"fecha": "2025-07-31",
+"cantidad": 3.91
+},
+{
+"id": "f15f2c67-8c6e-44bc-aa84-5bc05a1ac97d",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-01",
+"cantidad": 2420
+},
+{
+"id": "0954b233-214d-477f-a142-70f04e59945b",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-01",
+"cantidad": 62.07
+},
+{
+"id": "22bc5968-84d6-4500-ab96-c9eb869f81e1",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-01",
+"cantidad": 7.99
+},
+{
+"id": "d4c38cd5-a46d-4911-b965-af877c0d4677",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-01",
+"cantidad": 47.85
+},
+{
+"id": "62261aea-3fc6-47ce-83b9-34e446f23a72",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-29",
+"cantidad": 3720
+},
+{
+"id": "aa349884-8c00-4b27-ba0c-eead26ab19b0",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-29",
+"cantidad": 242
+},
+{
+"id": "c3babbdd-ff85-434d-982e-bb5f1342e6e6",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-31",
+"cantidad": 6.82
+},
+{
+"id": "ce95a93b-75e1-402e-8e0e-dd26e054d54f",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-31",
+"cantidad": 99.51
+},
+{
+"id": "8ddeb8c4-e1f0-4fd6-955f-7ba77fa2fd9d",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-31",
+"cantidad": 40.6
+},
+{
+"id": "4de9b648-6980-48b6-a13d-e0aa57608d73",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-31",
+"cantidad": 38.55
+},
+{
+"id": "55b6cd5d-9678-4fa1-a57f-2ce90673a325",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-31",
+"cantidad": 3.91
+},
+{
+"id": "d2400ae4-13c9-4e18-910d-a7a2443ee1e7",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-31",
+"cantidad": 96.25
+},
+{
+"id": "af5aed9c-8e7d-4b57-8342-a9fff5dfbdcd",
+"curso_antes": "2024.25",
+"curso_id_antes": "7f701915-4c78-40f3-b709-65d24424f9ca",
+"mes": "agosto",
+"fecha": "2025-08-31",
+"cantidad": 101.28
+},
+{
+"id": "74ae40fd-3d53-4cc2-8c71-510bef77eeaf",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-01",
+"cantidad": 282.66
+},
+{
+"id": "fafe44e6-7969-4fa6-b3b0-4ba62bf14c47",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-01",
+"cantidad": 36.78
+},
+{
+"id": "a5c83c08-f688-4549-933e-f88c68786285",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-06",
+"cantidad": 21.95
+},
+{
+"id": "a16e83d7-8f51-45e7-be5c-89da36279401",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-07",
+"cantidad": 242
+},
+{
+"id": "67ce542d-c78f-425d-bb7b-7402353de13e",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-14",
+"cantidad": 41.8
+},
+{
+"id": "a65fbc21-fb05-4333-b817-adbd6631809e",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-18",
+"cantidad": 2722.5
+},
+{
+"id": "4931d87c-b6a0-4059-a2f3-14a5de75f3a0",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-22",
+"cantidad": 1898.49
+},
+{
+"id": "2bb5eec6-20da-406d-a1ec-89db24f25550",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-22",
+"cantidad": 150
+},
+{
+"id": "3d212cda-3449-4e07-9b3b-f1aa7faceac3",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-22",
+"cantidad": 61.99
+},
+{
+"id": "283ea018-9fb3-4fb5-8bfe-611086436f26",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-22",
+"cantidad": 1898.49
+},
+{
+"id": "f9ef1cbf-56a8-4fdb-806d-dcc80008e232",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-24",
+"cantidad": 322
+},
+{
+"id": "185a300a-7937-460e-9167-376201c9c55c",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-29",
+"cantidad": 372.03
+},
+{
+"id": "7154a876-9225-414f-9b3b-5ee928ed20b8",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 277.78
+},
+{
+"id": "ad833cd0-0f0a-440d-820a-fb99fc8d4297",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 56.07
+},
+{
+"id": "de2c43c2-2446-4086-871b-03f6aceb3a16",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 79.06
+},
+{
+"id": "f6eb31ec-690f-4ec0-b90a-b90ad7e34821",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 110.25
+},
+{
+"id": "48222d8f-17b4-4457-80af-4ff30e823a4e",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 2500
+},
+{
+"id": "d494a0c0-df35-4356-9594-b003e0da140a",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 712.58
+},
+{
+"id": "d54754ed-170d-46d6-bd17-81625e742802",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 8.35
+},
+{
+"id": "47bf67a9-4662-4132-bdd5-65834c86b9df",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 255
+},
+{
+"id": "fce523d1-6004-4dad-beeb-505005371144",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 224
+},
+{
+"id": "79eeecd0-559b-4cf3-8aa4-f97e7281ea8c",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 1500
+},
+{
+"id": "eb4c7905-aba9-4c57-b727-0dadc99548d1",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 712.58
+},
+{
+"id": "d5221cb8-83bd-4297-804c-0973cc8a865c",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 1500
+},
+{
+"id": "d6ed2c3f-f094-4445-b582-b69aa6872404",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 223.82
+},
+{
+"id": "42c1ad8f-06a5-4a72-a5bd-d87b4e9a4379",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 223.82
+},
+{
+"id": "a6c6850d-172c-4c51-9b9f-b35d5641e3d8",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 1.8
+},
+{
+"id": "e921c18a-09a0-4102-9da7-0fe8a1327d3f",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 190
+},
+{
+"id": "4666e92f-f519-4968-aba7-be6940069792",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 216
+},
+{
+"id": "fb1084c3-9f6f-4c6d-9722-02d5efb7635c",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": -2351.36
+},
+{
+"id": "2c13ae6f-3de1-4520-abee-0a61b55d997d",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "julio",
+"fecha": "2026-07-31",
+"cantidad": 3.45
+},
+{
+"id": "37f9c1b1-7883-4419-a71d-7719177e49b7",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-01",
+"cantidad": 102.2
+},
+{
+"id": "6ee96d35-71f6-4eab-9379-22a969704edc",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-01",
+"cantidad": 900
+},
+{
+"id": "eb5f5265-e84a-4d0a-858c-e57afa73b0c1",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-05",
+"cantidad": 44.2
+},
+{
+"id": "11d8552b-3e0a-4897-a20b-5a216b985ca7",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 242
+},
+{
+"id": "ba15c51a-9112-49ce-a2cf-6092e48e607d",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 277.78
+},
+{
+"id": "7b96dde4-0662-49ed-ba20-e206b6d6b6aa",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 1500
+},
+{
+"id": "4bc00faa-b051-4184-ad86-f6b54c0df2e8",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 216
+},
+{
+"id": "842040a9-e5eb-4f5b-9250-10cbacff0776",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 132.1
+},
+{
+"id": "c8389ccc-c74a-42e9-ad1d-a19f7aed3d7b",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 2500
+},
+{
+"id": "153feb98-cc81-4fa1-86d0-692d9053a140",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 14.82
+},
+{
+"id": "e771bdef-2072-45e7-9128-dddcbeca119d",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 88.73
+},
+{
+"id": "d86b6213-7d66-440c-b527-63520c178420",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 439.4
+},
+{
+"id": "fbc79251-a4d6-4d22-83b8-8c0c6715e9ed",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 712.58
+},
+{
+"id": "f8b95f7d-2321-4518-a1c8-40500da584fa",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 712.58
+},
+{
+"id": "aab00804-89b3-4ce1-8505-7faeb7988b0f",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 223.82
+},
+{
+"id": "abc0aea7-2b60-408b-9c73-496c7a37708c",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 1500
+},
+{
+"id": "bb9651db-7430-458c-8c9c-bab64b47b560",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 66.82
+},
+{
+"id": "76817ba5-cc55-40da-bdd9-82b8732e96fa",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 44.2
+},
+{
+"id": "1fe74de6-c3c6-417f-b391-2b684cd87d5a",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 263.56
+},
+{
+"id": "47b1a96d-0586-4a76-a111-71b5a75dce4a",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 225
+},
+{
+"id": "cf60351b-4d46-4c28-9be3-d902ffc31e75",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 102.2
+},
+{
+"id": "2e2ecef0-8b80-499f-88a9-762b19c04243",
+"curso_antes": "2025.26",
+"curso_id_antes": "3ade6f39-b766-4a9d-a859-1e9d31cb51fc",
+"mes": "agosto",
+"fecha": "2026-08-31",
+"cantidad": 223.82
+}
+]
+}
