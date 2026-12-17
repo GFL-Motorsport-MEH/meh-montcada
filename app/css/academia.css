@@ -947,3 +947,10 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-borr-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; margin: 6px 0; border: 1px dashed #c9ced6; border-radius: 8px; background: #fafbfc; }
 .ac-borr-barra.activo { background: #fff4c2; border: 2px solid #e0a800; }
 .ac-borr-barra select { max-width: 260px; }
+.ac-borr-btn { opacity: .7; font-size: 12px; }
+.ac-borr-btn:hover { opacity: 1; }
+.ac-borr-btn.activo { opacity: 1; background: #fff4c2; border-color: #e0a800; }
+.ac-borr-lista { display: grid; gap: 4px; }
+.ac-borr-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border: 1px solid #e3e6ea; border-radius: 6px; }
+.ac-borr-f.sel { background: #fff9dc; border-color: #e0a800; }
+.ac-borr-aplicar { margin-top: 10px; border: 1px solid #e0a800; }

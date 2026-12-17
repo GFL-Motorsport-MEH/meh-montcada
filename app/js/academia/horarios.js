@@ -117,8 +117,9 @@ export async function renderHorarios(view, ctx) {
   const curso = ctx.cursoActual();
   // borradores (solo administradores): si hay uno abierto, todo lo de Horarios va contra él
   const admin = !!ctx.esAdmin?.();
+  const conBorradores = await B.puedeUsar(ctx).catch(() => false); // administradores y quien tenga acceso dado
   let borr = null; let listaBorr = [];
-  if (admin) {
+  if (conBorradores) {
     listaBorr = await B.listar(curso).catch(() => []);
     const idB = leerV('horarios.borrador', '');
     if (idB && listaBorr.some((x) => x.id === idB)) borr = await B.leer(idB).catch(() => null);
@@ -482,7 +483,17 @@ export async function renderHorarios(view, ctx) {
       }
       try {
         let a = ya;
-        if (ya) {
+        if (borr && !ya) { // en un borrador no se crean alumnos: queda apuntado a mano (con nombre y teléfono) en cada grupo
+          for (let { o, dias: dd } of destino.values()) {
+            if (o.id === '__hueco') o = await crearGrupoComo(hueco.g0, hueco.d, hueco.ini, hueco.fin);
+            const diasO = [...new Set(o.sesiones.map((s2) => s2.dia))];
+            await api.ins('ac_grupo_pendientes', { grupo_id: o.id, tipo: 'alta', nombre: `${nombre} ${apellidos}`, telefono: tel || mail || null, nota: 'NUEVO', dias: diasO.every((k) => dias.includes(k)) ? null : dias.filter((k) => diasO.includes(k)), orden: (o.pendientes || []).length + 1 });
+            if (!o.activo) await api.upd('ac_grupos', o.id, { activo: true });
+          }
+          toast('Apuntado a mano en el borrador'); d.cerrar(); recargar(); return;
+        }
+        if (ya && borr) { /* en un borrador no se tocan los datos del alumno, solo su sitio en el horario */ }
+        else if (ya) {
           if (ya.responsable_id) { const p = {}; if (tel && !resp?.telefono) p.telefono = tel; if (mail && !resp?.email) p.email = mail; if (Object.keys(p).length) await api.upd('ac_responsables', ya.responsable_id, p); }
           else { const r = await api.ins('ac_responsables', { telefono: tel || null, email: mail || null }); await api.upd('ac_alumnos', ya.id, { responsable_id: r.id }); }
           if (F.nac.value && !ya.fecha_nacimiento) await api.upd('ac_alumnos', ya.id, { fecha_nacimiento: F.nac.value });
@@ -978,13 +989,16 @@ export async function renderHorarios(view, ctx) {
     d.pie.append(h('span'), guardarBoton('Guardar', async () => { const n = i.value.trim(); if (!n) { toast('Ponle un nombre.', 'error'); return; } try { await alOk(n); d.cerrar(); } catch (ex) { toast(ex.message, 'error'); } }));
     setTimeout(() => i.focus(), 30);
   }
-  const barraB = admin ? B.barraBorradores({ lista: listaBorr, actual: borr,
+  const accionesB = { drawer, lista: listaBorr, actual: borr, admin,
     alElegir: elegirB,
     alCrear: () => pedirNombre(borr ? 'Duplicar borrador' : 'Nuevo borrador', borr ? `${borr.nombre} (copia)` : `Opción ${String.fromCharCode(65 + listaBorr.length)}`, async (n) => { const nb = await B.crear(curso, n, borr); toast('Borrador creado: los cambios que hagas no tocan el horario real'); elegirB(nb.id); }),
     alRenombrar: () => pedirNombre('Renombrar borrador', borr.nombre, async (n) => { await apiReal.upd('ac_horario_borradores', borr.id, { nombre: n }); elegirB(borr.id); }),
     alBorrar: async () => { if (!await confirmar({ titulo: 'Borrar borrador', texto: `Se borrará «${borr.nombre}». El horario real no cambia.`, ok: 'Borrar', peligro: true })) return; await apiReal.del('ac_horario_borradores', borr.id); elegirB(null); },
     alAplicar: async () => { try { if (await B.aplicar(borr, curso, ctx.state?.perfil?.id)) elegirB(null); } catch (ex) { toast('No se ha aplicado del todo: ' + ex.message, 'error'); } },
-  }) : null;
-  clear(view, cabecera(`Horarios · ${curso.nombre}`, sub, seg, editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirSesion(null, { dia: diasSel[0] || 1, ini: 17 * 60 }) }, '+ Nueva sesión') : null), barraB, barra, avisoH, aviso, cont);
+  };
+  const abrirPanelB = () => B.panelBorradores(accionesB);
+  const barraB = conBorradores ? B.avisoBorrador(borr, { salir: () => elegirB(null), abrir: abrirPanelB }) : null; // solo sale dentro de un borrador
+  const botonB = conBorradores ? B.botonBorradores(borr, abrirPanelB) : null;
+  clear(view, cabecera(`Horarios · ${curso.nombre}`, sub, seg, editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirSesion(null, { dia: diasSel[0] || 1, ini: 17 * 60 }) }, '+ Nueva sesión') : null, botonB), barraB, barra, avisoH, aviso, cont);
   pintar();
 }

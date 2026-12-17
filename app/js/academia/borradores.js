@@ -104,17 +104,45 @@ export async function aplicar(b, curso, perfilId) {
   return true;
 }
 
-// barra de borradores (arriba de Horarios). estado = { id } del borrador abierto (o null = horario real)
-export function barraBorradores({ lista, actual, alElegir, alCrear, alAplicar, alBorrar, alRenombrar }) {
-  const s = h('select', { 'aria-label': 'Horario o borrador', onchange: (e) => alElegir(e.target.value || null) },
-    h('option', { value: '' }, 'Horario real'),
-    lista.map((x) => h('option', { value: x.id, selected: actual?.id === x.id }, `Borrador: ${x.nombre}${x.aplicado_at ? ' (aplicado)' : ''}`)));
-  return h('div', { class: 'ac-borr-barra' + (actual ? ' activo' : '') },
-    h('span', { class: 'small' }, actual ? h('strong', {}, '✎ Borrador · los cambios no afectan al horario real') : 'Borradores:'), s,
-    h('button', { class: 'btn small', type: 'button', title: actual ? 'Copia de este borrador' : 'Copia del horario real para probar cambios', onclick: alCrear }, actual ? 'Duplicar' : '+ Nuevo borrador'),
-    actual ? [
-      h('button', { class: 'btn small primary', type: 'button', onclick: alAplicar }, 'Aplicar al horario real'),
-      h('button', { class: 'btn small ghost', type: 'button', onclick: alRenombrar }, 'Renombrar'),
-      h('button', { class: 'btn small ghost', type: 'button', onclick: alBorrar }, 'Borrar borrador'),
-    ] : null);
+// quién puede usar borradores: los administradores y las personas a las que se dé acceso (ac_borradores_acceso)
+export async function puedeUsar(ctx) {
+  if (ctx.esAdmin?.()) return true;
+  const yo = ctx.state?.perfil?.id; if (!yo) return false;
+  return (await api.filas('ac_borradores_acceso', 'profile_id', (q) => q.eq('profile_id', yo)).catch(() => [])).length > 0;
+}
+
+// botón discreto en la cabecera de Horarios; abre el panel de borradores
+export const botonBorradores = (actual, abrir) => h('button', { class: 'btn small ghost ac-borr-btn' + (actual ? ' activo' : ''), type: 'button', title: 'Borradores de horario: copias para probar cambios sin tocar el horario real', onclick: abrir }, actual ? '✎ Borrador' : 'Borradores');
+// aviso fijo mientras se trabaja en un borrador (para no confundirlo con el real)
+export const avisoBorrador = (actual, { salir, abrir }) => (actual ? h('div', { class: 'ac-borr-barra activo' },
+  h('strong', {}, `✎ Estás en el borrador «${actual.nombre}»`), h('span', { class: 'small' }, ' · lo que cambies aquí no afecta al horario real'),
+  h('span', { class: 'ac-fila', style: 'margin-left:auto' }, h('button', { class: 'btn small ghost', type: 'button', onclick: abrir }, 'Borradores…'), h('button', { class: 'btn small', type: 'button', onclick: salir }, 'Volver al horario real'))) : null);
+
+// panel (ventana lateral) con los borradores, las acciones y, para administradores, quién puede usarlos
+export function panelBorradores({ drawer, lista, actual, admin, alElegir, alCrear, alAplicar, alBorrar, alRenombrar }) {
+  const d = drawer({ titulo: 'Borradores de horario', ancho: 520 });
+  d.cuerpo.append(h('p', { class: 'small muted' }, 'Un borrador es una copia de todo lo de Horarios (grupos, alumnos, sesiones, horas de profesoras y uso de aulas) para probar cambios. Nada llega al horario real hasta que pulses «Aplicar al horario real».'),
+    h('div', { class: 'ac-borr-lista' },
+      h('div', { class: 'ac-borr-f' + (!actual ? ' sel' : '') }, h('strong', {}, 'Horario real'), !actual ? h('span', { class: 'pill ok' }, 'abierto') : h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); alElegir(null); } }, 'Abrir')),
+      lista.map((x) => h('div', { class: 'ac-borr-f' + (actual?.id === x.id ? ' sel' : '') }, h('span', {}, h('strong', {}, x.nombre), x.aplicado_at ? h('span', { class: 'muted small' }, ' · aplicado') : null),
+        actual?.id === x.id ? h('span', { class: 'pill warn' }, 'abierto') : h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); alElegir(x.id); } }, 'Abrir')))),
+    h('div', { class: 'ac-fila', style: 'margin-top:8px' },
+      h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); alCrear(); } }, actual ? 'Duplicar este borrador' : '+ Nuevo borrador (copia del real)'),
+      actual ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => { d.cerrar(); alRenombrar(); } }, 'Renombrar') : null,
+      actual ? h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => { d.cerrar(); alBorrar(); } }, 'Borrar este borrador') : null),
+    actual ? h('div', { class: 'card ac-borr-aplicar' }, h('strong', {}, 'Aplicar al horario real'), h('p', { class: 'small muted' }, 'Lleva al horario real solo lo que cambiaste en este borrador. Pide doble confirmación.'),
+      h('button', { class: 'btn small primary', type: 'button', onclick: () => { d.cerrar(); alAplicar(); } }, `Aplicar «${actual.nombre}» al horario real`)) : null);
+  if (admin) {
+    const caja = h('div', { class: 'small muted' }, 'Cargando…');
+    d.cuerpo.append(h('h3', { class: 'sub-titulo' }, 'Quién puede usar borradores'), h('p', { class: 'small muted' }, 'Los administradores siempre. Marca otras personas para darles acceso.'), caja);
+    Promise.all([api.usuarios().catch(() => []), api.filas('ac_borradores_acceso', 'profile_id').catch(() => [])]).then(([us, acc]) => {
+      const con = new Set(acc.map((a) => a.profile_id));
+      caja.replaceChildren(...us.filter((u) => u.rol !== 'admin').map((u) => h('label', { class: 'check small', style: 'display:block' }, h('input', { type: 'checkbox', checked: con.has(u.id), 'aria-label': `Borradores: ${u.nombre || u.email}`, onchange: async (e) => {
+        try { if (e.target.checked) await api.ins('ac_borradores_acceso', { profile_id: u.id }); else await api.delWhere('ac_borradores_acceso', 'profile_id', u.id); toast(e.target.checked ? `${u.nombre || u.email} puede usar borradores` : 'Acceso quitado'); } catch (ex) { e.target.checked = !e.target.checked; toast(ex.message, 'error'); }
+      } }), ` ${u.nombre || u.email}`)));
+      if (!caja.childElementCount) caja.append(h('span', { class: 'muted small' }, 'No hay más usuarios.'));
+    });
+  }
+  d.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: () => d.cerrar() }, 'Cerrar'));
+  return d;
 }

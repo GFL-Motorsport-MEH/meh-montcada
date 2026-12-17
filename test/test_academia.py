@@ -808,7 +808,9 @@ try:
         # 17-dic: borradores de horario (solo administradores): los cambios no tocan el real hasta «Aplicar»
         ir(page, "ac_horarios"); page.get_by_role("tab", name="Uso de aulas").click(); page.wait_for_timeout(300)
         usos0 = len(db(page, "ac_aula_usos"))
-        page.get_by_role("button", name="+ Nuevo borrador").click(); page.wait_for_timeout(200)
+        check(page.locator(".ac-borr-barra").count() == 0 and page.locator(".ac-borr-btn").count() == 1, "borradores: solo un botón discreto en la cabecera")
+        page.locator(".ac-borr-btn").click(); page.wait_for_timeout(200)
+        page.get_by_role("button", name="+ Nuevo borrador (copia del real)").click(); page.wait_for_timeout(200)
         page.locator(".drawer input[type=text]").first.fill("Opción prueba")
         page.locator(".drawer").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(900)
         check(len(db(page, "ac_horario_borradores")) == 1 and page.locator(".ac-borr-barra.activo").count() == 1, "nuevo borrador: copia del horario y aviso de que estás en un borrador")
@@ -818,7 +820,19 @@ try:
         page.locator(".drawer").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(800)
         bd = db(page, "ac_horario_borradores")[0]
         check(len(db(page, "ac_aula_usos")) == usos0 and any(u["etiqueta"] == "PRUEBA BORRADOR" for u in bd["datos"]["ac_aula_usos"]), "en el borrador los cambios se guardan en el borrador, no en el horario real")
-        page.get_by_role("button", name="Aplicar al horario real").click(); page.wait_for_timeout(500)
+        # en el borrador se puede apuntar a alguien nuevo: queda apuntado a mano, sin crear la ficha del alumno
+        nal = len(db(page, "ac_alumnos"))
+        page.get_by_role("tab", name="Por franjas").click(); page.wait_for_timeout(300)
+        page.locator(".ac-fr-add").first.click(); page.wait_for_timeout(300)
+        page.locator(".drawer label.field", has_text="Nombre").first.locator("input").fill("Nuevo"); page.locator(".drawer label.field", has_text="Apellidos").locator("input").fill("Del Borrador")
+        page.locator(".drawer label.field", has_text="Teléfono").locator("input").fill("600000000")
+        dsel = page.locator(".drawer label.field", has_text="Días").locator("select")
+        if dsel.count(): dsel.select_option(index=1)
+        page.locator(".drawer").get_by_role("button", name="Añadir").click(); page.wait_for_timeout(900)
+        bd = db(page, "ac_horario_borradores")[0]
+        check(len(db(page, "ac_alumnos")) == nal and any(p.get("nombre") == "Nuevo Del Borrador" and p["tipo"] == "alta" for p in bd["datos"]["ac_grupo_pendientes"]), "en un borrador se puede apuntar a mano a un alumno nuevo (sin crear su ficha)")
+        page.locator(".ac-borr-barra").get_by_role("button", name="Borradores…").click(); page.wait_for_timeout(200)
+        page.get_by_role("button", name=re.compile("^Aplicar «")).click(); page.wait_for_timeout(500)
         page.locator(".dialog-actions .btn.primary").click(); page.wait_for_timeout(300)
         page.locator(".dialog-actions .btn.danger").click(); page.wait_for_timeout(1200)
         check(any(u["etiqueta"] == "PRUEBA BORRADOR" for u in db(page, "ac_aula_usos")) and len(db(page, "ac_aula_usos")) == usos0 + 1 and db(page, "ac_horario_borradores")[0].get("aplicado_at"), "aplicar lleva al horario real solo lo cambiado en el borrador (doble confirmación)")
