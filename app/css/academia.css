@@ -1095,3 +1095,12 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 .ac-ag-asl.ok { color: #15803d; }
 .ac-ag-lt.hecha { text-decoration: line-through; opacity: .6; }
 .ac-ag-pnom { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* Agenda: filtros arriba en dos líneas (personas / categorías), día elegido abajo */
+.ac-ag-filtros { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.ac-ag-filtros .ac-ag-capas { padding: 0; border: 0; background: none; }
+.ac-ag-filtros .ac-ag-capa-t { min-width: 62px; }
+.ac-ag-dia.elegido, .ac-ag-sem .ac-cum-dia.elegido { box-shadow: inset 0 0 0 2px var(--accent, #4f7cff); background: color-mix(in oklab, var(--accent, #4f7cff) 7%, var(--surface)); }
+.ac-ag-sem .ac-cum-dia { cursor: pointer; }
+.ac-ag-diap .ac-ag-fila .ac-ag-it { flex: 1 1 320px; }
+.ac-ag-filtros .ac-ag-capas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.ac-ag-filtros .ac-ag-capa, .ac-ag-filtros .btn { flex: none; }
