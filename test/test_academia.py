@@ -910,6 +910,12 @@ try:
         page.locator(".ac-codigo .no-toca-edad").hover(); page.wait_for_timeout(500)
         check(page.locator(".ac-pop", has_text="px-edad").count() == 1, "al pasar el ratón por un color de la leyenda salen los alumnos marcados")
         page.locator(".ac-borr-barra").get_by_role("button", name="Volver al horario real").click(); page.wait_for_timeout(700)
+        # al repintar la misma pantalla (guardar, Ctrl+Z, cambios de otras personas) no se vuelve arriba
+        ir(page, "ac_horarios"); page.get_by_role("tab", name="Por franjas").click(); page.wait_for_timeout(400)
+        page.evaluate("() => { document.querySelector('#view, main').style.paddingBottom = '3000px'; window.scrollTo(0, 600); }"); page.wait_for_timeout(200)
+        y0 = page.evaluate("window.scrollY")
+        page.evaluate("() => window.dispatchEvent(new Event('hashchange'))"); page.wait_for_timeout(1200)
+        check(y0 > 300 and abs(page.evaluate("window.scrollY") - y0) < 40, f"repintar la misma pantalla no la sube arriba ({y0} → {page.evaluate('window.scrollY')})")
         print("9c. calendario con varias marcas, Google Calendar, niveles, avisos, programaciones, portal y cambio de curso")
         ir(page, "ac_calendario")
         page.locator(".ac-ano-d[data-fecha$='-12-25']").first.click()

@@ -5,6 +5,7 @@ import { cargarOrdenes } from './orden-compartido.js';
 import { fijarUsuario } from './vista.js';
 import { ordenAutomatico } from './tabla-auto.js';
 import * as db from './db.js';
+import * as enVivo from './en-vivo.js';
 import { renderLogin, renderNuevaPassword, renderPendiente } from './views/auth.js';
 import { renderPanel } from './views/panel.js';
 import { renderGastos } from './views/gastos.js';
@@ -47,6 +48,7 @@ const state = {
   roles: [], permisos: crearPermisos(null, []),
 };
 
+let rutaPintada = null; // última pantalla pintada (para no volver arriba al repintarla)
 // ---------- contexto que reciben las vistas ----------
 const ctx = {
   state,
@@ -186,7 +188,7 @@ function irAModulo(id) {
 let viewEl, tabsEl, subTabsEl, cursoSel, modulosEl, avisoFormEl;
 function pintarShell() {
   const p = state.perfil;
-  cursoSel = h('select', { class: 'select-inline', 'aria-label': 'Curso', onchange: () => { state.cursoId = cursoSel.value; guardarCurso(); pintarVista(); } },
+  cursoSel = h('select', { class: 'select-inline', 'aria-label': 'Curso', onchange: () => { state.cursoId = cursoSel.value; guardarCurso(); rutaPintada = null; pintarVista(); } },
     [...state.cursosVisibles].reverse().map((c) => h('option', { value: c.id, selected: c.id === state.cursoId }, `Curso ${c.nombre}`)));
   tabsEl = h('nav', { class: 'tabs', 'aria-label': 'Secciones' });
   subTabsEl = h('nav', { class: 'subtabs', 'aria-label': 'Ingresos', hidden: true });
@@ -478,6 +480,26 @@ function bloquearEdicion(raiz) {
 }
 
 let renderId = 0;
+// Al volver a pintar la MISMA pantalla (guardar, deshacer con Ctrl+Z, cambios en vivo de otras personas…) no se vuelve
+// arriba: se deja lo que había hasta tener lo nuevo y se recupera el desplazamiento de la página y de las tablas,
+// y los apartados desplegados.
+const caminoDe = (el) => { const p = []; for (let x = el; x && x !== viewEl; x = x.parentElement) p.unshift([...x.parentElement.children].indexOf(x)); return p; };
+const porCamino = (p) => p.reduce((el, i) => el?.children?.[i] || null, viewEl);
+function fotoVista() {
+  const inner = []; viewEl.querySelectorAll('*').forEach((el) => { if (el.scrollTop > 0 || el.scrollLeft > 0) inner.push({ p: caminoDe(el), c: el.className, t: el.scrollTop, l: el.scrollLeft }); });
+  const abiertos = [...viewEl.querySelectorAll('details')].map((d) => [d.querySelector('summary')?.textContent || '', d.open]);
+  return { x: window.scrollX, y: window.scrollY, inner, abiertos };
+}
+function recuperarVista(f) {
+  if (!f) return;
+  const ds = [...viewEl.querySelectorAll('details')];
+  for (const [t, abierto] of f.abiertos) { const d = ds.find((x) => (x.querySelector('summary')?.textContent || '') === t); if (d && d.open !== abierto) d.open = abierto; }
+  const poner = () => {
+    for (const s of f.inner) { const el = porCamino(s.p); if (el && el.className === s.c) { el.scrollTop = s.t; el.scrollLeft = s.l; } }
+    window.scrollTo(f.x, f.y);
+  };
+  poner(); requestAnimationFrame(poner); setTimeout(poner, 120);
+}
 async function pintarVista() {
   const r = rutaActual();
   pintarTabs(r);
@@ -485,10 +507,18 @@ async function pintarVista() {
   document.body.dataset.modulo = RUTAS[r].modulo;
   const id = ++renderId;
   const tmp = h('div', { style: 'display:flex; flex-direction:column; gap:12px' });
-  clear(viewEl, cargando());
+  const misma = rutaPintada === r && viewEl.childElementCount && !viewEl.querySelector(':scope > .loading');
+  const foto = misma ? fotoVista() : null;
+  if (!misma) clear(viewEl, cargando()); // misma pantalla: lo de antes sigue a la vista hasta tener lo nuevo
   try {
     await RUTAS[r].render(tmp, ctx);
-    if (id === renderId) { clear(viewEl, ...tmp.childNodes); if (ctx.soloLectura() && RUTAS[r].modulo === 'facturacion' && !r.startsWith('ac_')) bloquearEdicion(viewEl); refrescarResumen(); }
+    if (id === renderId) {
+      if (foto) viewEl.style.minHeight = `${viewEl.offsetHeight}px`; // que la página no encoja (y salte arriba) al cambiar el contenido
+      clear(viewEl, ...tmp.childNodes); rutaPintada = r;
+      if (ctx.soloLectura() && RUTAS[r].modulo === 'facturacion' && !r.startsWith('ac_')) bloquearEdicion(viewEl);
+      recuperarVista(foto); setTimeout(() => { viewEl.style.minHeight = ''; }, 400);
+      refrescarResumen();
+    }
   } catch (ex) {
     if (id !== renderId) return;
     console.error(ex);
@@ -555,6 +585,12 @@ async function arrancar() {
   await pPrefs; // pestañas, ajustes y orden de tablas ya se pidieron arriba
   if (!window.location.hash.replace('#', '').replace('/', '') && ajustes().inicio !== 'ultimo') irAModulo(ajustes().inicio);
   state.arrancado = true;
+  // cambios en vivo: lo que guarden otras personas se ve aquí al poco, sin perder el sitio
+  enVivo.empezar(state.perfil?.id, async () => {
+    ctx.limpiarCache();
+    try { (await import('./academia/api.js')).invalidar(); } catch { /* sin academia */ }
+    await pintarVista();
+  });
   historial.vaciar();
   if (/access_token=|type=/.test(window.location.hash)) history.replaceState(null, '', '#/panel');
   pintarShell();
@@ -574,6 +610,7 @@ async function salir() {
 }
 
 function reiniciarEstado() {
+  enVivo.parar(); rutaPintada = null;
   Object.assign(state, { session: null, perfil: null, roles: [], permisos: crearPermisos(null, []), cursos: [], cursosVisibles: [], taxonomia: [], cursoId: null, sugerencias: null, empresas: null, centros: [], centroId: '', arrancado: false }); setCentro('', null);
   state.gastos.clear(); state.ingresos.clear();
 }
