@@ -66,8 +66,8 @@ export async function vistaTalleres(ctx, curso, rango) {
   const finClases = () => { if (conf?.config?.fin) return conf.config.fin; const f = `${Number(ini.slice(0, 4)) + 1}-06-30`; return f < fin ? f : fin; };
   const lectivo = (f) => dsem(f) < 5 && f >= primerDia() && f <= finClases() && !sinClase(f);
   const de = (variante, nivel, f) => plan.find((x) => x.variante === variante && x.nivel === nivel && x.fecha === f);
-  const chip = (x, { conNivel } = {}) => (x ? h('span', { class: 'ac-tall-chip', style: `--c:${T[x.taller]?.c || '#888'}`, title: `${T[x.taller]?.n || x.taller}${x.unidad ? ' · unidad ' + x.unidad : ''}${x.nota ? ' · ' + x.nota : ''}` },
-    conNivel ? h('b', {}, `L${x.nivel} `) : null, T[x.taller]?.corto || x.taller, x.unidad ? h('small', {}, ` ${x.unidad}${especial(x.unidad)}`) : null) : null);
+  const chip = (x, { conNivel, compacto } = {}) => (x ? h('span', { class: 'ac-tall-chip', style: `--c:${T[x.taller]?.c || '#888'}`, title: `${T[x.taller]?.n || x.taller}${x.unidad ? ' · unidad ' + x.unidad : ''}${x.nota ? ' · ' + x.nota : ''}` },
+    conNivel ? h('b', {}, `L${x.nivel} `) : null, T[x.taller]?.corto || x.taller, x.unidad ? h('small', {}, ` ${x.unidad}${compacto ? '' : especial(x.unidad)}`) : null) : null);
   const clave = (nivel, unidad, taller, ed = edicion()) => (x) => x.edicion === ed && x.nivel === nivel && String(x.unidad) === String(unidad) && x.taller === taller;
   const cuentaInfo = (nivel, unidad, taller) => notas.filter(clave(nivel, unidad, taller)).length + materiales.filter(clave(nivel, unidad, taller)).length;
 
@@ -219,7 +219,7 @@ export async function vistaTalleres(ctx, curso, rango) {
             NIVELES.map((n) => { const x = de(variante, n, f); const falta = !x && lectivo(f) && variante === 'academia';
               const info = x ? cuentaInfo(n, x.unidad, x.taller) : 0;
               return h('td', { class: (falta ? 'falta' : '') + (x && repetidas.has(x.taller) ? ' choque' : '') + (x || editor ? ' clic' : ''), title: falta ? 'Día de clase sin taller apuntado' : (sinClase(f) ? motivo(f) : ''), onclick: x || editor ? () => abrirTaller(variante, n, f) : null },
-                x ? chip(x) : (sinClase(f) ? h('small', { class: 'muted' }, '—') : falta ? '⚠' : ''), info ? h('span', { class: 'ac-tall-info', title: 'Tiene notas o lista de la compra' }, '•') : null);
+                x ? chip(x, { compacto: true }) : (sinClase(f) ? h('small', { class: 'muted' }, '—') : falta ? '⚠' : ''), info ? h('span', { class: 'ac-tall-info', title: 'Tiene notas o lista de la compra' }, '•') : null);
             }));
         }))))));
   }

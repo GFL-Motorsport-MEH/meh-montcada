@@ -75,6 +75,14 @@ try:
         check(h2 and h2[0]["taller"] == "arts" and h2[-1]["fecha"] <= (hal + _dt.timedelta(days=6)).isoformat() and len(h1) > len(h2), "cada nivel con sus fechas y su taller de inicio en Halloween")
         check(not [x for x in db(page, "ac_talleres_plan") if x["variante"] != "academia"], "Elvira no se genera si no se marca (se hace a mano)")
         check([c["edicion"] for c in db(page, "ac_talleres_config")] == [2], "se guarda la configuración con la edición")
+        for ancho in (1750, 1280):
+            page.set_viewport_size({"width": ancho, "height": 900}); page.wait_for_timeout(300)
+            mes = page.locator(".ac-tall-mes").first; caja = mes.bounding_box(); l5 = mes.locator("thead th").last.bounding_box()
+            fila = [round(b["y"]) for b in [x.bounding_box() for x in page.locator(".ac-tall-mes").all()[:4]]]
+            check(l5["x"] + l5["width"] <= caja["x"] + caja["width"] + 1 and mes.locator("thead th").last.inner_text().strip() == "L5", f"a {ancho}px se ven los 5 niveles en cada mes")
+            if ancho == 1750:
+                check(fila[0] == fila[1] == fila[2] and fila[3] > fila[0], "3 meses por fila")
+                page.screenshot(path=str(SHOTS / "ac_talleres_todos.png"))
         page.get_by_role("tab", name="Level 1", exact=True).click(); page.wait_for_timeout(500)
         page.locator(".ac-tall-unidades button.ac-tall-chip").first.click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last
