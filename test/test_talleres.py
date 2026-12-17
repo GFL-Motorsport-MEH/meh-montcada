@@ -57,15 +57,23 @@ try:
         dr.locator("label.field", has_text="Edición de libros").locator("select").select_option("2")
         hal = _dt.date(ycur, 10, 14); xmas = _dt.date(ycur, 12, 2)
         hal = hal + _dt.timedelta(days=(2 - hal.weekday()) % 7); xmas = xmas + _dt.timedelta(days=(2 - xmas.weekday()) % 7)  # miércoles
-        dr.locator("label.field", has_text="Halloween empieza").locator("input").fill(hal.isoformat())
-        dr.locator("label.field", has_text="Christmas empieza").locator("input").fill(xmas.isoformat())
+        todos = dr.locator(".ac-fila.small", has_text="Poner a todos").locator("input[type=date]")
+        for i, v in enumerate([hal, hal + _dt.timedelta(days=16), xmas, xmas + _dt.timedelta(days=16)]):
+            todos.nth(i).fill(v.isoformat()); todos.nth(i).dispatch_event("change")
+        check(dr.locator(".ac-tall-esp tbody tr").count() == 5 and dr.locator(".ac-tall-esp tbody tr").nth(4).locator("input[type=date]").first.input_value() == hal.isoformat(), "Halloween y Christmas: inicio, taller y fin por nivel (con «poner a todos»)")
+        dr.locator(".ac-tall-esp tbody tr").nth(1).locator("input[type=date]").nth(1).fill((hal + _dt.timedelta(days=6)).isoformat())  # L2: Halloween más corto
+        dr.locator(".ac-tall-esp tbody tr").nth(1).locator("select").first.select_option("arts")  # y empieza en Arts
         page.get_by_role("button", name="👁 Vista previa").click(); page.wait_for_timeout(400)
-        check(dr.locator(".ac-tall-prev tbody tr").count() == 5 and "Ningún día coinciden" in dr.locator(".ac-tall-prev").inner_text(), "vista previa: los 5 niveles sin coincidir en la misma aula")
+        check(dr.locator(".ac-tall-prev tbody tr").count() == 5 and "veces coinciden dos niveles" in dr.locator(".ac-tall-prev").inner_text(), "vista previa: los 5 niveles y aviso de aulas repetidas (L2 empieza Halloween en Arts como L1)")
         page.get_by_role("button", name="Generar", exact=True).click(); page.wait_for_timeout(400)
         page.locator(".overlay.modal-center").get_by_role("button", name="Seguir").click(); page.wait_for_timeout(1500)
         pl = [x for x in db(page, "ac_talleres_plan") if x["variante"] == "academia"]
-        check(len(pl) > 500 and len({(x["fecha"], x["taller"]) for x in pl}) == len(pl), "se genera la rotación de los 5 niveles y nunca coinciden dos en la misma aula")
+        check(len(pl) > 500, "se genera la rotación de los 5 niveles")
         check(any(x["unidad"].endswith("/H") for x in pl) and any(x["unidad"].endswith("/C") for x in pl), "con unidades de Halloween y Christmas")
+        h2 = sorted([x for x in pl if x["nivel"] == 2 and x["unidad"].endswith("/H")], key=lambda x: x["fecha"])
+        h1 = [x for x in pl if x["nivel"] == 1 and x["unidad"].endswith("/H")]
+        check(h2 and h2[0]["taller"] == "arts" and h2[-1]["fecha"] <= (hal + _dt.timedelta(days=6)).isoformat() and len(h1) > len(h2), "cada nivel con sus fechas y su taller de inicio en Halloween")
+        check(not [x for x in db(page, "ac_talleres_plan") if x["variante"] != "academia"], "Elvira no se genera si no se marca (se hace a mano)")
         check([c["edicion"] for c in db(page, "ac_talleres_config")] == [2], "se guarda la configuración con la edición")
         page.get_by_role("tab", name="Level 1", exact=True).click(); page.wait_for_timeout(500)
         page.locator(".ac-tall-unidades button.ac-tall-chip").first.click(); page.wait_for_timeout(400)

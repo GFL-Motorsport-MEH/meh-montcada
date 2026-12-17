@@ -308,22 +308,28 @@ export async function vistaTalleres(ctx, curso, rango) {
     const C = {
       edicion: sel([['1', 'Edición 1'], ['2', 'Edición 2']], String(conf?.edicion || (previo ? otraEd(previo.edicion) : 1)), {}),
       inicio: fecha(cfg0.inicio || inicioM), fin: fecha(cfg0.fin || finDef()),
-      halloween: fecha(cfg0.halloween || ''), christmas: fecha(cfg0.christmas || ''),
     };
     let pausas = cfg0.pausas || pausasDesdeMarcas(marcas, C.inicio.value || ini, C.fin.value || fin);
     const niveles = NIVELES.map((n) => { const a = cfg0.niveles?.find((x) => Number(x.nivel) === n) || prevNivel(n) || {};
-      return { nivel: n, genera: h('input', { type: 'checkbox', checked: true }), taller: sel(TALLERES.map(([k, l]) => [k, l]), a.taller || ORDEN[n - 1], {}), unidad: txt(String(a.unidad || 1), { style: 'width:60px' }),
-        h: txt(a.h || (n === 1 ? '12/H' : '14/H'), { style: 'width:70px' }), c: txt(a.c || (n === 1 ? '13/C' : '15/C'), { style: 'width:70px' }), ultima: txt(String(a.ultima || (n === 1 ? 15 : 13)), { style: 'width:60px' }) }; });
+      const base = a.taller || ORDEN[n - 1];
+      const selT = (v) => sel(TALLERES.map(([k, l]) => [k, l.split(' ')[0]]), v || base, {});
+      // de otro curso no se copian las fechas de Halloween y Christmas (cambian cada año); sí el taller con que empieza cada nivel
+      const delCurso = !!cfg0.niveles?.length;
+      return { nivel: n, genera: h('input', { type: 'checkbox', checked: true }), taller: sel(TALLERES.map(([k, l]) => [k, l]), base, {}), unidad: txt(String(a.unidad || 1), { style: 'width:60px' }),
+        h: txt(a.h || (n === 1 ? '12/H' : '14/H'), { style: 'width:70px' }), c: txt(a.c || (n === 1 ? '13/C' : '15/C'), { style: 'width:70px' }), ultima: txt(String(a.ultima || (n === 1 ? 15 : 13)), { style: 'width:60px' }),
+        h_ini: fecha(delCurso ? (a.h_ini || cfg0.halloween || '') : ''), h_fin: fecha(delCurso ? (a.h_fin || '') : ''), h_taller: selT(a.h_taller),
+        c_ini: fecha(delCurso ? (a.c_ini || cfg0.christmas || '') : ''), c_fin: fecha(delCurso ? (a.c_fin || '') : ''), c_taller: selT(a.c_taller) }; });
     const ex0 = cfg0.extraescolares?.[0] || previo?.config?.extraescolares?.[0] || { variante: 'elvira', nombre: 'Elvira Cuyàs', moverFestivo: true, niveles: NIVELES.map((n) => ({ nivel: n, dia: n - 1 })) };
-    const E = { incluir: h('input', { type: 'checkbox', checked: !!(cfg0.extraescolares?.length || !conf) }), desde: fecha(cfg0.extraescolares?.[0]?.desde || ''), hasta: fecha(cfg0.extraescolares?.[0]?.hasta || ''),
+    const E = { incluir: h('input', { type: 'checkbox', checked: false }), desde: fecha(cfg0.extraescolares?.[0]?.desde || ''), hasta: fecha(cfg0.extraescolares?.[0]?.hasta || ''),
       mover: h('input', { type: 'checkbox', checked: ex0.moverFestivo !== false }),
       cole: sel(colegios.map((c) => [c.id, c.nombre]), ex0.colegio_id || '', { vacio: '— No quitar días —' }),
       dias: NIVELES.map((n) => sel(DIAS, String(ex0.niveles?.find((x) => Number(x.nivel) === n)?.dia ?? n - 1), { vacio: '— No va —' })) };
     const cajaPausas = h('div'); const cajaFest = h('div', { class: 'small' }); const cajaPrev = h('div', { class: 'ac-tall-prev' });
     const leer = () => ({
-      inicio: C.inicio.value, fin: C.fin.value, halloween: C.halloween.value, christmas: C.christmas.value,
+      inicio: C.inicio.value, fin: C.fin.value,
       pausas: pausas.filter((p) => p.desde && p.hasta),
-      niveles: niveles.map((n) => ({ nivel: n.nivel, taller: n.taller.value, unidad: Number(n.unidad.value) || 1, h: n.h.value.trim(), c: n.c.value.trim(), ultima: Number(n.ultima.value) || null })),
+      niveles: niveles.map((n) => ({ nivel: n.nivel, taller: n.taller.value, unidad: Number(n.unidad.value) || 1, h: n.h.value.trim(), c: n.c.value.trim(), ultima: Number(n.ultima.value) || null,
+        h_ini: n.h_ini.value, h_fin: n.h_fin.value, h_taller: n.h_taller.value, c_ini: n.c_ini.value, c_fin: n.c_fin.value, c_taller: n.c_taller.value })),
       extraescolares: E.incluir.checked ? [{ variante: 'elvira', nombre: 'Elvira Cuyàs', desde: E.desde.value, hasta: E.hasta.value, moverFestivo: E.mover.checked, colegio_id: E.cole.value || null, niveles: NIVELES.map((n, i) => ({ nivel: n, dia: E.dias[i].value === '' ? null : Number(E.dias[i].value) })) }] : [],
     });
     const pintarFest = () => {
@@ -340,7 +346,9 @@ export async function vistaTalleres(ctx, curso, rango) {
     let resultado = null;
     const previsualizar = () => {
       const c = leer(); resultado = null;
-      const faltan = [!c.inicio && 'el comienzo de clases', !c.fin && 'el fin de clases', !c.halloween && 'cuándo empieza Halloween', !c.christmas && 'cuándo empieza Christmas'].filter(Boolean);
+      const sinH = c.niveles.filter((n) => !n.h_ini || !n.h_fin).map((n) => 'L' + n.nivel); const sinC = c.niveles.filter((n) => !n.c_ini || !n.c_fin).map((n) => 'L' + n.nivel);
+      const malos = c.niveles.filter((n) => (n.h_ini && n.h_fin && n.h_fin < n.h_ini) || (n.c_ini && n.c_fin && n.c_fin < n.c_ini)).map((n) => 'L' + n.nivel);
+      const faltan = [!c.inicio && 'el comienzo de clases', !c.fin && 'el fin de clases', sinH.length && `cuándo empieza y acaba Halloween (${sinH.join(', ')})`, sinC.length && `cuándo empieza y acaba Christmas (${sinC.join(', ')})`, malos.length && `revisar las fechas de Halloween/Christmas: el fin va antes del inicio (${malos.join(', ')})`].filter(Boolean);
       if (faltan.length) { clear(cajaPrev, h('div', { class: 'banner warn small' }, `Falta: ${faltan.join(', ')}.`)); return; }
       const tipo = clasificador(c, marcas); const bl = bloques(c, tipo);
       const filas = []; const asigs = new Map(); const resumen = [];
@@ -371,12 +379,17 @@ export async function vistaTalleres(ctx, curso, rango) {
       h('div', { class: 'form-section' }, h('h4', {}, '1. Curso y fechas'), campo('Edición de libros y materiales', C.edicion), campo('Comienzo de las clases', C.inicio), campo('Fin de clases (último día con taller)', C.fin)),
       h('div', { class: 'form-section' }, h('h4', {}, '2. Pausas: vacaciones y camps (la rotación se para)'), h('div', { class: 'small muted' }, 'Navidad, Semana Santa… Los días de camp o vacaciones marcados en el calendario también paran aunque no estén aquí.'), cajaPausas),
       h('div', { class: 'form-section' }, h('h4', {}, '3. Festivos (el taller se da por hecho)'), cajaFest),
-      h('div', { class: 'form-section' }, h('h4', {}, '4. Halloween y Christmas'), campo('Halloween empieza el', C.halloween), campo('Christmas empieza el', C.christmas)),
+      h('div', { class: 'form-section' }, h('h4', {}, '4. Halloween y Christmas (cada nivel)'),
+        h('div', { class: 'small muted' }, 'No duran siempre lo mismo: para cada nivel, el día en que empieza, el taller con el que empieza y el día en que acaba. Dentro, la rotación es la de siempre (un taller por bloque). Mientras dura, la unidad normal se para y luego sigue donde estaba.'),
+        h('div', { class: 'ac-fila small' }, 'Poner a todos: ',
+          ...[['h_ini', 'Halloween empieza'], ['h_fin', 'acaba'], ['c_ini', 'Christmas empieza'], ['c_fin', 'acaba']].map(([k, l]) => h('label', {}, `${l} `, fecha('', { onchange: (e) => { if (e.target.value) niveles.forEach((n) => { n[k].value = e.target.value; }); } })))),
+        h('table', { class: 'ac-tall-tabla ac-tall-esp' }, h('thead', {}, h('tr', {}, h('th', {}, 'Nivel'), h('th', { colspan: 3 }, '🎃 Halloween: empieza · taller · acaba'), h('th', { colspan: 3 }, '🎄 Christmas: empieza · taller · acaba'))),
+          h('tbody', {}, niveles.map((n) => h('tr', {}, h('td', {}, `Level ${n.nivel}`), h('td', {}, n.h_ini), h('td', {}, n.h_taller), h('td', {}, n.h_fin), h('td', {}, n.c_ini), h('td', {}, n.c_taller), h('td', {}, n.c_fin)))))),
       h('div', { class: 'form-section' }, h('h4', {}, '5. Niveles'),
         h('table', { class: 'ac-tall-tabla' }, h('thead', {}, h('tr', {}, ['Generar', 'Nivel', 'Empieza en el taller', 'Unidad inicial', 'Unidad Halloween', 'Unidad Christmas', 'Última unidad del libro'].map((t) => h('th', {}, t)))),
           h('tbody', {}, niveles.map((n) => h('tr', {}, h('td', {}, n.genera), h('td', {}, `Level ${n.nivel}`), h('td', {}, n.taller), h('td', {}, n.unidad), h('td', {}, n.h), h('td', {}, n.c), h('td', {}, n.ultima)))))),
-      h('div', { class: 'form-section' }, h('h4', {}, '6. Extraescolar Elvira Cuyàs'), h('label', { class: 'small' }, E.incluir, ' Generarla también'),
-        h('div', { class: 'small muted' }, 'Cada nivel va un día fijo y hace el taller y la unidad del bloque lunes–martes de esa semana en la academia.'),
+      h('div', { class: 'form-section' }, h('h4', {}, '6. Extraescolar Elvira Cuyàs (opcional)'), h('label', { class: 'small' }, E.incluir, ' Proponer también su calendario (sustituye el que haya)'),
+        h('div', { class: 'small muted' }, 'El de Elvira se hace a mano. Si lo marcas, propone una base: L1 lunes, L2 martes, L3 miércoles, L4 jueves y L5 viernes, con el mismo taller que hace la academia esa semana (el del bloque lunes–martes), así que hay unidades que no se hacen. Después se ajusta a mano en la vista Elvira. Si no lo marcas, el de Elvira no se toca.'),
         campo('Empieza el', E.desde), campo('Acaba el (vacío = fin de clases)', E.hasta), campo('Quitar los días sin cole de', E.cole),
         h('label', { class: 'small' }, E.mover, ' Si el día cae en festivo, pasarlo al día siguiente (si es del mismo bloque)'),
         h('div', { class: 'ac-fila' }, NIVELES.map((n, i) => h('label', { class: 'small' }, `L${n}: `, E.dias[i])))),

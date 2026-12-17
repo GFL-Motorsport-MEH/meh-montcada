@@ -51,34 +51,63 @@ const numerosEspeciales = (nc) => new Set([nc.h, nc.c].map((x) => parseInt(x, 10
 export function siguienteUnidad(nc, n) { const esp = numerosEspeciales(nc); let x = n + 1; while (esp.has(x)) x++; return x; }
 const baseDe = (nc) => Math.max(0, ORDEN.indexOf(nc.taller));
 export const posDe = (nc, taller) => (ORDEN.indexOf(taller) - baseDe(nc) + 5) % 5;
-// bloque (índice) en que empieza cada unidad especial: el primero que cuenta y acaba en la fecha indicada o después
-export function iniciosEspeciales(cfg, bl, nc) {
-  return [[nc.h, cfg.halloween], [nc.c, cfg.christmas]].filter(([l, f]) => l && f).map(([l, f]) => ({ l, f, i: bl.findIndex((b) => b.consume && b.hasta >= f) }));
+// Unidades especiales (Halloween /H, Christmas /C) de un nivel: no duran siempre lo mismo. Para cada nivel se indica el día en que
+// empiezan, el taller con el que empiezan y el día en que acaban; dentro, la rotación es la de siempre (un taller por bloque).
+// Mientras dura, la unidad normal se queda en pausa y al acabar sigue donde estaba.
+// Datos por nivel: h, c (nombre de la unidad: 12/H…), h_ini, h_fin, h_taller, c_ini, c_fin, c_taller.
+// Compatibilidad: sin fecha por nivel se usa cfg.halloween / cfg.christmas, sin taller el taller base y sin fin 5 bloques.
+export function periodosEspeciales(cfg, bl, nc) {
+  const out = [];
+  for (const [l, ini, fin, t] of [[nc.h, nc.h_ini || cfg.halloween, nc.h_fin, nc.h_taller], [nc.c, nc.c_ini || cfg.christmas, nc.c_fin, nc.c_taller]]) {
+    if (!l || !ini) continue;
+    const iIni = bl.findIndex((b) => b.consume && b.hasta >= ini);
+    if (iIni < 0) continue;
+    let iFin;
+    if (fin) { iFin = -1; bl.forEach((b, i) => { if (b.desde <= fin) iFin = i; }); }
+    else { let n = 0; iFin = iIni; for (let i = iIni; i < bl.length && n < 5; i++) if (bl[i].consume) { n++; iFin = i; } }
+    if (iFin < iIni) continue;
+    out.push({ l, ini, fin, iIni, iFin, taller: ORDEN.includes(t) ? t : ORDEN[baseDe(nc)] });
+  }
+  return out;
 }
+// (nombre antiguo, lo usa la vista previa)
+export const iniciosEspeciales = (cfg, bl, nc) => periodosEspeciales(cfg, bl, nc).map((p) => ({ ...p, i: p.iIni }));
 
-// filas {fecha, nivel, taller, unidad} de un nivel desde el bloque «desde» con el «estado» dado (por defecto, el de inicio)
+// filas {fecha, nivel, taller, unidad} de un nivel desde el bloque «desde».
+// estado (opcional): { reg: {u, pos} (siguiente bloque de la unidad normal), cambio: {bi, taller, unidad} (un cambio a mano en el bloque bi) }
 // asignacion (opcional): Map que se rellena con bloque → { taller, unidad } (también los bloques de festivo, sin filas)
 export function generarNivel(cfg, bl, nc, { desde = 0, estado, asignacion } = {}) {
   const base = baseDe(nc);
-  const st = estado ? { reg: { ...estado.reg }, esp: estado.esp ? { ...estado.esp } : null, hechos: new Set(estado.hechos || []) }
-    : { reg: { u: Number(nc.unidad) || 1, pos: 0 }, esp: null, hechos: new Set() };
-  const esps = iniciosEspeciales(cfg, bl, nc);
+  const reg = estado?.reg ? { ...estado.reg } : { u: Number(nc.unidad) || 1, pos: 0 };
+  const cambio = estado?.cambio || null;
+  const periodos = periodosEspeciales(cfg, bl, nc);
+  const cuenta = []; let n = 0; for (let i = 0; i < bl.length; i++) { cuenta.push(n); if (bl[i].consume) n++; } // bloques que cuentan antes de i
   const filas = [];
   for (let i = desde; i < bl.length; i++) {
     const b = bl[i]; if (!b.consume) continue;
-    if (!st.esp) { const e = esps.find((x) => x.i === i && !st.hechos.has(x.l)); if (e) st.esp = { l: e.l, pos: 0 }; }
-    const cur = st.esp || st.reg;
-    const taller = ORDEN[(base + cur.pos) % 5]; const unidad = st.esp ? st.esp.l : String(st.reg.u);
+    let taller; let unidad;
+    const forzarNormal = cambio && !esEspecial(cambio.unidad) && i === cambio.bi;
+    const p = forzarNormal ? null : periodos.find((x) => i >= x.iIni && i <= x.iFin);
+    if (p) {
+      // dentro de Halloween/Christmas: rota desde su taller de inicio (o desde el cambio a mano, si lo hay en este periodo)
+      const desdeCambio = cambio && esEspecial(cambio.unidad) && cambio.unidad === p.l && cambio.bi >= p.iIni && cambio.bi <= i;
+      const t0 = desdeCambio ? cambio.taller : p.taller; const i0 = desdeCambio ? cambio.bi : p.iIni;
+      taller = ORDEN[(ORDEN.indexOf(t0) + cuenta[i] - cuenta[i0]) % 5]; unidad = p.l;
+    } else {
+      taller = ORDEN[(base + reg.pos) % 5]; unidad = String(reg.u);
+      reg.pos++;
+      if (reg.pos >= 5) { reg.u = siguienteUnidad(nc, reg.u); reg.pos = 0; }
+    }
     for (const f of b.clase) filas.push({ fecha: f, nivel: nc.nivel, taller, unidad, bloque: i });
     asignacion?.set(i, { taller, unidad });
-    cur.pos++;
-    if (cur.pos >= 5) { if (st.esp) { st.hechos.add(st.esp.l); st.esp = null; } else { st.reg.u = siguienteUnidad(nc, st.reg.u); st.reg.pos = 0; } }
   }
   return filas;
 }
 
-// extraescolar en un colegio (Elvira): cada nivel va un día fijo de la semana y hace el taller y la unidad del bloque lunes–martes
-// de esa semana en la academia (aunque ese bloque haya sido festivo); si ese bloque no contó (vacaciones), el del propio día.
+// extraescolar en un colegio (Elvira, calendario hecho a mano: esto es solo una propuesta): cada nivel va un día fijo de la semana
+// (L1 lunes … L5 viernes) y hace el mismo taller que la academia esa semana: el del bloque lunes–martes (aunque haya sido festivo;
+// si ese bloque no contó, el del propio día), con su unidad. Como solo va un día por semana, hay unidades que no se hacen.
+// Después se ajusta a mano (festivos, días sin cole, cambios de día).
 // asignaciones: Map nivel → Map bloque → {taller, unidad} (de generarNivel). sinCole: fechas sin cole en ese colegio.
 // moverFestivo: si el día cae en festivo, pasa al día siguiente si es del mismo bloque y hay clase.
 export function generarExtraescolar(cfg, bl, tipo, asignaciones, ex, sinCole = new Set()) {
@@ -102,24 +131,24 @@ export function generarExtraescolar(cfg, bl, tipo, asignaciones, ex, sinCole = n
 }
 
 // un cambio a mano en un día: el nivel pasa a «taller»/«unidad» desde esa fecha y la rotación sigue desde ahí hasta el final.
+// Si la unidad es de Halloween/Christmas, ese periodo sigue rotando desde ese taller hasta su fin y luego vuelve la unidad normal.
 // plan: filas actuales de ese nivel (academia). Devuelve { filas (nuevas, desde la fecha), error }.
 export function recalcularDesde(cfg, bl, nc, plan, fecha, taller, unidad, { asignacion } = {}) {
   const bi = bl.findIndex((b) => b.dias.includes(fecha) || b.desde > fecha);
   if (bi < 0) return { error: 'Esa fecha está fuera del curso de talleres.' };
   unidad = String(unidad || '').trim();
-  const pos = posDe(nc, taller);
-  const esps = iniciosEspeciales(cfg, bl, nc);
-  const hechos = esps.filter((e) => e.i >= 0 && e.i < bi).map((e) => e.l);
   let estado;
   if (esEspecial(unidad)) {
+    const p = periodosEspeciales(cfg, bl, nc).find((x) => x.l === unidad && bi >= x.iIni && bi <= x.iFin);
+    if (!p) return { error: `Ese día no está dentro de las fechas de la unidad ${unidad} de este nivel. Cámbialas en «Generar calendario de talleres» o cambia solo este día.` };
     const prev = plan.filter((r) => r.fecha < fecha && !esEspecial(r.unidad) && r.unidad).sort((a, b) => a.fecha.localeCompare(b.fecha)).at(-1);
     let reg = { u: Number(nc.unidad) || 1, pos: 0 };
-    if (prev) { const p = posDe(nc, prev.taller) + 1; reg = p >= 5 ? { u: siguienteUnidad(nc, Number(prev.unidad)), pos: 0 } : { u: Number(prev.unidad), pos: p }; }
-    estado = { reg, esp: { l: unidad, pos }, hechos: hechos.filter((l) => l !== unidad) };
+    if (prev) { const q = posDe(nc, prev.taller) + 1; reg = q >= 5 ? { u: siguienteUnidad(nc, Number(prev.unidad)), pos: 0 } : { u: Number(prev.unidad), pos: q }; }
+    estado = { reg, cambio: { bi, taller, unidad } };
   } else {
     const u = Number(unidad);
     if (!Number.isInteger(u) || u < 1) return { error: 'Para recalcular, la unidad tiene que ser un número (o una unidad especial /H o /C).' };
-    estado = { reg: { u, pos }, esp: null, hechos };
+    estado = { reg: { u, pos: posDe(nc, taller) }, cambio: { bi, taller, unidad } };
   }
   const filas = generarNivel(cfg, bl, nc, { desde: bi, estado, asignacion }).filter((r) => r.fecha >= fecha);
   return { filas };
