@@ -230,8 +230,11 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     return h('div', { class: 'ac-cum-semana ac-ag-sem' }, DIAS.map((nombre, i) => {
       const f = suma(l0, i); const its = itemsDe(f);
       const col = h('section', { class: 'ac-cum-dia' + (i >= 5 ? ' finde' : '') + (f === hoy ? ' hoy' : ''), 'aria-label': `${nombre} ${corto(f)}` },
-        h('header', { class: 'ac-cum-cab ac-ag-cab', onclick: () => dia(f) }, h('span', { class: 'ac-cum-dsem' }, nombre.slice(0, 3)), h('span', { class: 'ac-cum-num' }, String(aD(f).getDate())), h('span', { class: 'ac-cum-mes' }, MESES[aD(f).getMonth()].slice(0, 3)),
-          marcasDe(f).length ? h('span', { class: 'ac-ag-marcas' }, marcasDe(f).map(pildora)) : null),
+        h('header', { class: 'ac-cum-cab ac-ag-cab', onclick: () => dia(f) },
+          // primera línea: fecha + camps, fun days y eventos; segunda línea: solo los festivos
+          h('div', { class: 'ac-ag-l1' }, h('span', { class: 'ac-cum-dsem' }, nombre.slice(0, 3)), h('span', { class: 'ac-cum-num' }, String(aD(f).getDate())), h('span', { class: 'ac-cum-mes' }, MESES[aD(f).getMonth()].slice(0, 3)),
+            marcasDe(f).filter((m) => !m.cierra).map(pildora)),
+          marcasDe(f).some((m) => m.cierra) ? h('div', { class: 'ac-ag-l2' }, marcasDe(f).filter((m) => m.cierra).map(pildora)) : null),
         its.map(tarjeta), !its.length ? h('div', { class: 'ac-cum-vacio' }, '·') : null, nuevoEn(f));
       soltable(col, f); return col;
     }));
