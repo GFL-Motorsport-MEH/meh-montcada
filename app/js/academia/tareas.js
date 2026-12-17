@@ -6,7 +6,7 @@ import { h, clear, cargando, toast, confirmar, hoyISO, normalizar } from '../ui.
 import * as api from './api.js';
 import { cabecera, refrescar, colorDe, iniciales } from './kit.js';
 import { renderMejoras } from './mejoras.js';
-import { renderAgenda } from './agenda.js';
+import { renderAgenda, siguienteRep, REP_TXT } from './agenda.js';
 import { renderReuniones, abrirReunion, llevarAReunion, nombreReunion, proxima, fechaCorta as fechaReu } from './reuniones.js';
 
 const PRIO = ['Normal', 'Importante', 'Urgente'];
@@ -152,7 +152,9 @@ async function renderLista(view, ctx, conmutador) {
       }
       if (estado === 'hecha' && t.repite) {
         const base = t.vence && t.vence > hoy ? t.vence : hoy;
-        await api.ins('ac_tareas', { titulo: t.titulo, notas: t.notas, items: (t.items || []).map((i) => ({ ...i, ok: false })), vence: t.repite === 'semanal' ? sumarDias(base, 7) : sumarMes(base),
+        const sig = siguienteRep(base, t.repite);
+        if (t.repite_hasta && sig > t.repite_hasta) { toast('Hecha. Era la última repetición.'); recargar(); return; }
+        await api.ins('ac_tareas', { titulo: t.titulo, notas: t.notas, items: (t.items || []).map((i) => ({ ...i, ok: false })), vence: sig, repite_hasta: t.repite_hasta || null,
           prioridad: t.prioridad, etiqueta: t.etiqueta, asignado_a: t.asignado_a, responsable: t.responsable, area: t.area, repite: t.repite, origen: t.origen });
         toast('Hecha. Se ha creado la siguiente repetición.'); recargar(); return;
       }
@@ -225,7 +227,8 @@ async function renderLista(view, ctx, conmutador) {
         h('input', { type: 'date', value: t.vence || '', disabled: dis, 'aria-label': 'Fecha límite', class: g === 'venc' ? 'venc' : g === 'hoy' ? 'hoy' : '', onchange: (e) => guardar(t, { vence: e.target.value || null }) }),
         g === 'venc' ? h('span', { class: 'ac-aviso' }, 'Vencida') : g === 'hoy' ? h('span', { class: 'ac-aviso hoy' }, 'Hoy') : null,
         sel(PRIO.map((p, i) => [String(i), p]), String(t.prioridad), { disabled: dis, 'aria-label': 'Prioridad', onchange: (e) => guardar(t, { prioridad: Number(e.target.value) }) }),
-        sel([['', 'No se repite'], ['semanal', 'Cada semana'], ['mensual', 'Cada mes']], t.repite || '', { disabled: dis, 'aria-label': 'Repetición', onchange: (e) => guardar(t, { repite: e.target.value || null }) }),
+        sel([['', 'No se repite'], ...Object.entries(REP_TXT).map(([k, l]) => [k, l[0].toUpperCase() + l.slice(1)])], t.repite || '', { disabled: dis, 'aria-label': 'Repetición', onchange: (e) => guardar(t, { repite: e.target.value || null, ...(e.target.value ? {} : { repite_hasta: null }) }) }),
+        t.repite ? h('input', { type: 'date', value: t.repite_hasta || '', disabled: dis, 'aria-label': 'Repetir hasta', title: 'Repetir hasta (opcional)', onchange: (e) => guardar(t, { repite_hasta: e.target.value || null }) }) : null,
         h('input', { type: 'text', class: 'ac-etq', value: t.etiqueta || '', placeholder: 'Etiqueta', disabled: dis, 'aria-label': 'Etiqueta', onchange: (e) => guardar(t, { etiqueta: e.target.value.trim() || null }) }),
         enReunion(t),
         dis ? null : reunionSel(t),
@@ -266,7 +269,7 @@ async function renderLista(view, ctx, conmutador) {
       h('button', { type: 'button', class: 'ac-ver', title: 'Ver la tarea completa', 'aria-label': 'Ver la tarea completa', onclick: () => { abiertas.add(t.id); pintar(); } }, 'Ver ▾'),
       h('span', { class: 'ac-res-meta' },
         its.length ? h('span', { class: 'muted', title: 'Lista de comprobación' }, `${its.filter((i) => i.ok).length}/${its.length}`) : null,
-        t.repite ? h('span', { class: 'muted', title: 'Se repite' }, '↻ ' + (t.repite === 'semanal' ? 'semanal' : 'mensual')) : null,
+        t.repite ? h('span', { class: 'muted', title: 'Se repite' }, '↻ ' + (REP_TXT[t.repite] || t.repite) + (t.repite_hasta ? ' hasta ' + fechaCorta(t.repite_hasta) : '')) : null,
         h('span', { class: 'ac-chip', style: `--c:${COL_AREA[t.area] || '#666'}` }, AREAS[t.area] || t.area),
         fr ? h('span', { class: `ac-fecha${g === 'venc' ? ' venc' : g === 'hoy' ? ' hoy' : ''}` }, fr) : null,
         t.created_at ? h('span', { class: 'ac-reg muted', title: `Registrada el ${registroLargo(t.created_at)}${uPor.get(t.created_by) ? ' por ' + (uPor.get(t.created_by).nombre || uPor.get(t.created_by).email) : ''}` }, '🕓 ' + registroCorto(t.created_at)) : null,
@@ -432,6 +435,6 @@ function leyenda(areasPropias, miNombre) {
       p('Quién ve qué.', areasPropias.some((a) => AREAS_DINERO.includes(a)) ? 'Contabilidad y Domiciliaciones y pagos solo las ven las personas con permiso de dinero; quien no lo tiene no las ve ni se le pueden asignar.' : 'Tu usuario no tiene permiso de dinero, por eso no ves las áreas Contabilidad ni Domiciliaciones y pagos.'),
       p('Cambios en domiciliaciones y pagos.', 'Apunta aquí cada cambio antes de generar la remesa (alta, baja, cuota nueva, cuenta nueva, pago por Visa o transferencia) y márcalo como hecho cuando esté aplicado en Pagos/Remesas. No escribas IBAN: están en la ficha del alumno.'),
       p('Fechas y prioridad.', `Fecha en rojo, vencida. Los contadores de arriba filtran al hacer clic. La franja izquierda indica prioridad: ámbar importante, rojo urgente. «${miNombre}» filtra lo tuyo; «Sin asignar», lo que nadie lleva.`),
-      p('Se repite.', 'Si una tarea es semanal o mensual, al marcarla como hecha se crea sola la siguiente.'),
+      p('Se repite.', 'Una tarea puede repetirse cada día laborable, semana, mes o año, con fecha de fin opcional. Al marcarla como hecha se crea sola la siguiente (la Agenda enseña las próximas).'),
       p('Etiqueta «Keep: …».', 'Tareas importadas de Google Keep: la etiqueta indica de qué nota venían.')));
 }

@@ -29,6 +29,15 @@ const lunes = (s) => suma(s, -dsem(s));
 const corto = (s) => `${aD(s).getDate()} ${MESES[aD(s).getMonth()].slice(0, 3)}`;
 const largo = (s) => `${DIAS[dsem(s)]} ${aD(s).getDate()} de ${MESES[aD(s).getMonth()]}`;
 
+// siguiente fecha de una tarea periódica: diaria = siguiente día laborable
+export const REP_TXT = { diaria: 'cada día laborable', semanal: 'cada semana', mensual: 'cada mes', anual: 'cada año' };
+export function siguienteRep(f, rep) {
+  if (rep === 'semanal') return suma(f, 7);
+  if (rep === 'mensual') return sumaMes(f, 1);
+  if (rep === 'anual') return sumaMes(f, 12);
+  let n = suma(f, 1); while (dsem(n) >= 5) n = suma(n, 1);
+  return n;
+}
 const S = { vista: 'mes', ref: null, off: [], nuevoF: null, cargado: false };
 function cargaS() {
   const g = leerV('agenda.S', {}) || {};
@@ -84,9 +93,10 @@ export async function renderAgenda(view, ctx, { conmutador, irTarea, irReunion }
   // próximas repeticiones (solo se ven, se crean al marcar hecha la anterior)
   if (activo('rep')) {
     pendientes.filter((t) => t.repite && t.vence && visibleT(t)).forEach((t) => {
-      let f = t.vence; const max = t.repite === 'semanal' ? 12 : 4;
+      let f = t.vence; const max = { diaria: 10, semanal: 12, mensual: 4, anual: 1 }[t.repite] || 4;
       for (let i = 0; i < max; i++) {
-        f = t.repite === 'semanal' ? suma(f, 7) : sumaMes(f, 1);
+        f = siguienteRep(f, t.repite);
+        if (t.repite_hasta && f > t.repite_hasta) break;
         poner(f, { k: 'fantasma', ord: 6, t, color: colorDe(nombreQuien(t)), ico: '🔁', txt: t.titulo, sig: sigQuien(t), nombre: nombreQuien(t), tip: `Próxima repetición de «${t.titulo}» (${t.repite}). Se crea al marcar la anterior como hecha.` });
       }
     });
@@ -180,15 +190,16 @@ export async function renderAgenda(view, ctx, { conmutador, irTarea, irReunion }
     const tit = h('input', { type: 'text', placeholder: 'Qué hay que hacer… (Enter para añadir)', 'aria-label': 'Título', class: 'ac-tarea-nueva' });
     const res = h('select', { 'aria-label': 'Responsable' }, [h('option', { value: '' }, 'Sin asignar'), ...personas.map((u) => h('option', { value: u.id, selected: u.id === yo.id }, `${siglasDe(u)} · ${u.nombre || u.email}`))]);
     const fec = h('input', { type: 'date', value: S.nuevoF === 'sin' ? '' : S.nuevoF, 'aria-label': 'Fecha (vacía = tarea general)' });
-    const rep = h('select', { 'aria-label': 'Repetición' }, [['', 'No se repite'], ['semanal', '🔁 Cada semana'], ['mensual', '🔁 Cada mes']].map(([v, l]) => h('option', { value: v }, l)));
+    const rep = h('select', { 'aria-label': 'Repetición' }, [['', 'No se repite'], ...Object.entries(REP_TXT).map(([k, l]) => [k, '🔁 ' + l[0].toUpperCase() + l.slice(1)])].map(([v, l]) => h('option', { value: v }, l)));
+    const fin = h('input', { type: 'date', 'aria-label': 'Repetir hasta (opcional)', title: 'Repetir hasta (opcional)' });
     const are = h('select', { 'aria-label': 'Área' }, areasPropias.map((a) => h('option', { value: a }, `${AREA_ICO[a]} ${AREAS[a]}`)));
     async function crear() {
       if (!tit.value.trim()) return;
-      try { await api.ins('ac_tareas', { titulo: tit.value.trim(), area: are.value, vence: fec.value || null, repite: rep.value || null, asignado_a: res.value || null }); S.nuevoF = null; recargar(); } catch (ex) { toast(ex.message, 'error'); }
+      try { await api.ins('ac_tareas', { titulo: tit.value.trim(), area: are.value, vence: fec.value || null, repite: rep.value || null, repite_hasta: rep.value && fin.value ? fin.value : null, asignado_a: res.value || null }); S.nuevoF = null; recargar(); } catch (ex) { toast(ex.message, 'error'); }
     }
     tit.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
     setTimeout(() => tit.focus(), 0);
-    return h('div', { class: 'ac-nueva ac-ag-nueva' }, tit, res, fec, rep, are, h('button', { class: 'btn primary', type: 'button', onclick: crear }, 'Añadir'), h('button', { class: 'btn', type: 'button', onclick: () => { S.nuevoF = null; pintar(); } }, 'Cancelar'),
+    return h('div', { class: 'ac-nueva ac-ag-nueva' }, tit, res, fec, rep, fin, are, h('button', { class: 'btn primary', type: 'button', onclick: crear }, 'Añadir'), h('button', { class: 'btn', type: 'button', onclick: () => { S.nuevoF = null; pintar(); } }, 'Cancelar'),
       h('small', { class: 'muted' }, 'Sin fecha = tarea general (va a la bandeja).'));
   }
 
@@ -252,7 +263,7 @@ export async function renderAgenda(view, ctx, { conmutador, irTarea, irReunion }
       h('p', { class: 'small muted' }, editor ? 'Arrastra una a un día para darle fecha (te pedirá confirmar).' : ''),
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => { S.nuevoF = 'sin'; pintar(); } }, '＋ Tarea general') : null,
       h('h4', {}, '🔁 Periódicas', h('span', { class: 'ac-ag-n' }, String(periodicas.length))),
-      periodicas.length ? periodicas.map((t) => fila(t, `${t.repite === 'semanal' ? 'cada semana' : 'cada mes'} · ${ordenP(t)}`)) : h('p', { class: 'small muted' }, 'Ninguna.'));
+      periodicas.length ? periodicas.map((t) => fila(t, `${REP_TXT[t.repite]}${t.repite_hasta ? ' hasta ' + corto(t.repite_hasta) : ''} · ${ordenP(t)}`)) : h('p', { class: 'small muted' }, 'Ninguna.'));
   }
 
   const cuerpo = h('div', { class: 'ac-ag-cuerpo' });
