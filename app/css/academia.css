@@ -1158,3 +1158,11 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 .ac-ag-punto { font: inherit; font-size: 12.5px; padding: 4px 8px; margin-left: 14px; border: 1px dashed var(--border); border-radius: 6px; background: transparent; color: inherit; }
 .ac-ag-tema.fijo .ac-ag-tl input[type=text] { font-weight: 600; }
 .ac-ag-punto { box-sizing: border-box; width: calc(100% - 14px); }
+/* semana: el mismo fondo que los días con cumpleaños del calendario */
+.ac-ag-sem .ac-cum-dia, .ac-ag-sem .ac-cum-dia.finde { background: color-mix(in oklab, #f6c453 12%, var(--surface)); border-color: var(--border); }
+:root[data-theme="dark"] .ac-ag-sem .ac-cum-dia { background: color-mix(in oklab, #f6c453 12%, var(--surface)); border-color: var(--border); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ac-ag-sem .ac-cum-dia { background: color-mix(in oklab, #f6c453 12%, var(--surface)); border-color: var(--border); } }
+.ac-ag-tlist { display: flex; flex-direction: column; gap: 4px; }
+.ac-ag-tli { display: flex; align-items: center; gap: 6px; }
+.ac-ag-tli input { flex: 1; min-width: 0; font: inherit; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: inherit; }
+.ac-ag-tbul { color: var(--text-muted); }

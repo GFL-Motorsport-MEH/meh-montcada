@@ -1197,7 +1197,8 @@ try:
         page.keyboard.press("Escape"); page.wait_for_timeout(200)
         page.locator(".ac-cum-barra button", has_text="Reunión").click(); page.wait_for_timeout(200)
         page.locator("input[aria-label='Título de la reunión']").fill("Reunión con temas")
-        page.locator("textarea[aria-label='Temas a tratar']").fill("Horarios\n- Material")
+        page.locator("input[aria-label='Tema a tratar']").first.fill("Horarios"); page.keyboard.press("Enter"); page.wait_for_timeout(100)
+        page.locator("input[aria-label='Tema a tratar']").nth(1).fill("Material")
         page.locator(".ac-ag-ficha button", has_text="Crear reunión").click(); page.wait_for_timeout(500)
         rt = [r for r in db(page, "ac_reuniones") if r.get("titulo") == "Reunión con temas"]
         check(len(rt) == 1 and sorted(t["texto"] for t in db(page, "ac_reunion_temas") if t["reunion_id"] == rt[0]["id"]) == ["Horarios", "Material"], "Agenda: los temas se añaden al crear la reunión")

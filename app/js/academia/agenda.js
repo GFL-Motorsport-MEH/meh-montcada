@@ -280,12 +280,21 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function crearReu(c) {
     const ti = h('input', { type: 'text', placeholder: 'Reunión con… / de qué es', 'aria-label': 'Título de la reunión' });
     const fe = h('input', { type: 'date', value: c.fecha || hoy, 'aria-label': 'Fecha de la reunión' });
-    const tms = h('textarea', { rows: 6, placeholder: 'Un tema por línea (opcional)', 'aria-label': 'Temas a tratar' });
+    // temas a tratar en forma de lista: una fila por tema; Enter crea la siguiente
+    const tms = h('div', { class: 'ac-ag-tlist' });
+    const filaTema = (valor = '') => {
+      const i = h('input', { type: 'text', value: valor, placeholder: 'Tema a tratar…', 'aria-label': 'Tema a tratar' });
+      const f = h('div', { class: 'ac-ag-tli' }, h('span', { class: 'ac-ag-tbul' }, '•'), i,
+        h('button', { class: 'ac-x', type: 'button', title: 'Quitar este tema', 'aria-label': 'Quitar este tema', onclick: () => { f.remove(); if (!tms.children.length) filaTema(); } }, '✕'));
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (i.value.trim()) { const sig = f.nextElementSibling?.querySelector('input'); if (sig) sig.focus(); else filaTema().focus(); } } });
+      tms.append(f); return i;
+    };
+    filaTema();
     const crear = async () => {
       if (!ti.value.trim() || !fe.value) { ti.focus(); return; }
       try {
         const r0 = await api.ins('ac_reuniones', { tipo: 'otra', titulo: ti.value.trim(), fecha: fe.value }); reuniones.push(r0);
-        const lineas = tms.value.split('\n').map((x) => x.replace(/^[-•*\s]+/, '').trim()).filter(Boolean);
+        const lineas = [...tms.querySelectorAll('input')].map((x) => x.value.trim()).filter(Boolean);
         for (const [i, texto] of lineas.entries()) temas.push(await api.ins('ac_reunion_temas', { reunion_id: r0.id, texto, orden: i + 1 }));
         S.crear = null; S.ref = fe.value; elegir({ k: 'reu', tipo: 'otra', fecha: r0.fecha, id: r0.id });
       } catch (ex) { err(ex); }
@@ -294,7 +303,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     setTimeout(() => ti.focus(), 0);
     return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Nueva reunión', style: `--c:${REU.otra.c}` }, cabLat('🤝 Nueva reunión', 'Nueva reunión'),
       h('label', { class: 'ac-ag-fc' }, h('small', {}, 'Título'), ti), h('label', { class: 'ac-ag-fc' }, h('small', {}, 'Fecha'), fe),
-      h('label', { class: 'ac-ag-fc' }, h('small', {}, 'Temas a tratar'), tms),
+      h('div', { class: 'ac-ag-fc' }, h('small', {}, 'Temas a tratar'), tms, h('button', { class: 'btn small ghost', type: 'button', style: 'align-self:flex-start', onclick: () => filaTema().focus() }, '＋ Añadir tema')),
       h('small', { class: 'muted' }, 'Coordinación (lunes) y Profesoras (martes) ya salen solas. Al crearla se abre debajo del calendario para apuntar los temas.'),
       h('div', { class: 'ac-ag-fpie' }, h('button', { class: 'btn', type: 'button', onclick: () => { S.crear = null; pintar(); } }, 'Cancelar'), h('button', { class: 'btn primary', type: 'button', onclick: crear }, 'Crear reunión')));
   }
