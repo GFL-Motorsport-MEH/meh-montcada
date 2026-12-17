@@ -3,6 +3,7 @@
 import { h, clear, cargando, toast, confirmar, hoyISO } from '../ui.js';
 import * as api from './api.js';
 import { cabecera, refrescar, avatarDe } from './kit.js';
+import { eventosParaTareas, eventosPorDia, puntosEventos, tituloEventos, tarjetaMisEventos } from './eventos.js';
 
 const TIPOS = { coordinacion: { nombre: 'Coordinación', dia: 1, sub: 'lunes', color: '#7a3fc0' }, profesoras: { nombre: 'Profesoras', dia: 2, sub: 'martes', color: '#0f8b8d' }, otra: { nombre: 'Otras reuniones', color: '#c26d1a' } };
 const AREAS = { aca: 'Académica', centro: 'Centro', conta: 'Contabilidad', pagos: 'Domiciliaciones y pagos' };
@@ -38,7 +39,11 @@ export const nombreReunion = (tipo) => TIPOS[tipo]?.nombre || 'Reunión';
 
 export async function renderReuniones(view, ctx, { conmutador, verTarea } = {}) {
   clear(view, cargando());
-  const [reuniones, temas, tareas, usuarios] = await Promise.all([api.reuniones(), api.temas(), api.tareas(), api.usuarios().catch(() => [])]);
+  const curso = ctx.cursoActual?.();
+  const [reuniones, temas, tareas, usuarios, eventosCal] = await Promise.all([api.reuniones(), api.temas(), api.tareas(), api.usuarios().catch(() => []), curso ? api.calendarioEventos(curso.id).catch(() => []) : []]);
+  // del calendario global solo llegan aquí los eventos marcados «en Reuniones y Tareas» (no al revés: las reuniones no van al global salvo que se marque)
+  const evDia = eventosPorDia(eventosParaTareas(eventosCal));
+  const eventoDeReunion = (r) => (r ? eventosCal.find((e) => e.reunion_id === r.id) : null);
   const yo = ctx.state.perfil;
   const editor = ctx.edita('ac_tareas');
   const verDinero = yo.rol === 'admin' || ctx.ve('ac_pagos');
@@ -102,14 +107,15 @@ export async function renderReuniones(view, ctx, { conmutador, verTarea } = {}) 
       const f = fmtISO(new Date(y, m - 1, d));
       const rs = reunionesDe(f);
       const esHoy = f === hoy;
-      if (!rs.length) { celdas.push(h('span', { class: `ac-mini-d${esHoy ? ' hoy' : ''}` }, String(d))); continue; }
+      const evs = evDia.get(f);
+      if (!rs.length) { celdas.push(h('span', { class: `ac-mini-d${esHoy ? ' hoy' : ''}${evs ? ' con-ev' : ''}`, title: evs ? tituloEventos(evs) : '' }, String(d), puntosEventos(evs))); continue; }
       const r0 = rs[0]; const total = r0.fila ? nTemas.get(r0.fila.id) || 0 : 0; const pend = r0.fila ? nPend.get(r0.fila.id) || 0 : 0;
       const sel = R.tipo === r0.tipo && R.fecha === f && (r0.tipo !== 'otra' || R.otraId === r0.fila?.id);
       celdas.push(h('button', { type: 'button', class: `ac-mini-d reu${total ? ' con' : ''}${f < hoy ? ' pas' : ''}${esHoy ? ' hoy' : ''}${sel ? ' sel' : ''}`, style: `--c:${TIPOS[r0.tipo].color}`,
-        title: `${TIPOS[r0.tipo].nombre}${r0.fila?.titulo ? ' · ' + r0.fila.titulo : ''} · ${fechaLarga(f)}${total ? ` · ${total} tema${total > 1 ? 's' : ''}${pend ? `, ${pend} sin tratar` : ', todos tratados'}` : ' · sin temas'}`,
+        title: `${TIPOS[r0.tipo].nombre}${r0.fila?.titulo ? ' · ' + r0.fila.titulo : ''} · ${fechaLarga(f)}${total ? ` · ${total} tema${total > 1 ? 's' : ''}${pend ? `, ${pend} sin tratar` : ', todos tratados'}` : ' · sin temas'}${evs ? '\n' + tituloEventos(evs) : ''}`,
         'aria-label': `${TIPOS[r0.tipo].nombre} ${fechaLarga(f)}`,
         onclick: () => { R.tipo = r0.tipo; R.fecha = f; R.mes = f.slice(0, 7); if (r0.tipo === 'otra') R.otraId = r0.fila.id; pintarPestañas(); pintar(); } },
-      String(d), pend ? h('i', {}, String(pend)) : null));
+      String(d), pend ? h('i', {}, String(pend)) : null, puntosEventos(evs)));
     }
     return h('div', { class: 'card ac-mini' },
       h('div', { class: 'ac-mini-h' },
@@ -119,6 +125,7 @@ export async function renderReuniones(view, ctx, { conmutador, verTarea } = {}) 
       h('div', { class: 'ac-mini-g' }, ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((x) => h('span', { class: 'ac-mini-dow' }, x)), celdas),
       h('div', { class: 'ac-mini-ley small muted' },
         Object.values(TIPOS).map((t) => h('span', {}, h('i', { class: 'ac-punto', style: `background:${t.color}` }), t.nombre)),
+        h('span', {}, h('i', { class: 'ac-mini-ev' }, h('i', { style: 'background:#0f766e' })), 'formación / evento del calendario'),
         h('span', {}, h('i', { class: 'ac-punto aro' }), 'anillo: sin temas'), h('span', {}, h('i', { class: 'ac-punto' }), 'relleno: con temas (el número, los que faltan)')));
   }
 
@@ -230,6 +237,16 @@ export async function renderReuniones(view, ctx, { conmutador, verTarea } = {}) 
       h('div', { class: 'card ac-reu-card' },
         h('div', { class: 'ac-grupo-h' }, h('span', {}, `${TIPOS[R.tipo].nombre}${fila?.titulo ? ' · ' + fila.titulo : ''} · ${fechaLarga(R.fecha)}`), h('span', { class: 'ac-prog-t' }, h('span', { class: 'ac-prog', 'aria-hidden': 'true' }, h('i', { style: `width:${lista.length ? Math.round(100 * lista.filter((t) => t.tratado).length / lista.length) : 0}%` })), `${lista.filter((t) => t.tratado).length}/${lista.length} tratados`)),
         h('div', { class: 'ac-reu-pad' },
+          editor && curso ? (() => { // llevar esta reunión al calendario global (por defecto no sale allí)
+            const evR = eventoDeReunion(fila);
+            return h('label', { class: 'check small ac-reu-global' }, h('input', { type: 'checkbox', checked: !!evR, onchange: async (e) => {
+              const si = e.target.checked;
+              try {
+                if (si) { const r = await asegurar(R.tipo, R.fecha, fila?.titulo); eventosCal.push(await api.ins('ac_calendario_eventos', { curso_id: curso.id, tipo: 'evento', titulo: `Reunión de ${TIPOS[R.tipo].nombre}${r.titulo ? ' · ' + r.titulo : ''}`, fecha: R.fecha, audiencia: 'equipo', en_tareas: false, reunion_id: r.id })); toast('La reunión sale ahora en el calendario global'); }
+                else if (evR) { await api.del('ac_calendario_eventos', evR.id); eventosCal.splice(eventosCal.indexOf(evR), 1); toast('Quitada del calendario global'); }
+              } catch (ex) { e.target.checked = !si; toast('No se ha podido: ' + ex.message, 'error'); }
+            } }), ' Mostrar esta reunión en el calendario global');
+          })() : null,
           editor ? h('div', { class: 'ac-tema-nuevo' }, nuevo, nuevoQ) : null,
           lista.length ? lista.map(tema) : h('p', { class: 'muted small' }, R.tipo === 'otra' && !fila ? 'Crea una reunión para apuntar temas.' : esFutura ? 'Todavía no hay temas. Apunta aquí lo que hay que hablar y saldrá en la reunión.' : 'No se apuntó ningún tema.'),
           h('label', { class: 'field full' }, h('span', {}, 'Acuerdos'), notas))),

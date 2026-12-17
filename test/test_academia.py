@@ -873,6 +873,22 @@ try:
         check(len(db(page, "ac_calendario_eventos")) == 1, "borrar un evento")
         page.screenshot(path=str(SHOTS / "ac_calendario_eventos.png"), full_page=True)
 
+        # 17-dic: formación asignada a trabajadores con confirmación de asistencia; sale en Tareas y en Reuniones
+        ir(page, "ac_calendario"); page.wait_for_timeout(300)
+        page.get_by_role("button", name="＋ Nuevo evento").first.click(); page.wait_for_timeout(300)
+        page.locator(".drawer select").first.select_option("formacion")
+        page.locator(".drawer input[type=text]").first.fill("Formación Jolly Phonics")
+        page.locator(".drawer input[type=date]").first.fill(hoy)
+        for cb in page.locator(".drawer .ac-ev-asig input[type=checkbox]").all(): cb.check()
+        page.locator(".drawer label.check", has_text="confirmen asistencia").locator("input").check()
+        page.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(800)
+        evj = [e for e in db(page, "ac_calendario_eventos") if e["titulo"] == "Formación Jolly Phonics"]
+        check(len(evj) == 1 and evj[0]["pide_asistencia"] and evj[0]["en_tareas"] and len([a for a in db(page, "ac_evento_asignados") if a["evento_id"] == evj[0]["id"]]) >= 1, "formación asignada a trabajadores y con confirmación de asistencia")
+        check(page.locator(".ac-mis-ev", has_text="Formación Jolly Phonics").count() == 1, "la persona asignada la ve en «Mis formaciones y eventos» del calendario")
+        ir(page, "ac_tareas"); page.wait_for_timeout(800)
+        check(page.locator(".ac-mini-global .con-ev").count() >= 1 and page.locator(".ac-mini-global", has_text="Formación Jolly Phonics").count() == 1, "el calendario global sale en Tareas")
+        page.locator(".ac-mis-ev li", has_text="Formación Jolly Phonics").get_by_role("button", name="He asistido").click(); page.wait_for_timeout(600)
+        check(any(a["asistio"] for a in db(page, "ac_evento_asignados") if a["evento_id"] == evj[0]["id"]), "«He asistido» marca la asistencia")
         print("9d. pestañas: arrastrar para cambiar el orden, se recuerda y se puede restablecer")
         ir(page, "ac_alumnos")
         nombres = lambda: [t.strip() for t in page.locator(".tabs .tab:not(.disabled)").all_inner_texts()]

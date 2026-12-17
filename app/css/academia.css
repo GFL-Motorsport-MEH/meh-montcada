@@ -837,3 +837,18 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-cole-tramo.propuesto { background: rgba(240,200,40,.14); }
 .ac-cole-acc { display: flex; gap: 4px; white-space: nowrap; }
 .ac-cole-g { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #d9d2ec; color: #2d2350; white-space: nowrap; }
+/* calendario global en Reuniones y Tareas: puntos de formaciones / eventos */
+.ac-mini-ev { display: inline-flex; gap: 2px; justify-content: center; position: absolute; left: 0; right: 0; bottom: 1px; pointer-events: none; }
+.ac-mini-ev i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
+.ac-mini-d { position: relative; }
+.ac-mini-ley .ac-mini-ev { position: static; }
+.ac-mini-d.con-ev { font-weight: 700; }
+.ac-mini-lista { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+.ac-tar-cal { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; align-items: start; margin: 6px 0; }
+.ac-tar-cal:empty { display: none; }
+.ac-mis-ev-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ac-mis-ev-l li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ac-mis-ev-l li.pas { opacity: .8; }
+.ac-mis-ev-l li .btn { margin-left: auto; }
+.ac-ev-asig { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.ac-reu-global { display: block; margin-bottom: 6px; }

@@ -11,7 +11,7 @@ import { campo, sel, txt, fecha, drawer, guardarBoton } from './kit.js';
 import { supabase } from '../db.js';
 import { cargarColegios, gestionarColegios, cortoCole } from './colegios.js';
 import { SUPABASE_URL } from '../config.js';
-import { TIPOS_EVENTO, COLOR_EVENTO, NOMBRE_EVENTO, claveMarca, esMarcaEvento, eventosComoMarcas, formularioEvento, horaEvento } from './eventos.js';
+import { TIPOS_EVENTO, COLOR_EVENTO, NOMBRE_EVENTO, claveMarca, esMarcaEvento, eventosComoMarcas, formularioEvento, horaEvento, tarjetaMisEventos } from './eventos.js';
 import { vistaCumpleanos } from './cumpleanos.js';
 
 // orden = prioridad de color cuando un día tiene varias marcas
@@ -282,6 +282,7 @@ async function calendarioCurso(ctx, curso, repintar) {
       h('span', { class: 'ac-mes-c' }, fs.map(([f, l]) => h('span', { class: 'ac-chip', title: textoCole(f) }, h('b', {}, String(Number(f.slice(8)))), ' ', l.map((x) => x.n).join(' · '), l[0].motivo ? ` (${l[0].motivo})` : ''))))))
     : null;
   const raiz = h('div', { style: 'display:flex; flex-direction:column; gap:8px' });
+  const misEv = await tarjetaMisEventos(ctx, curso, () => { api.invalidar(); repintar(); }).catch(() => null); if (misEv) raiz.append(misEv); // lo asignado a quien ha entrado (formaciones: «He asistido»)
   raiz.append(h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, `${corto(ini)} ${ini.slice(0, 4)} – ${corto(fin)} ${fin.slice(0, 4)}`),
       h('label', { class: 'small' }, 'Ver como: ', sel(VISTAS.filter((v) => editor || v[2] > 0).map(([k, n]) => [k, n]), verComo, { onchange: (e) => { guardarV('calendario.ver', e.target.value); repintar(); } })),
       editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => nuevoEvento() }, '＋ Nuevo evento') : null,

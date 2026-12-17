@@ -83,6 +83,7 @@ export async function renderTareas(view, ctx) {
   return renderLista(view, ctx, conmutador);
 }
 
+const calMes = {}; // mes que se ve en el calendario de Tareas
 async function renderLista(view, ctx, conmutador) {
   clear(view, cargando());
   const [tareas, usuarios, reunionesDb, temasDb] = await Promise.all([api.tareas(), api.usuarios().catch(() => []), api.reuniones().catch(() => []), api.temas().catch(() => [])]);
@@ -392,8 +393,19 @@ async function renderLista(view, ctx, conmutador) {
   ayuda.hidden = !ayudaAbierta();
   const btnAyuda = h('button', { class: 'btn small', type: 'button', 'aria-expanded': String(!ayuda.hidden), onclick: () => { ayuda.hidden = !ayuda.hidden; btnAyuda.setAttribute('aria-expanded', String(!ayuda.hidden)); guardarAyuda(!ayuda.hidden); } }, '? Cómo funciona');
 
+  // calendario global (formaciones, eventos…) y lo asignado a quien ha entrado: se carga aparte para no frenar la lista
+  const calCaja = h('div', { class: 'ac-tar-cal' });
+  (async () => {
+    try {
+      const curso = ctx.cursoActual?.(); if (!curso) return;
+      const { miniCalendarioGlobal, tarjetaMisEventos } = await import('./eventos.js');
+      const evs = await api.calendarioEventos(curso.id).catch(() => []);
+      const mis = await tarjetaMisEventos(ctx, curso, () => { api.invalidar(); refrescar(); });
+      clear(calCaja, mis, miniCalendarioGlobal(evs, calMes));
+    } catch { /* sin calendario no pasa nada */ }
+  })();
   clear(view, cabecera('Tareas', `${tareas.filter((t) => t.estado !== 'hecha').length} pendientes`, conmutador, btnAyuda),
-    ayuda, tiles,
+    ayuda, tiles, calCaja,
     h('div', { class: 'ac-nueva' }, nueva, nuevaResp, nuevaArea, nuevaFecha, h('button', { class: 'btn primary', type: 'button', disabled: !editor, onclick: crear }, 'Añadir')),
     h('div', { class: 'ac-filtros' }, barraResp, chips, h('input', { type: 'search', placeholder: 'Buscar…', 'aria-label': 'Buscar tareas', value: S.q, oninput: (e) => { S.q = e.target.value; pintar(); } }),
       h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: S.hechas, onchange: (e) => { S.hechas = e.target.checked; pintar(); } }), ` Ver hechas (${tareas.filter((t) => t.estado === 'hecha').length})`), vista),
