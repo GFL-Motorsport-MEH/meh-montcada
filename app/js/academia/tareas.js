@@ -79,7 +79,7 @@ export async function renderTareas(view, ctx) {
   const ir = (seccion, q) => { S.seccion = seccion; if (q != null) { S.q = q; S.hechas = true; S.quien = 'todas'; S.area = 'all'; S.spec = null; } refrescar(); };
   const conmutador = h('div', { class: 'segmented ac-conm', role: 'group', 'aria-label': 'Sección' }, [['agenda', '📅 Agenda'], ['tareas', '✅ Tareas'], ['reuniones', '🤝 Reuniones'], ['mejoras', 'Mejoras software']].map(([k, l]) =>
     h('button', { class: 'seg-btn', type: 'button', dataset: { k }, 'aria-selected': String(S.seccion === k), onclick: () => ir(k) }, l)));
-  if (S.seccion === 'agenda') return renderAgenda(view, ctx, { conmutador, irTarea: (titulo) => ir('tareas', titulo), irReunion: (tipo, fecha, id) => { abrirReunion(tipo, fecha, id); ir('reuniones'); } });
+  if (S.seccion === 'agenda') return renderAgenda(view, ctx, { conmutador });
   if (S.seccion === 'reuniones') return renderReuniones(view, ctx, { conmutador, verTarea: (titulo) => ir('tareas', titulo) });
   if (S.seccion === 'mejoras') return renderMejoras(view, ctx, { conmutador });
   return renderLista(view, ctx, conmutador);
