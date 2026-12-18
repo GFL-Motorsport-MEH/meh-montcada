@@ -1,14 +1,47 @@
-// TRABAJADORES · Documentos: cada usuario ve solo SUS documentos (nóminas, contratos, certificados…). Quien gestiona el portal
-// (permiso «Portal del trabajador» con alcance «todo» y edición) elige a un trabajador y le sube o quita documentos.
-// Los archivos van a un bucket privado de Supabase y se abren con un enlace firmado temporal; la base de datos aplica la misma regla.
-import { leerV, guardarV, crearAviso } from '../vista.js';
+// TEACHERS · Documentos (como los formularios): primero los grupos en tarjetas (Nóminas, Contratos, Certificados, Documentos personales)
+// y dentro de cada grupo sus documentos por año. Las nóminas, en un calendario (un año por fila, un mes por casilla).
+// Cada persona ve solo SUS documentos; quien gestiona el portal (permiso «Portal del trabajador» con alcance «todo») elige a la persona,
+// sube documentos y puede quitarlos. Los archivos están en OneDrive (od:…) o en el bucket privado; se abren con un enlace temporal.
+import { leerV, guardarV } from '../vista.js';
 import { h, clear, cargando, toast, confirmar, fmtFecha } from '../ui.js';
 import * as api from './api.js';
-import { campo, sel, txt, tabla, cabecera, refrescar } from '../academia/kit.js';
+import { campo, sel, txt, cabecera, refrescar } from '../academia/kit.js';
 
 const TIPOS = [['nomina', 'Nómina'], ['contrato', 'Contrato'], ['certificado', 'Certificado'], ['otro', 'Otro']];
-const NOM_TIPO = Object.fromEntries(TIPOS);
-let verTrabajador = '';
+const GRUPOS = [
+  { k: 'nomina', t: 'Nóminas', icono: '💶', sub: 'Por meses, en calendario' },
+  { k: 'contrato', t: 'Contratos', icono: '📄', sub: 'Contratos, anexos, altas y cambios' },
+  { k: 'certificado', t: 'Certificados', icono: '🎓', sub: 'Delitos sexuales, diplomas…' },
+  { k: 'otro', t: 'Documentos personales', icono: '🪪', sub: 'DNI, justificantes y otros' },
+];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const MES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+// «mar» no se usa como abreviatura: es también un nombre (Mar Moreno, Mar Franco)
+const ABREV = { ene: 1, feb: 2, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, sept: 9, set: 9, oct: 10, nov: 11, dic: 12 };
+const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// año y mes de un documento, leídos del título o del periodo: «… - 03 Noviembre - 2026», «Contrato 08092025», «05-12-25»,
+// «Nomina Octubre 24», «NÓMINA ABRIL MAR» + curso «2023-24»… Si no hay nada, el año en que se subió.
+export function fechaDoc(d) {
+  const t = sinTildes(`${d.titulo || ''} ${d.nombre_archivo || ''}`); const per = sinTildes(d.periodo || '');
+  const ok = (a, m) => (a >= 2015 && a <= 2040 && (!m || (m >= 1 && m <= 12)));
+  let m = t.match(/(?<!\d)(\d{2})[-_.\s]?(\d{2})[-_.\s]?(20\d{2})(?!\d)/); // 08092025 · 05-12-2025
+  if (m && ok(+m[3], +m[2]) && +m[1] <= 31) return { anio: +m[3], mes: +m[2] };
+  m = t.match(/(?<!\d)(\d{2})-(\d{2})-(\d{2})(?!\d)/); // 05-12-25
+  if (m && +m[1] <= 31 && ok(2000 + +m[3], +m[2])) return { anio: 2000 + +m[3], mes: +m[2] };
+  const txtMes = `${t} ${per}`;
+  let mes = null;
+  for (let i = 0; i < 12 && !mes; i++) if (new RegExp(`\\b${MESES[i]}\\b`).test(txtMes)) mes = i + 1;
+  if (!mes) for (const [k, v] of Object.entries(ABREV)) if (new RegExp(`\\b${k}\\b`).test(t)) { mes = v; break; }
+  let anio = null;
+  m = txtMes.match(/\b(20\d{2})\b(?!-\d)/); if (m && !/\d{4}-\d{2}/.test(m[0])) anio = +m[1];
+  const curso = `${per} ${t}`.match(/\b(20\d{2})-(\d{2})\b/);
+  if (!anio && mes) { m = t.match(new RegExp(`(?:${MESES.join('|')}|${Object.keys(ABREV).join('|')})\\s+(\\d{2})\\b`)); if (m) anio = 2000 + +m[1]; }
+  if (!anio && curso) anio = mes ? (mes >= 9 ? +curso[1] : +curso[1] + 1) : +curso[1];
+  if (!anio && /\b20\d{2}\b/.test(per)) anio = +per.match(/\b(20\d{2})\b/)[1];
+  if (!anio) anio = Number((d.created_at || '').slice(0, 4)) || null;
+  return { anio, mes };
+}
 
 export async function abrir(ruta) {
   const w = window.open('', '_blank');
@@ -17,57 +50,93 @@ export async function abrir(ruta) {
 
 export async function renderDocumentos(view, ctx) {
   clear(view, cargando());
-  verTrabajador = leerV('trab.documentos.persona', ''); // el trabajador elegido se recuerda al refrescar
   const yo = ctx.state.perfil;
-  const gestiona = ctx.ve('ac_portal') && ctx.edita('ac_portal');
   const veTodos = ctx.ve('ac_portal');
+  const gestiona = veTodos && ctx.edita('ac_portal');
   const [docs, equipo] = await Promise.all([api.portalDocs(), veTodos ? api.usuarios().catch(() => []) : Promise.resolve([])]);
-  const nombreDe = new Map([...equipo, yo].filter(Boolean).map((u) => [u.id, u.nombre || u.email || '—']));
-  const recargar = () => { refrescar(); };
+  const personas = veTodos ? equipo.filter((u) => u.activo !== false).sort((a, b) => (a.nombre || a.email || '').localeCompare(b.nombre || b.email || '', 'es')) : [yo];
+  if (!personas.some((u) => u.id === yo.id)) personas.unshift(yo);
+  const nombreDe = new Map(personas.map((u) => [u.id, u.nombre || u.email || '—']));
+  let quien = leerV('trab.documentos.persona', yo.id); if (!personas.some((u) => u.id === quien)) quien = yo.id;
+  let grupo = leerV('trab.documentos.grupo', ''); if (grupo && !GRUPOS.some((g) => g.k === grupo)) grupo = '';
+  const cont = h('div', { class: 'tr-docs' });
 
-  const cols = (conQuitar, conPersona) => [
-    ...(conPersona ? [{ t: 'Trabajador', v: (d) => nombreDe.get(d.profile_id) || '—' }] : []),
-    { t: 'Tipo', v: (d) => NOM_TIPO[d.tipo] || d.tipo }, { t: 'Documento', v: (d) => h('strong', {}, d.titulo) }, { t: 'Periodo', v: (d) => d.periodo || '' },
-    { t: 'Subido', s: (d) => d.created_at || '', v: (d) => fmtFecha((d.created_at || '').slice(0, 10)) },
-    { t: '', sin: true, v: (d) => h('button', { class: 'btn small', type: 'button', onclick: (e) => { e.stopPropagation(); abrir(d.ruta); } }, 'Abrir') },
-    ...(conQuitar ? [{ t: '', sin: true, v: (d) => h('button', { class: 'btn small ghost', type: 'button', onclick: async (e) => {
-      e.stopPropagation();
-      if (!await confirmar({ titulo: 'Quitar documento', texto: `Se quitará «${d.titulo}» del portal de ${nombreDe.get(d.profile_id) || 'este trabajador'}.`, ok: 'Quitar', peligro: true })) return;
-      try { await api.delDocumento(d); toast('Documento quitado'); recargar(); } catch (ex) { toast(ex.message, 'error'); }
-    } }, 'Quitar') }] : []),
-  ];
+  const quitar = (d) => h('button', { class: 'tr-doc-quitar', type: 'button', title: 'Quitar del portal', 'aria-label': `Quitar ${d.titulo}`, onclick: async (e) => {
+    e.stopPropagation();
+    if (!await confirmar({ titulo: 'Quitar documento', texto: `Se quitará «${d.titulo}» del portal de ${nombreDe.get(d.profile_id) || 'esta persona'}. El archivo de OneDrive no se borra.`, ok: 'Quitar', peligro: true })) return;
+    try { await api.delDocumento(d); toast('Documento quitado'); refrescar(); } catch (ex) { toast(ex.message, 'error'); }
+  } }, '✕');
+  const tarjetaDoc = (d) => { const f = fechaDoc(d);
+    return h('div', { class: 'fm-card tr-doc', role: 'button', tabindex: '0', title: 'Abrir', onclick: () => abrir(d.ruta), onkeydown: (e) => { if (e.key === 'Enter') abrir(d.ruta); } },
+      h('div', { class: 'fm-card-top' }, h('span', { class: 'fm-fam' }, f.mes ? `${MESES[f.mes - 1]} ${f.anio}` : (d.periodo || String(f.anio || ''))), gestiona ? quitar(d) : null),
+      h('strong', { class: 'fm-tit' }, d.titulo), h('span', { class: 'small muted' }, /^od:/.test(d.ruta) ? 'OneDrive' : `Subido el ${fmtFecha((d.created_at || '').slice(0, 10))}`)); };
+  // agrupados por año (el más reciente arriba)
+  const porAnio = (lista) => {
+    const m = new Map(); for (const d of lista) { const a = fechaDoc(d).anio || 'Sin año'; if (!m.has(a)) m.set(a, []); m.get(a).push(d); }
+    return [...m.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([a, l]) => h('section', { class: 'tr-anio' }, h('h4', {}, `${a}`, h('span', { class: 'muted small' }, ` · ${l.length}`)),
+      h('div', { class: 'fm-rejilla' }, l.sort((x, y) => { const fx = fechaDoc(x), fy = fechaDoc(y); return (fy.mes || 0) - (fx.mes || 0) || x.titulo.localeCompare(y.titulo, 'es'); }).map(tarjetaDoc))));
+  };
+  // nóminas: calendario, un año por fila y un mes por casilla (verde si hay nómina; si hay varias, se elige)
+  const calendario = (lista) => {
+    const conMes = lista.filter((d) => fechaDoc(d).mes); const sinMes = lista.filter((d) => !fechaDoc(d).mes);
+    const anios = [...new Set(conMes.map((d) => fechaDoc(d).anio))].sort((a, b) => b - a);
+    const casilla = (a, m) => {
+      const l = conMes.filter((d) => { const f = fechaDoc(d); return f.anio === a && f.mes === m; });
+      if (!l.length) return h('div', { class: 'tr-cal-c vacia', title: `${MESES[m - 1]} ${a}: sin nómina` }, MES_CORTO[m - 1]);
+      if (l.length === 1) return h('button', { class: 'tr-cal-c ok', type: 'button', title: `Abrir ${l[0].titulo}`, onclick: () => abrir(l[0].ruta) }, MES_CORTO[m - 1]);
+      const menu = h('div', { class: 'tr-cal-menu', hidden: true }, l.map((d) => h('button', { type: 'button', class: 'link-btn', onclick: (e) => { e.stopPropagation(); abrir(d.ruta); } }, d.titulo)));
+      return h('div', { class: 'tr-cal-c ok varias', tabindex: '0', role: 'button', title: `${l.length} documentos en ${MESES[m - 1]} ${a}`, onclick: () => { menu.hidden = !menu.hidden; } }, MES_CORTO[m - 1], h('span', { class: 'tr-cal-n' }, String(l.length)), menu);
+    };
+    return [anios.length ? h('div', { class: 'tr-cal' }, anios.map((a) => h('div', { class: 'tr-cal-fila' }, h('strong', { class: 'tr-cal-anio' }, String(a)),
+      h('div', { class: 'tr-cal-meses' }, Array.from({ length: 12 }, (_, i) => casilla(a, i + 1)))))) : null,
+      h('p', { class: 'small muted' }, 'Pulsa un mes en verde para abrir la nómina. Si hay un número, ese mes tiene varios documentos (liquidación, extra…): pulsa y elige.'),
+      sinMes.length ? [h('h4', { class: 'tr-otros' }, 'Liquidaciones y otros documentos de nómina'), ...porAnio(sinMes)] : null,
+      gestiona ? h('details', { class: 'tr-lista-nom' }, h('summary', {}, 'Ver como lista (para quitar alguna)'), ...porAnio(lista)) : null];
+  };
 
-  const mios = docs.filter((d) => d.profile_id === yo.id);
-  const secMios = h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, 'Mis documentos'),
-    tabla(cols(false, false), mios, { vacio: 'Todavía no tienes documentos en tu portal.' }));
-  const partes = [cabecera('Documentos', `Hola, ${yo.nombre || yo.email}. Aquí tienes tus nóminas, contratos y certificados; solo los ves tú.`), secMios];
+  const subir = () => {
+    const F = { quien: sel(personas.map((u) => [u.id, u.nombre || u.email]), quien), tipo: sel(TIPOS, grupo || 'nomina'), titulo: txt('', { placeholder: 'Nómina de noviembre 2026' }), periodo: txt('', { placeholder: 'Noviembre - 2026' }),
+      archivo: h('input', { type: 'file', accept: 'application/pdf,image/*', 'aria-label': 'Archivo' }) };
+    const b = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+      const f = F.archivo.files[0];
+      if (!F.quien.value || !F.titulo.value.trim() || !f) { toast('Elige persona, escribe un título y selecciona el archivo.', 'error'); return; }
+      if (f.size > 20 * 1024 * 1024) { toast('El archivo pasa de 20 MB.', 'error'); return; }
+      b.disabled = true; let ruta = null;
+      try {
+        ruta = await api.subirPortal(F.quien.value, f);
+        await api.insDocumento({ profile_id: F.quien.value, tipo: F.tipo.value, titulo: F.titulo.value.trim(), periodo: F.periodo.value.trim() || null, ruta, nombre_archivo: f.name });
+        toast('Documento subido'); refrescar();
+      } catch (ex) { if (ruta) api.quitarArchivoPortal(ruta); toast('No se ha subido: ' + ex.message, 'error'); b.disabled = false; }
+    } }, 'Subir documento');
+    return h('details', { class: 'card tr-subir' }, h('summary', {}, '＋ Subir un documento'),
+      h('div', { class: 'form-section' }, campo('Persona', F.quien), campo('Grupo', F.tipo), campo('Título', F.titulo), campo('Mes y año (para el calendario de nóminas)', F.periodo), campo('Archivo (PDF o imagen)', F.archivo, { full: true }), h('div', { class: 'full' }, b)));
+  };
 
-  if (veTodos) {
-    const personas = equipo.filter((u) => u.activo !== false).sort((a, b) => (a.nombre || a.email || '').localeCompare(b.nombre || b.email || '', 'es'));
-    const filtro = sel([['', 'Todos los trabajadores'], ...personas.map((u) => [u.id, u.nombre || u.email])], verTrabajador, { onchange: (e) => { verTrabajador = e.target.value; pintarTodos(); }, 'aria-label': 'Trabajador' });
-    const cont = h('div');
-    if (verTrabajador && !personas.some((u) => u.id === verTrabajador)) verTrabajador = '';
-    filtro.value = verTrabajador;
-    const avisoD = crearAviso({ obtener: () => [['Trabajador', verTrabajador ? (personas.find((u) => u.id === verTrabajador)?.nombre || personas.find((u) => u.id === verTrabajador)?.email || '') : '']], limpiar: () => { verTrabajador = ''; filtro.value = ''; pintarTodos(); } });
-    const pintarTodos = () => { guardarV('trab.documentos.persona', verTrabajador); avisoD.actualizar(); clear(cont, tabla(cols(gestiona, true), docs.filter((d) => !verTrabajador || d.profile_id === verTrabajador), { vacio: 'No hay documentos subidos.' })); };
-    const alta = gestiona ? (() => {
-      const F = { quien: sel(personas.map((u) => [u.id, u.nombre || u.email]), verTrabajador || '', { vacio: 'Elige trabajador…' }), tipo: sel(TIPOS, 'nomina'), titulo: txt('', { placeholder: 'Nómina de noviembre' }), periodo: txt('', { placeholder: '2026-11' }),
-        archivo: h('input', { type: 'file', accept: 'application/pdf,image/*', 'aria-label': 'Archivo' }) };
-      const subir = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-        const f = F.archivo.files[0];
-        if (!F.quien.value || !F.titulo.value.trim() || !f) { toast('Elige trabajador, escribe un título y selecciona el archivo.', 'error'); return; }
-        if (f.size > 20 * 1024 * 1024) { toast('El archivo pasa de 20 MB.', 'error'); return; }
-        subir.disabled = true; let ruta = null;
-        try {
-          ruta = await api.subirPortal(F.quien.value, f);
-          await api.insDocumento({ profile_id: F.quien.value, tipo: F.tipo.value, titulo: F.titulo.value.trim(), periodo: F.periodo.value.trim() || null, ruta, nombre_archivo: f.name });
-          toast('Documento subido'); recargar();
-        } catch (ex) { if (ruta) api.quitarArchivoPortal(ruta); toast('No se ha subido: ' + ex.message, 'error'); subir.disabled = false; }
-      } }, 'Subir documento');
-      return h('div', { class: 'form-section' }, h('h3', {}, 'Subir un documento'), campo('Trabajador', F.quien), campo('Tipo', F.tipo), campo('Título', F.titulo), campo('Periodo', F.periodo), campo('Archivo (PDF o imagen)', F.archivo, { full: true }), h('div', { class: 'full' }, subir));
-    })() : null;
-    partes.push(h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, gestiona ? 'Documentos de los trabajadores' : 'Documentos de todos'), h('div', { class: 'filters' }, filtro), avisoD, cont, alta));
-    pintarTodos();
+  function pintar() {
+    guardarV('trab.documentos.persona', quien); guardarV('trab.documentos.grupo', grupo);
+    const mios = docs.filter((d) => d.profile_id === quien);
+    const selP = veTodos ? sel(personas.map((u) => [u.id, u.nombre || u.email]), quien, { 'aria-label': 'Persona', onchange: (e) => { quien = e.target.value; pintar(); } }) : null;
+    const nombre = quien === yo.id ? 'Mis documentos' : `Documentos de ${nombreDe.get(quien)}`;
+    if (!grupo) {
+      const tarjeta = (g) => { const l = mios.filter((d) => d.tipo === g.k); const fs = l.map(fechaDoc).filter((f) => f.anio);
+        const ult = g.k === 'nomina' ? l.filter((d) => fechaDoc(d).mes).sort((a, b) => { const fa = fechaDoc(a), fb = fechaDoc(b); return fb.anio - fa.anio || fb.mes - fa.mes; })[0] : null;
+        const anios = [...new Set(fs.map((f) => f.anio))].sort();
+        return h('button', { class: 'fm-card tr-grupo', type: 'button', disabled: !l.length && !gestiona, onclick: () => { grupo = g.k; pintar(); } },
+          h('div', { class: 'fm-card-top' }, h('span', { class: 'tr-grupo-ic' }, g.icono), h('span', { class: 'pill' + (l.length ? ' ok' : ' off') }, `${l.length} ${l.length === 1 ? 'documento' : 'documentos'}`)),
+          h('strong', { class: 'fm-tit' }, g.t), h('span', { class: 'small muted' }, g.sub),
+          h('div', { class: 'fm-badges' }, anios.length ? h('span', { class: 'fm-b' }, anios.length > 1 ? `${anios[0]}–${anios[anios.length - 1]}` : String(anios[0])) : null,
+            ult ? h('span', { class: 'fm-b', title: 'Última nómina' }, `Última: ${MESES[fechaDoc(ult).mes - 1]} ${fechaDoc(ult).anio}`) : null)); };
+      clear(cont, h('div', { class: 'tr-docs-barra' }, h('h3', { class: 'sub-titulo' }, nombre), selP),
+        h('div', { class: 'fm-rejilla tr-grupos' }, GRUPOS.map(tarjeta)),
+        mios.length ? null : h('p', { class: 'muted' }, quien === yo.id ? 'Todavía no tienes documentos en tu portal.' : 'Esta persona no tiene documentos todavía.'));
+      return;
+    }
+    const g = GRUPOS.find((x) => x.k === grupo); const l = mios.filter((d) => d.tipo === grupo);
+    clear(cont, h('div', { class: 'tr-docs-barra' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { grupo = ''; pintar(); } }, '← Grupos'),
+      h('h3', { class: 'sub-titulo' }, `${g.icono} ${g.t}`, h('span', { class: 'muted small' }, ` · ${nombre.replace(/^Documentos de /, '')} · ${l.length}`)), selP),
+      l.length ? (grupo === 'nomina' ? calendario(l) : porAnio(l)) : h('p', { class: 'muted' }, 'No hay documentos en este grupo.'));
   }
-  clear(view, ...partes);
+  clear(view, cabecera('Documentos', veTodos ? 'Nóminas, contratos, certificados y documentos personales de cada persona.' : `Hola, ${yo.nombre || yo.email}. Aquí tienes tus nóminas, contratos y certificados; solo los ves tú.`),
+    cont, gestiona ? subir() : null);
+  pintar();
 }

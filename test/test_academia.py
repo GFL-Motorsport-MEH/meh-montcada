@@ -1588,6 +1588,20 @@ try:
         check(len(db(page, "tr_horario_avisos")) == 1 and "Avisos de horario" in page.locator("main").inner_text(), "Mi horario no es correcto: aviso guardado y dirección lo ve")
         page.get_by_role("button", name="Resuelto").first.click(); page.wait_for_timeout(500)
         check(db(page, "tr_horario_avisos")[0]["resuelto"] is True, "dirección marca el aviso de horario como resuelto")
+        # Documentos: grupos en tarjetas y nóminas en calendario por años
+        page.evaluate("""(yo) => { const d = window.__mock.db.ac_portal_docs; const n = (t, p) => d.push({ id: 'doc' + d.length, profile_id: yo, tipo: 'nomina', titulo: t, periodo: p, ruta: 'od:x' + d.length, created_at: '2026-12-01T10:00:00Z' });
+          n('Ana - 01 Septiembre - 2026', 'Septiembre - 2026'); n('Ana - 02 Octubre - 2026', 'Octubre - 2026'); n('NOMINAS NOV ANA', '2024-25'); n('ANA LIQUIDACION 18072025', '2024-25');
+          d.push({ id: 'docc', profile_id: yo, tipo: 'contrato', titulo: 'Ana Contrato 08092025', periodo: '2025-26', ruta: 'od:c', created_at: '2026-12-01T10:00:00Z' }); }""", yo)
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "tr_documentos"); page.wait_for_timeout(500)
+        check(page.locator(".tr-grupos .fm-card").count() == 4 and "Nóminas" in page.locator(".tr-grupos").inner_text(), "Documentos: cuatro grupos en tarjetas")
+        page.locator(".tr-grupos .fm-card", has_text="Nóminas").click(); page.wait_for_timeout(300)
+        filas = page.locator(".tr-cal-fila").all_inner_texts()
+        check(len(filas) == 3 and filas[0].startswith("2026") and page.locator(".tr-cal-c.ok").count() == 4, f"Nóminas en calendario por años ({filas})")
+        page.screenshot(path=str(SHOTS / "tr_documentos_nominas.png"), full_page=True)
+        page.get_by_role("button", name="← Grupos").click(); page.locator(".tr-grupos .fm-card", has_text="Contratos").click(); page.wait_for_timeout(300)
+        check(page.locator(".tr-anio h4").first.inner_text().startswith("2025") and page.locator(".tr-doc").count() == 1, "Contratos por año")
+        page.get_by_role("button", name="← Grupos").click()
         # Horarios › Por profesora: el 1to1 sale aparte y no cuenta en el contrato
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_horarios"); page.get_by_role("tab", name="Por profesora").click(); page.wait_for_timeout(800)

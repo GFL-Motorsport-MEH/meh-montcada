@@ -21,3 +21,28 @@
 .tr-fichar-prev { margin: 8px 0; }
 .tr-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tr-barra input[type=date], .tr-barra input[type=month], .tr-barra select { width: auto; min-width: 150px; }
+/* Documentos: grupos en tarjetas (como los formularios), por años, y nóminas en calendario */
+.tr-docs { display: flex; flex-direction: column; gap: 12px; }
+.tr-docs-barra { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tr-docs-barra .sub-titulo { margin: 0; flex: 1; }
+.tr-docs-barra select { width: auto; min-width: 200px; }
+.tr-grupos .fm-card { min-height: 130px; }
+.tr-grupo:disabled { opacity: .55; cursor: default; }
+.tr-grupo-ic { font-size: 26px; line-height: 1; }
+.tr-anio h4 { margin: 14px 0 6px; font-size: 15px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+.tr-doc { min-height: 92px; position: relative; }
+.tr-doc .fm-fam { text-transform: capitalize; }
+.tr-doc-quitar { border: 0; background: transparent; color: var(--text-muted); font-size: 12px; cursor: pointer; padding: 0 2px; opacity: .5; }
+.tr-doc-quitar:hover { opacity: 1; color: var(--bad, #c0392b); }
+.tr-cal { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.tr-cal-fila { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 8px; }
+.tr-cal-anio { font-size: 15px; }
+.tr-cal-meses { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
+.tr-cal-c { position: relative; text-align: center; padding: 10px 0; border-radius: 8px; font: inherit; font-size: 13px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted); }
+.tr-cal-c.ok { background: color-mix(in oklab, var(--good) 18%, var(--surface)); border-color: color-mix(in oklab, var(--good) 45%, transparent); color: var(--text); font-weight: 600; cursor: pointer; }
+.tr-cal-c.ok:hover { box-shadow: 0 2px 8px rgba(0,0,0,.1); }
+.tr-cal-n { position: absolute; top: -6px; right: -4px; background: var(--accent, #3f7ad9); color: #fff; border-radius: 999px; font-size: 10px; padding: 0 5px; line-height: 16px; }
+.tr-cal-menu { position: absolute; z-index: 5; top: 100%; left: 0; margin-top: 4px; min-width: 240px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; text-align: left; font-weight: 400; }
+.tr-cal-menu[hidden] { display: none; }
+.tr-otros { margin: 16px 0 0; }
+.tr-subir summary, .tr-lista-nom summary { cursor: pointer; font-weight: 600; }
