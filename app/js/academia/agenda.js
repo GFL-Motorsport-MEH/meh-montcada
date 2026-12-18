@@ -214,6 +214,14 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     h('span', { class: 'ac-ag-capa-t' }, 'Personas'),
     h('button', { type: 'button', class: 'btn small', title: 'Ver solo mis tareas', onclick: () => ponerP(['p:' + yo.id]) }, '👤 Solo yo'),
     claveP.size > 1 ? h('button', { type: 'button', class: 'btn small', title: 'Ver las tareas de todas las personas que puedo ver', onclick: () => ponerP([...claveP.keys()]) }, '👥 Todos') : null,
+    // grupos de trabajo: pulsar uno enseña solo las tareas de sus personas
+    grupos.length ? h('span', { class: 'ac-ag-sep' }) : null,
+    grupos.slice().sort((a, b) => (a.orden || 0) - (b.orden || 0)).map((g) => { const ks = g.miembros.map((x) => 'p:' + x).filter((k) => claveP.has(k));
+      const on = ks.length && ks.length === (S.verP || []).length && ks.every((k) => S.verP.includes(k));
+      return h('button', { type: 'button', class: 'ac-ag-capa ac-ag-gcapa' + (on ? ' on' : ''), 'aria-pressed': String(!!on), disabled: !ks.length, title: ks.length ? `Ver solo las tareas de ${g.nombre}: ${g.miembros.map(nombreUno).join(', ')}` : `${g.nombre}: no puedes ver las tareas de sus personas`,
+        onclick: () => ponerP(on ? ['p:' + yo.id] : ks) }, h('span', { class: 'ac-ag-ico' }, '👥'), g.nombre); }),
+    veTodo && editor ? h('button', { type: 'button', class: 'btn small ghost', title: 'Crear o cambiar grupos de trabajo', onclick: () => nuevo('grupos') }, grupos.length ? '⚙' : '👥 Grupos') : null,
+    h('span', { class: 'ac-ag-sep' }),
     [...claveP.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([k, n]) => { const u = uPor.get(k.slice(2)); return chip(k, null, k === 'p:' ? '?' : u ? siglasDe(u) : iniciales(n), { color: colorDe(n), tip: n }); }),
   ), h('div', { class: 'ac-ag-capas' },
     h('span', { class: 'ac-ag-capa-t' }, 'Mostrar'),
