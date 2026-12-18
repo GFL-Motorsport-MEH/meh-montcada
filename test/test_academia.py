@@ -1205,7 +1205,7 @@ try:
         page.keyboard.press("Escape"); page.wait_for_timeout(200)
         page.locator(".ac-ag-filtros .ac-ag-gcapa", has_text="Coordinación").click(); page.wait_for_timeout(300)
         check(page.locator(".ac-ag-filtros .ac-ag-gcapa.on").count() == 1 and page.locator(".ac-ag-it", has_text="Tarea de dos personas").count() >= 1, "Agenda: filtrar por grupo de trabajo")
-        ir(page, "ajustes"); page.wait_for_timeout(800)
+        ir(page, "ajustes"); page.wait_for_timeout(500); page.get_by_role("tab", name="Grupos de trabajo").click(); page.wait_for_timeout(700)
         check(page.locator(".aj-card", has_text="Grupos de trabajo").locator("input[aria-label='Nombre del grupo']").count() == 1, "Configuración: sección Grupos de trabajo con el grupo creado")
         page.locator("input[aria-label='Nombre del grupo nuevo']").fill("Profesoras"); page.keyboard.press("Enter"); page.wait_for_timeout(400)
         check(any(g["nombre"] == "Profesoras" for g in db(page, "ac_tareas_grupos")), "Configuración: se crea un grupo de trabajo")
