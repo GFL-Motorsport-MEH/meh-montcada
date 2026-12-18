@@ -12,6 +12,7 @@
 //   renombrar_factura (item, nombre) -> renombra un archivo de Facturas & Nominas
 //   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
 //   fichas_listar (carpeta:'1. MEH Montcada') -> archivos de «MEH\1. Gestion Academica\<carpeta>\Fichas de Inscripcion\<AAAA-AA>» (solo lectura; el enlace se pide con «enlace» sobre ac_alumno_docs)
+//   explorar (solo desde el servidor, cabecera x-avisos-secreto; ruta dentro de «MEH/», profundidad 1-4) -> { lista } solo lectura
 // GET ?code&state: vuelta de Microsoft tras autorizar (sin sesión; el «state» va firmado y caduca a los 10 min).
 // Secretos: MS_CLIENT_ID, MS_CLIENT_SECRET. Opcional: ONEDRIVE_CARPETA (por defecto «MEH Web»), ONEDRIVE_FACTURAS (por defecto «MEH/0. Gestoria/Facturas & Nominas»).
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
@@ -102,6 +103,28 @@ Deno.serve(async (req) => {
       cache = null;
       if (esCorreo) return Response.redirect(`${volver}/#/ajustes?correo=ok`, 302);
       return Response.redirect(`${volver}/#/config?onedrive=ok`, 302);
+    }
+
+    // llamada del servidor (pg_net con el secreto del Vault, la misma cabecera que los avisos): explorar carpetas de «MEH/» en solo lectura
+    const secreto = req.headers.get('x-avisos-secreto');
+    if (secreto) {
+      const { data: vale } = await admin.rpc('avisos_comprobar_secreto', { p: secreto });
+      if (!vale) return json({ error: 'no autorizado' }, 401);
+      const b = await req.json().catch(() => ({}));
+      if (b.accion !== 'explorar') return json({ error: 'Acción no reconocida.' }, 400);
+      const base = String(b.ruta || '').replace(/^\/+|\/+$/g, '');
+      if (!/^MEH(\/|$)/.test(base) || base.includes('..')) return json({ error: 'Solo se explora dentro de MEH/.' }, 400);
+      const prof = Math.min(Math.max(Number(b.profundidad) || 1, 1), 4);
+      const hijos = async (dir: string) => { const out: any[] = []; let url: string | null = `/me/drive/${dir}/children?$top=200&$select=id,name,size,folder,file,lastModifiedDateTime`; for (let i = 0; i < 10 && url; i++) { const j = await (await graph(url)).json(); out.push(...(j.value || [])); url = j['@odata.nextLink'] ? String(j['@odata.nextLink']).replace(GRAPH, '') : null; } return out; };
+      const lista: any[] = [];
+      const recorrer = async (dir: string, camino: string, n: number) => {
+        for (const x of await hijos(dir)) {
+          lista.push({ ruta: camino + '/' + x.name, id: x.id, carpeta: !!x.folder, tamano: x.size, modificado: x.lastModifiedDateTime });
+          if (x.folder && n < prof && lista.length < 3000) await recorrer(`items/${encodeURIComponent(x.id)}`, camino + '/' + x.name, n + 1);
+        }
+      };
+      await recorrer(`root:/${ruta(...base.split('/'))}:`, base, 1);
+      return json({ lista });
     }
 
     // el resto exige sesión de la app
