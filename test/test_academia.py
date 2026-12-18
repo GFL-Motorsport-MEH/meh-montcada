@@ -63,7 +63,7 @@ try:
 
         print("3. profesora y aula")
         # la ficha de profesora se crea en Usuarios; aquí se mete directamente en la base de prueba
-        page.evaluate("() => { window.__mock.db.ac_profesoras.push({ id: 'prof-paula', nombre: 'Paula', color: '#4f7cff', activa: true, orden: 1 }); }")
+        page.evaluate("() => { window.__mock.db.ac_profesoras.push({ id: 'prof-paula', nombre: 'Paula', color: '#4f7cff', activa: true, orden: 1 }); return import('/js/academia/api.js').then((m) => m.invalidar()); }")
         ir(page, "ac_grupos")
         check(page.get_by_role("tab", name="Profesoras y aulas").count() == 0, "Grupos ya no tiene la pestaña Profesoras y aulas")
         ir(page, "ac_horarios"); page.get_by_role("tab", name="Uso de aulas").click(); page.wait_for_timeout(300)
@@ -456,14 +456,13 @@ try:
         panel.locator("input[aria-label='Nuevo tipo de cambio']").fill("Nuevo mandato"); panel.get_by_role("button", name="＋ Añadir tipo").click(); page.wait_for_timeout(400)
         check(any(x["lista"] == "remesa_cambio_tipos" and x["valor"] == "Nuevo mandato" for x in db(page, "ac_listas")), "se pueden añadir tipos de cambio a la lista")
         check(page.locator("#remcam-tipos option[value='Nuevo mandato']").count() == 1, "el tipo nuevo sale en el desplegable de «Cambio»")
-        # cambio de IBAN: crea tarea y, al finalizar, recuerda cambiarlo también en la ficha
+        # cambio de IBAN: al finalizar, recuerda cambiarlo también en la ficha
         f2 = page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").nth(1)
         f2.locator("input[placeholder='Cambio…']").fill("Cambio de IBAN"); f2.locator("input[placeholder='Cambio…']").dispatch_event("change"); page.wait_for_timeout(500)
-        check(len([t for t in db(page, "ac_tareas") if str(t.get("origen", "")).startswith("remesa_cambio:")]) == 2, "el cambio de IBAN también crea su tarea")
+        check(not [t for t in db(page, "ac_tareas") if str(t.get("origen", "")).startswith("remesa_cambio:")], "el cambio de IBAN tampoco crea tarea suelta (va en la tarea mensual)")
         page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr").nth(1).get_by_role("button", name="○ Hecho").click()
         expect(page.get_by_role("alertdialog")).to_contain_text("también el IBAN en la ficha")
         page.get_by_role("button", name="Entendido").click()
-        check([t for t in db(page, "ac_tareas") if "IBAN" in t["titulo"]][0]["estado"] == "hecha", "«Hecho» en Cambios del mes cierra también la tarea")
         page.get_by_role("button", name="＋ Añadir línea").click()
         expect(page.locator(".ac-rresumen", has_text="Cambios del mes").locator("tbody tr")).to_have_count(4)  # 2 líneas + 2 blancas (mínimo 3 → 1 blanca + 1 añadida)
         page.evaluate("([id, n]) => { window.__mock.db.ac_alumnos.find((a) => a.id === id).num = n; }", [ins["alumno_id"], num0])
@@ -482,7 +481,7 @@ try:
         ir(page, "ac_alumnos"); ir(page, "ac_remesas"); page.wait_for_timeout(800)
         bj = [c for c in db(page, "ac_remesa_cambios") if c.get("auto") and c.get("cambio") == "Baja"]
         tar = [t for t in db(page, "ac_tareas") if str(t.get("origen", "")).startswith("remesa_cambio:")]
-        check(len(bj) == 1 and "dar de baja la domiciliación" in bj[0]["info"] and any("Baja" in t["titulo"] for t in tar) and any("IBAN" in t["titulo"] for t in tar), "la baja de un alumno domiciliado crea «Baja» en Cambios del mes y su tarea")
+        check(len(bj) == 1 and "dar de baja la domiciliación" in bj[0]["info"] and not tar, "la baja de un alumno domiciliado crea «Baja» en Cambios del mes (sin tarea suelta)")
         ir(page, "ac_alumnos"); ir(page, "ac_remesas"); page.wait_for_timeout(600)
         check(len([c for c in db(page, "ac_remesa_cambios") if c.get("auto") and c.get("cambio") in ("Baja", "Cambio de IBAN")]) == 2, "al volver a abrir Remesas no se repiten")
         page.evaluate("(a) => { const d = window.__mock.db; const al = d.ac_alumnos.find((x) => x.id === a); al.estado = 'inscrito'; al.fecha_baja = null; d.ac_responsables_priv = d.ac_responsables_priv.filter((p) => p.iban !== 'ES7600002222333344445555'); }", ins["alumno_id"])
@@ -1246,7 +1245,7 @@ try:
         ir(page, "ac_alumnos"); page.wait_for_timeout(300); ir(page, "ac_tareas"); page.wait_for_timeout(700)
         page.locator(".ac-cum-barra button", has_text="Hoy").click(); page.wait_for_timeout(300)
         page.locator(".ac-ag-grid .ac-ag-it.tarea", has_text="Revisar Cambios del mes").first.click(); page.wait_for_timeout(300)
-        check(page.locator(".ac-ag-ficha .ac-ag-rem", has_text="Cambios por hacer: 2").count() == 1, "Agenda: la tarea de Remesas enseña la vista previa de los cambios")
+        check(page.locator(".ac-ag-ficha .ac-ag-rem", has_text=re.compile(r"Cambios por hacer: [1-9]")).count() == 1, "Agenda: la tarea de Remesas enseña la vista previa de los cambios")  # en la pasada completa quedan además los de la sección 8b
         check(page.locator(".ac-ag-ficha .ac-ag-mes1.on").count() == 2, "Agenda: la periódica marca los meses en los que no toca (julio y agosto)")
         page.keyboard.press("Escape"); page.wait_for_timeout(200)
         page.locator(".ac-ag-busca").fill("flashcards"); page.wait_for_timeout(300)
