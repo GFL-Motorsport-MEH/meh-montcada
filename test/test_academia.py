@@ -961,7 +961,7 @@ try:
         page.locator(".drawer").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(600)
         rg = db(page, "avisos_reglas")
         check(len(rg) == 1 and rg[0]["evento"] == "formulario_respuesta" and rg[0]["destinatarios"]["roles"] == ["coordinacion"], "avisos automáticos: se crea una regla (qué pasa, a quién, cuándo)")
-        check(page.get_by_role("button", name=re.compile("Conectar el correo del centro")).count() == 1, "botón para conectar el correo del centro (Microsoft)")
+        check(page.get_by_role("button", name=re.compile("Conectar una cuenta de Microsoft")).count() == 1, "botón para conectar el correo del centro (Microsoft)")
         ir(page, "config")
         page.locator(".seg-btn", has_text="Cuotas y descuentos").click(); page.wait_for_timeout(500)
         page.get_by_role("button", name="+ Nueva cuota").click(); page.wait_for_timeout(600)

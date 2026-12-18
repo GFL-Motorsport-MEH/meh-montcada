@@ -138,10 +138,12 @@ export async function seccionAvisos(ctx, { soloMio = false } = {}) {
       try { const { data, error } = await supabase.functions.invoke('onedrive', { body: { accion: 'iniciar', proposito: 'correo', volver: window.location.origin } }); if (error || data?.error) throw new Error(data?.error || error.message); window.location.href = data.url; } catch (ex) { toast('No se puede conectar: ' + ex.message, 'error'); }
     };
     const envio = h('div', { class: 'aj-linea ac-correo-envio' },
-      estado?.microsoft ? h('span', {}, '✓ Se envía desde ', h('strong', {}, estado.microsoft), ' (cuenta de Microsoft del centro).')
+      estado?.gmail ? h('span', {}, '✓ Se envía desde ', h('strong', {}, estado.gmail), ' (Gmail)', estado.responder_a ? ` · las respuestas van a ${estado.responder_a}` : '', '.')
+        : estado?.gmail_incompleto ? h('span', { class: 'aviso-texto' }, 'Gmail a medias: faltan GMAIL_USUARIO o GMAIL_CLAVE_APP en los secretos de Supabase.')
+        : estado?.microsoft ? h('span', {}, '✓ Se envía desde ', h('strong', {}, estado.microsoft), ' (cuenta de Microsoft).')
         : estado?.resend ? h('span', {}, '✓ Se envía con Resend.')
         : h('span', { class: 'aviso-texto' }, 'Todavía no sale ningún email: falta conectar la cuenta de correo del centro.'),
-      ctx.esAdmin() ? h('button', { class: 'btn small', type: 'button', title: 'Inicia sesión con la cuenta de Microsoft del centro (p. ej. montcada@myenglishhouseacademy.com) y acepta «Enviar correo como tú»', onclick: conectarCorreo }, estado?.microsoft ? 'Cambiar la cuenta de correo' : 'Conectar el correo del centro (Microsoft)') : null);
+      ctx.esAdmin() ? h('button', { class: 'btn small', type: 'button', title: 'Inicia sesión con la cuenta de Microsoft del centro (p. ej. montcada@myenglishhouseacademy.com) y acepta «Enviar correo como tú»', onclick: conectarCorreo }, estado?.microsoft ? 'Cambiar la cuenta de correo' : 'Conectar una cuenta de Microsoft') : null);
     const nomEv = (k) => EVENTOS[k]?.nombre || k;
     const aQuien = (r) => { const d = r.destinatarios || {}; return [d.afectado ? 'la persona afectada' : '', ...(d.roles || []).map((x) => (ROLES.find((y) => y[0] === x) || [, x])[1]), (d.usuarios || []).length ? `${d.usuarios.length} persona(s)` : '', ...(d.emails || [])].filter(Boolean).join(', '); };
     const reglasCaja = ctx.esAdmin() ? h('div', {}, h('h4', {}, 'Avisos automáticos'),

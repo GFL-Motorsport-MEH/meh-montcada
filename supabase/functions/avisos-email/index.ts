@@ -11,11 +11,15 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 //  · Desde la app (JWT del usuario): { accion: 'vista_previa' | 'probar', user_id? (solo admin) }.
 //  · Cola (pg_cron cada 5 min, { accion: 'cola' }): avisos «al momento» de las reglas (avisos_reglas → avisos_cola).
 //  · Desde la app: { accion: 'estado' } (con qué se envía), { accion: 'probar_regla', regla_id } (aviso de ejemplo a uno mismo).
-// Envío: 1) cuenta de Microsoft del centro conectada para correo (onedrive_conexion id 2, permiso Mail.Send; sale desde esa
+// Envío: 0) Gmail con contraseña de aplicación (secretos GMAIL_USUARIO y GMAIL_CLAVE_APP; SMTP por el puerto 465);
+//        1) cuenta de Microsoft del centro conectada para correo (onedrive_conexion id 2, permiso Mail.Send; sale desde esa
 // dirección y queda en sus Enviados); 2) si no, Resend (RESEND_API_KEY, remitente AVISOS_REMITENTE). Sin ninguno no se envía.
 
 const URL_APP = Deno.env.get('APP_URL') || 'https://meh-montcada.netlify.app';
 const REMITENTE = Deno.env.get('AVISOS_REMITENTE') || 'My English House <onboarding@resend.dev>';
+const RESPONDER_A = Deno.env.get('AVISOS_RESPONDER_A') || ''; // opcional: a dónde van las respuestas (p. ej. montcada@…)
+const GMAIL_USUARIO = Deno.env.get('GMAIL_USUARIO') || '';
+const GMAIL_CLAVE = (Deno.env.get('GMAIL_CLAVE_APP') || '').replace(/\s+/g, '');
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
@@ -111,18 +115,26 @@ async function correoMicrosoft(sb: ReturnType<typeof createClient>) {
   return tokenCorreo;
 }
 let SB: ReturnType<typeof createClient>;
+let transporteGmail: any = null;
 async function enviar(to: string, asunto: string, html: string, texto: string) {
+  if (GMAIL_USUARIO && GMAIL_CLAVE) {
+    try {
+      if (!transporteGmail) { const nm: any = (await import('npm:nodemailer@6.9.16')).default; transporteGmail = nm.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: GMAIL_USUARIO, pass: GMAIL_CLAVE } }); }
+      await transporteGmail.sendMail({ from: `My English House <${GMAIL_USUARIO}>`, to, subject: asunto, html, text: texto, ...(RESPONDER_A ? { replyTo: RESPONDER_A } : {}) });
+      return { ok: true, detalle: `Enviado a ${to} desde ${GMAIL_USUARIO} (Gmail)` };
+    } catch (e) { transporteGmail = null; return { ok: false, detalle: 'Gmail: ' + (e as Error).message }; }
+  }
   try {
     const ms = await correoMicrosoft(SB);
     if (ms) {
       const r = await fetch('https://graph.microsoft.com/v1.0/me/sendMail', { method: 'POST', headers: { Authorization: 'Bearer ' + ms.t, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: { subject: asunto, body: { contentType: 'HTML', content: html }, toRecipients: [{ emailAddress: { address: to } }] }, saveToSentItems: true }) });
+        body: JSON.stringify({ message: { subject: asunto, body: { contentType: 'HTML', content: html }, toRecipients: [{ emailAddress: { address: to } }], ...(RESPONDER_A ? { replyTo: [{ emailAddress: { address: RESPONDER_A } }] } : {}) }, saveToSentItems: true }) });
       return r.ok ? { ok: true, detalle: `Enviado a ${to} desde ${ms.cuenta}` } : { ok: false, detalle: `Microsoft ${r.status}: ${(await r.text()).slice(0, 300)}` };
     }
   } catch (e) { return { ok: false, detalle: (e as Error).message }; }
   const clave = Deno.env.get('RESEND_API_KEY');
   if (!clave) return { ok: false, detalle: 'No hay correo conectado: falta conectar la cuenta de Microsoft del centro (o Resend).' };
-  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${clave}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: REMITENTE, to: [to], subject: asunto, html, text: texto }) });
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${clave}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: REMITENTE, to: [to], subject: asunto, html, text: texto, ...(RESPONDER_A ? { reply_to: RESPONDER_A } : {}) }) });
   const cuerpo = await r.text();
   return r.ok ? { ok: true, detalle: `Enviado a ${to}` } : { ok: false, detalle: `Resend ${r.status}: ${cuerpo.slice(0, 300)}` };
 }
@@ -205,7 +217,7 @@ Deno.serve(async (req) => {
   if (!p) return json({ error: 'No existe' }, 404);
   if (body.accion === 'estado') {
     const { data: ms } = await sb.from('onedrive_conexion').select('cuenta,updated_at').eq('id', 2).maybeSingle();
-    return json({ microsoft: ms?.cuenta || null, resend: !!Deno.env.get('RESEND_API_KEY'), remitente_resend: REMITENTE });
+    return json({ gmail: GMAIL_USUARIO && GMAIL_CLAVE ? GMAIL_USUARIO : null, gmail_incompleto: !!GMAIL_USUARIO !== !!GMAIL_CLAVE, microsoft: ms?.cuenta || null, resend: !!Deno.env.get('RESEND_API_KEY'), remitente_resend: REMITENTE, responder_a: RESPONDER_A || null });
   }
   const { data: c } = await sb.from('avisos_config').select('*').eq('user_id', p.id).maybeSingle();
   if (body.accion === 'probar_regla') {
@@ -228,5 +240,5 @@ Deno.serve(async (req) => {
     await sb.from('avisos_log').insert({ user_id: p.id, tipo: 'prueba', clave: `prueba:${Date.now()}`, ok: r.ok, detalle: r.detalle });
     return json({ ...r, vacio: !bloques.length });
   }
-  return json({ asunto: m.asunto, html: m.html, vacio: !bloques.length, clave_configurada: !!Deno.env.get('RESEND_API_KEY') || !!(await sb.from('onedrive_conexion').select('id').eq('id', 2).maybeSingle()).data, remitente: REMITENTE });
+  return json({ asunto: m.asunto, html: m.html, vacio: !bloques.length, clave_configurada: !!(GMAIL_USUARIO && GMAIL_CLAVE) || !!Deno.env.get('RESEND_API_KEY') || !!(await sb.from('onedrive_conexion').select('id').eq('id', 2).maybeSingle()).data, remitente: REMITENTE });
 });
