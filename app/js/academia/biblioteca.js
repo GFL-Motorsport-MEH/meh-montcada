@@ -1,22 +1,24 @@
-// Biblioteca: préstamos de libros y «mascotas viajeras», enlazados al alumno. Importa el Excel BIBLIOTECA-MASCOTAS.
+// Stocks (antes «Biblioteca y Mascotas»): préstamos de libros y «mascotas viajeras», enlazados al alumno. Importa el Excel BIBLIOTECA-MASCOTAS.
 import { vista as vistaEstado, leerV, guardarV, vincular, avisoFiltros, busqueda } from '../vista.js';
 import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO, normalizar } from '../ui.js';
 import * as api from './api.js';
 import { parseFecha } from './importar.js';
 import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, pill, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 import { COLOR_TIPO, pillTipo, enlazarAutomatico, renderStock, itemDePrestamo, urlPortada } from './biblioteca_stock.js';
+import { renderMerch } from './biblioteca_merch.js';
 
 const TIPOS = [['libro', 'Libro'], ['mascota', 'Mascota viajera']];
 const claveNombre = (s) => normalizar(String(s ?? '')).split(/\s+/).filter(Boolean).sort().join(' ');
 const t = (v) => (v === null || v === undefined ? '' : String(v).trim());
 const DIAS_PLAZO = 14;
-let vista = 'prestamos'; // pestaña abierta: préstamos o stock (se recuerda al refrescar; se lee al pintar)
+let vista = 'prestamos'; // pestaña abierta: préstamos, stock o merchandising (se recuerda al refrescar; se lee al pintar)
 const quien = (p) => (p.alumno ? nombreAlumno(p.alumno) : p.alumno_texto || (p.alumno_id ? 'Alumno de otro grupo' : '—'));
 
 export async function renderBiblioteca(view, ctx) {
   clear(view, cargando());
   vista = leerV('biblioteca.vista', 'prestamos');
-  const [prestamos, alumnos, items] = await Promise.all([api.prestamos(), api.alumnos(), api.bibItems()]);
+  const [prestamos, alumnos, todos] = await Promise.all([api.prestamos(), api.alumnos(), api.bibItems()]);
+  const items = todos.filter((i) => i.tipo !== 'merch'); const merch = todos.filter((i) => i.tipo === 'merch');
   const editor = ctx.edita('ac_biblioteca');
   const recargar = () => { api.invalidar(); refrescar(); };
   const hoy = hoyISO();
@@ -44,15 +46,22 @@ export async function renderBiblioteca(view, ctx) {
   const cambiar = (v) => { vista = v; guardarV('biblioteca.vista', v); refrescar(); };
   const pestanas = h('div', { class: 'bib-tabs' },
     h('button', { type: 'button', class: 'btn small' + (vista === 'prestamos' ? ' primary' : ''), onclick: () => cambiar('prestamos') }, 'Préstamos'),
-    h('button', { type: 'button', class: 'btn small' + (vista === 'stock' ? ' primary' : ''), onclick: () => cambiar('stock') }, `Stock (${items.length})`));
+    h('button', { type: 'button', class: 'btn small' + (vista === 'stock' ? ' primary' : ''), onclick: () => cambiar('stock') }, `Libros y mascotas (${items.length})`),
+    h('button', { type: 'button', class: 'btn small' + (vista === 'merch' ? ' primary' : ''), onclick: () => cambiar('merch') }, `Merchandising (${merch.length})`));
   const leyenda = h('div', { class: 'bib-leyenda small' }, pillTipo('libro'), pillTipo('mascota'));
+  if (vista === 'merch') {
+    const zona = h('div');
+    clear(view, cabecera('Stocks', 'Merchandising de MEH: precio de venta, puntos que cuesta y unidades'), pestanas, zona);
+    renderMerch(zona, { items: merch, editor, recargar });
+    return;
+  }
   if (vista === 'stock') {
     const zona = h('div');
-    clear(view, cabecera('Biblioteca y Mascotas', 'Stock de libros y mascotas viajeras, con su foto de portada', h('a', { class: 'btn small', href: '#/ac_biblioteca_importar' }, 'Importar del Excel')), pestanas, leyenda, zona);
+    clear(view, cabecera('Stocks', 'Stock de libros y mascotas viajeras, con su foto de portada', h('a', { class: 'btn small', href: '#/ac_biblioteca_importar' }, 'Importar del Excel')), pestanas, leyenda, zona);
     renderStock(zona, { items, prestamos, editor, recargar });
     return;
   }
-  clear(view, cabecera('Biblioteca y Mascotas', 'Libros y mascotas viajeras que se llevan los alumnos',
+  clear(view, cabecera('Stocks', 'Préstamos de libros y mascotas viajeras que se llevan los alumnos',
     h('a', { class: 'btn small', href: '#/ac_biblioteca_importar' }, 'Importar del Excel'),
     editor && sinEnlazar ? h('button', { class: 'btn small', type: 'button', title: 'Enlaza los nombres escritos a mano con la ficha del alumno que más se parece', onclick: () => enlazarAutomatico({ prestamos, alumnos, recargar }) }, `Enlazar alumnos (${sinEnlazar})`) : null,
     editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrir(null, { alumnos, items, ctx, recargar }) }, '+ Nuevo préstamo') : null),
@@ -125,7 +134,7 @@ export async function renderImportarBiblioteca(view, ctx) {
         }) : null));
     } catch (ex) { clear(salida, h('div', { class: 'banner error' }, 'No se ha podido leer el archivo: ' + ex.message)); }
   });
-  clear(view, cabecera('Importar biblioteca y mascotas', 'Carga el Excel BIBLIOTECA-MASCOTAS', h('a', { class: 'btn small', href: '#/ac_biblioteca' }, '← Volver a Biblioteca y Mascotas')),
+  clear(view, cabecera('Importar biblioteca y mascotas', 'Carga el Excel BIBLIOTECA-MASCOTAS', h('a', { class: 'btn small', href: '#/ac_biblioteca' }, '← Volver a Stocks')),
     editor ? null : h('div', { class: 'banner warn' }, 'Tu rol no permite importar.'),
     h('div', { class: 'card' }, h('p', { class: 'small' }, 'Elige BIBLIOTECA-MASCOTAS.xlsx (hojas BIBLIOTECA y MASCOTASVIAJERAS). Se lee en tu navegador. Volver a importar no duplica los préstamos.'), input), salida);
 }

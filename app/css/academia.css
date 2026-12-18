@@ -396,7 +396,7 @@ td.ac-cel.cambio { outline: 2px solid var(--warning); outline-offset: -2px; }
 .banner.warn { border-color: #b26a00; }
 
 @media (max-width: 1150px) { table.ac-pg { min-width: 1060px; } }
-/* Biblioteca y Mascotas: pestañas, stock con fotos, miniaturas */
+/* Stocks (biblioteca, mascotas y merchandising): pestañas, stock con fotos, miniaturas */
 .bib-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
 .bib-leyenda { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .bib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 8px; }
@@ -1172,3 +1172,8 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 .ac-ag-rem { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 8px; background: color-mix(in oklab, #b45309 7%, var(--surface)); border: 1px solid color-mix(in oklab, #b45309 25%, var(--border)); }
 .ac-ag-remh { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .ac-ag-reml { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Stocks → Merchandising */
+.merch-grid .bib-foto { position: relative; aspect-ratio: 1 / 1; background: #fff; }
+.merch-grid .bib-foto img { object-fit: contain; }
+.merch-prox { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; background: #7c3aed; }
+.merch-precio { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }

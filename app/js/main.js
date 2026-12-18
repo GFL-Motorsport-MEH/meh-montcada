@@ -339,7 +339,7 @@ ctx.repintarCabecera = () => { pintarShell(); pintarVista(); };
 const COLOR_PESTANA = {
   Panel: '#9db4e8', Gastos: '#f2b5a0', 'Escáner': '#b7a6e0', Ingresos: '#9fd4b0', Pagos: '#f0d58a', Remesas: '#8fcfd6', Balance: '#e8a9c4', Control: '#b5c98a', 'Configuración': '#c2c6cc', 'Listados y datos': '#c8cfa0', Usuarios: '#d4b99a',
   Alumnos: '#9db4e8', Seguimiento: '#b7a6e0', 'Tutorías': '#8fcfd6', Bajas: '#f2b5a0', Grupos: '#9fd4b0', Horarios: '#f0d58a', Calendario: '#e8a9c4', Recogidas: '#b5c98a', Tareas: '#d4b99a',
-  'Biblioteca y Mascotas': '#a9c6e0', Protocolos: '#c2c6cc', Programaciones: '#e8c19a',
+  Stocks: '#a9c6e0', Protocolos: '#c2c6cc', Programaciones: '#e8c19a',
   'Mi portal': '#c9b6e4', 'Contrato y horario': '#9db4e8', 'Bolsa de horas': '#f0d58a', Documentos: '#8fcfd6', Equipo: '#b5c98a',
   Ficha: '#9db4e8', Notas: '#f0d58a', 'Tareas y material': '#9fd4b0', 'Informes y notas': '#b7a6e0', Comunicaciones: '#8fcfd6', 'Documentación': '#e8a9c4', Actividades: '#e8c19a',
 };

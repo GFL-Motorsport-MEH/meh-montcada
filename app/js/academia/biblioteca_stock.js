@@ -1,4 +1,4 @@
-// Biblioteca y Mascotas: stock (catálogo con fotos de portada), colores por tipo y enlazado automático de alumnos.
+// Stocks → libros y mascotas: stock (catálogo con fotos de portada), colores por tipo y enlazado automático de alumnos.
 import { vista, vincular, avisoFiltros, busqueda } from '../vista.js';
 import { h, clear, toast, confirmar, normalizar } from '../ui.js';
 import { supabase } from '../db.js';
@@ -79,14 +79,14 @@ async function reducir(file) {
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('No se ha podido leer la imagen'))), 'image/jpeg', 0.85));
 }
-async function subirPortada(itemId, file) {
+export async function subirPortada(itemId, file) {
   const blob = await reducir(file);
   const ruta = `${itemId}/${Date.now()}.jpg`;
   const { error } = await supabase.storage.from('portadas').upload(ruta, blob, { contentType: 'image/jpeg', upsert: false });
   if (error) throw new Error(error.message);
   return ruta;
 }
-const quitarArchivo = (ruta) => (ruta ? supabase.storage.from('portadas').remove([ruta]).catch(() => null) : null);
+export const quitarArchivo = (ruta) => (ruta ? supabase.storage.from('portadas').remove([ruta]).catch(() => null) : null);
 
 export const claveTitulo = (s) => normalizar(String(s ?? '')).replace(/[^a-z0-9ñ]+/g, ' ').trim();
 // Artículo del stock al que corresponde un préstamo (por título para libros, por nivel para mascotas)

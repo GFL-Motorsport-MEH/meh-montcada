@@ -21,7 +21,7 @@ export const GRUPOS_PERMISOS = [
     { k: 'ac_recogidas', t: 'Recogidas', tipo: 'todo' },
     { k: 'ac_tareas', t: 'Agenda y tareas («lo suyo» = las asignadas a la persona, las que creó y las de quien le hayan dado permiso en Agenda › Quién ve qué; las de dinero solo con permiso de Pagos). La reunión de Profesoras la ve cualquiera con acceso', tipo: 'propio' },
     { k: 'ac_reuniones', t: 'Reuniones de Coordinación y otras (en la Agenda)', tipo: 'todo' },
-    { k: 'ac_biblioteca', t: 'Biblioteca y Mascotas', tipo: 'todo' },
+    { k: 'ac_biblioteca', t: 'Stocks (biblioteca, mascotas y merchandising)', tipo: 'todo' },
     { k: 'ac_documentos', t: 'Protocolos', tipo: 'todo' },
     { k: 'ac_programaciones', t: 'Programaciones (talleres, intensivos y cursos)', tipo: 'todo' },
     { k: 'ac_formularios', t: 'Formularios (respuestas de las familias y su procesado)', tipo: 'todo' },

@@ -8,7 +8,7 @@ const MODULOS = { facturacion: 'Facturación', academia: 'Academia', trabajadore
 const OTRA = 'General / otra';
 const PESTANAS = {
   facturacion: ['Panel', 'Gastos', 'Escáner', 'Ingresos', 'Pagos', 'Remesas', 'Balance', 'Control', 'Listados y datos', 'Configuración', 'Usuarios', OTRA],
-  academia: ['Alumnos', 'Seguimiento', 'Tutorías', 'Bajas', 'Grupos', 'Horarios', 'Calendario', 'Recogidas', 'Tareas', 'Biblioteca y Mascotas', 'Protocolos', 'Programaciones', OTRA],
+  academia: ['Alumnos', 'Seguimiento', 'Tutorías', 'Bajas', 'Grupos', 'Horarios', 'Calendario', 'Recogidas', 'Tareas', 'Stocks', 'Protocolos', 'Programaciones', OTRA],
   trabajadores: ['Mi portal', 'Contrato y horario', 'Bolsa de horas', 'Documentos', 'Equipo', OTRA],
 };
 const F = vista('mejoras.f', { modulo: 'all', estado: 'pend', q: '' });
