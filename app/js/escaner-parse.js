@@ -70,10 +70,20 @@ export function nifsEn(texto) {
 
 // ---------- número de factura ----------
 const RE_NUM = [
-  /(?:n[ºo°.]?\s*(?:de\s*)?factura|factura\s*(?:n[ºo°.]?|num(?:ero)?\.?|n[uú]mero)|n[uú]mero\s*(?:de\s*)?(?:la\s*)?factura|num\.?\s*factura|invoice\s*(?:number|no\.?|#|n[ºo°]))\s*[:#.]?\s*([A-Z0-9][A-Z0-9\-/._]{2,24})/i,
+  /(?:n\.?\s*[ºo°]?\.?\s*(?:de\s*)?factura|factura\s*(?:n\.?\s*[ºo°]?\.?|num(?:ero)?\.?|n[uú]mero)|n[uú]mero\s*(?:de\s*)?(?:la\s*)?factura|num\.?\s*factura|invoice\s*(?:number|no\.?|#|n[ºo°]))\s*[:#.]?\s*([A-Z0-9][A-Z0-9\-/._]{2,24})/i,
   /\bfactura\s*[:#]\s*([A-Z0-9][A-Z0-9\-/._]{2,24})/i,
   /\b(?:fra|fact)\.?\s*n?[ºo°.]?\s*[:#]?\s*([A-Z0-9][A-Z0-9\-/._]{2,24})/i,
 ];
+// etiqueta del número sola (cabecera de tabla: «Fecha | Nº Factura | Cliente», el valor va en la línea de abajo)
+const RE_ETIQ_NUM = /^(?:n\.?\s*[ºo°]?\.?\s*(?:de\s*)?(?:factura|fra\.?|documento|doc\.?)|factura\s*(?:n\.?\s*[ºo°]?\.?|num(?:ero)?\.?)?|n[uú]mero(?:\s*de)?(?:\s*(?:la\s*)?factura)?|num\.?\s*(?:de\s*)?(?:factura|fra\.?)?|invoice\s*(?:number|no\.?|#)?|n[ºo°]\.?)\s*:?$/i;
+const RE_ETIQ_NUM_EN = /(?:n\.?\s*[ºo°]\.?\s*(?:de\s*)?(?:factura|fra)|factura\s*n\.?\s*[ºo°]|n[uú]mero\s*(?:de\s*)?factura|num\.?\s*(?:factura|fra)|invoice\s*(?:number|no))/i;
+// ¿Parece un número de factura? (tiene cifras; no es fecha, importe con decimales, NIF, porcentaje ni teléfono)
+function pareceId(t) {
+  const x = limpiarNumero(String(t || '').trim());
+  if (!/^[A-Z0-9][A-Z0-9\-/._]{1,24}$/i.test(x) || !pareceNumero(x)) return false;
+  if (/^\d+[.,]\d{2}$/.test(x) || /%$/.test(x) || nifValido(x) || /^[6-9]\d{8}$/.test(x) || /^0\d{4}$/.test(x)) return false;
+  return true;
+}
 function limpiarNumero(n) {
   return n.replace(/[._/-]+$/, '').trim();
 }
@@ -135,9 +145,12 @@ const titulo = (s) => s.toLowerCase().replace(/(^|[\s(-])\S/g, (c) => c.toUpperC
 
 // ---------- principal ----------
 export function analizarFactura(texto, { conocidas = [], propios = [], nombreArchivo = '' } = {}) {
-  const lineas = texto.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  // las columnas separadas de un PDF llegan con tabulador: se guardan las celdas para leer tablas (etiqueta arriba, valor abajo)
+  const crudas = texto.split(/\r?\n/).filter((l) => l.trim());
+  const celdas = crudas.map((l) => l.split(/\t+/).map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean));
+  const lineas = crudas.map((l) => l.replace(/\s+/g, ' ').trim());
   const nl = lineas.map(normalizar);
-  const res = { empresa: null, nif: null, fecha: null, numero: null, total: null, base: null, iva: null, nifs: [], confianza: {} };
+  const res = { empresa: null, nif: null, fecha: null, numero: null, concepto: '', total: null, base: null, iva: null, nifs: [], confianza: {} };
 
   // NIF del proveedor: cualquiera que no sea uno de los nuestros (propios: NIF o nombres del titular)
   const propiosNif = propios.map((p) => nifValido(p)).filter(Boolean);
@@ -196,11 +209,26 @@ export function analizarFactura(texto, { conocidas = [], propios = [], nombreArc
       if (m && pareceNumero(limpiarNumero(m[1]))) { res.numero = limpiarNumero(m[1]); res.confianza.numero = 'alta'; break; }
     }
   }
+  // etiqueta sin valor (cabecera de tabla o «Nº factura:» al final de línea): el valor está en la misma columna de la línea siguiente
+  for (let i = 0; i < lineas.length - 1 && !res.numero; i++) {
+    const k = celdas[i].findIndex((c) => RE_ETIQ_NUM.test(c));
+    if (k >= 0 && celdas[i].length > 1 && celdas[i + 1].length === celdas[i].length && pareceId(celdas[i + 1][k])) { res.numero = limpiarNumero(celdas[i + 1][k]); res.confianza.numero = 'alta'; break; }
+    if (k >= 0 || RE_ETIQ_NUM_EN.test(lineas[i])) {
+      // sin columnas fiables: mismo orden de palabras o el primer código con pinta de nº de factura de la línea siguiente
+      const sig = (lineas[i + 1] || '').split(' ');
+      const cand = sig.find((t) => pareceId(t) && /\d{3,}|[A-Z]+[-/]?\d/i.test(t) && !fechasEn(t).length);
+      if (cand) { res.numero = limpiarNumero(cand); res.confianza.numero = 'media'; break; }
+    }
+  }
   if (!res.numero && nombreArchivo) {
     const base = nombreArchivo.replace(/\.[a-z0-9]+$/i, '');
     const m = base.match(/(?:factura|fra|invoice|n[º°])[\s_-]*([A-Z0-9][A-Z0-9-/]{3,})/i) || base.match(/([A-Z]{1,4}[-_]?\d{2,4}[-_]\d{3,}|[A-Z]{1,3}\d{5,}|\d{6,})/);
     if (m) { res.numero = m[1]; res.confianza.numero = 'baja'; }
   }
+
+  // concepto: lo que pone la factura («Concepto: …» o la primera línea debajo de la cabecera Concepto / Descripción)
+  res.concepto = conceptoDe(lineas, celdas);
+  if (res.concepto) res.confianza.concepto = 'media';
 
   // importes: total (puntuación por palabra clave), base imponible e IVA
   let mejor = null;
@@ -248,6 +276,39 @@ export function analizarFactura(texto, { conocidas = [], propios = [], nombreArc
   // comprobación base + IVA = total
   if (res.total && res.base && res.iva && Math.abs(res.base + res.iva - res.total) < 0.02) res.confianza.total = 'alta';
   return res;
+}
+
+// ---------- concepto ----------
+const RE_CAB_CONC = /\b(concepto|descripcion|description|detalle|articulo|producto|servicio|denominacion)s?\b/;
+const RE_CAB_OTRAS = /\b(cantidad|cant|uds?|unidades|precio|importe|total|iva|dto|descuento|base|ref|referencia|codigo|qty|price|amount)\b/;
+const RE_NO_CONC = /^(subtotal|total|base|iva|i\.v\.a|forma de pago|vencimiento|iban|observaciones|transferencia|recibo|domiciliacion|pagina|page|cliente|datos)\b/i;
+function limpiarConcepto(t) {
+  let x = String(t || '')
+    .replace(RE_IMPORTE, ' ').replace(/\b\d+([.,]\d+)?\s*%/g, ' ')            // importes y porcentajes
+    .replace(/(^|\s)(?=[\w./-]*\d{3})[\w./-]+(?=\s|$)/g, ' ').replace(/(^|\s)\d+(?=\s|$)/g, ' ') // códigos y referencias (3+ cifras) y cantidades sueltas
+    .replace(/\s+(x|ud|uds|un|unid|€|eur)(?=\s|$)/gi, ' ')
+    .replace(/\s+/g, ' ').replace(/^[\s\-–:·.,]+|[\s\-–:·.,]+$/g, '').trim();
+  if (x.length > 60) x = x.slice(0, 60).replace(/\s+\S*$/, '');
+  return (x.match(/[a-záéíóúñ]/gi) || []).length >= 4 ? x : '';
+}
+function conceptoDe(lineas, celdas) {
+  const nl = lineas.map(normalizar);
+  for (let i = 0; i < lineas.length; i++) {
+    // «Concepto: Cuota mensual diciembre» en la misma línea
+    const m = lineas[i].match(/^(?:concepto|descripci[oó]n|detalle)\s*:\s*(.{4,})$/i);
+    if (m) { const c = limpiarConcepto(m[1]); if (c) return c; }
+    // cabecera de tabla: Concepto/Descripción junto a Cantidad/Precio/Importe…
+    if (RE_CAB_CONC.test(nl[i]) && (RE_CAB_OTRAS.test(nl[i]) || celdas[i].length > 1 || nl[i].trim().length < 15)) {
+      const k = celdas[i].findIndex((c) => RE_CAB_CONC.test(normalizar(c)));
+      for (let j = i + 1; j < Math.min(lineas.length, i + 4); j++) {
+        if (RE_NO_CONC.test(nl[j]) || (RE_CAB_OTRAS.test(nl[j]) && !/[a-z]{5,}/.test(nl[j].replace(RE_CAB_OTRAS, '')))) continue;
+        const celda = k >= 0 && celdas[j].length === celdas[i].length ? celdas[j][k] : lineas[j];
+        const c = limpiarConcepto(celda);
+        if (c) return c;
+      }
+    }
+  }
+  return '';
 }
 
 // Nombre estándar: "YYMMDD - Empresa - NrFactura - Concepto.pdf" dentro de "Facturas & Nominas/2026 4T/Gastos MIMAG/".

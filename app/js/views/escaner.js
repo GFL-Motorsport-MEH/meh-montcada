@@ -45,10 +45,12 @@ async function textosPdf(pdf, maxPaginas = 3) {
       const y = it.transform[5], x = it.transform[4];
       let f = filas.find((r) => Math.abs(r.y - y) < Math.max(2, (it.height || 8) * 0.45));
       if (!f) { f = { y, trozos: [] }; filas.push(f); }
-      f.trozos.push({ x, s: it.str });
+      f.trozos.push({ x, fin: it.width ? x + it.width : null, s: it.str, letra: it.width && it.str.length ? it.width / it.str.length : null });
     }
     filas.sort((a, b) => b.y - a.y);
-    paginas.push(filas.map((f) => f.trozos.sort((a, b) => a.x - b.x).map((t) => t.s).join(' ')).join('\n'));
+    // columnas: si entre dos trozos hay un hueco grande (más de 3 letras), se separan con tabulador para poder leer tablas
+    const unir = (ts) => ts.map((t, i) => { if (!i) return t.s; const a = ts[i - 1]; const hueco = a.fin != null && a.letra ? (t.x - a.fin) / a.letra : 0; return (hueco > 3 ? '\t' : ' ') + t.s; }).join('');
+    paginas.push(filas.map((f) => unir(f.trozos.sort((a, b) => a.x - b.x))).join('\n'));
   }
   return paginas;
 }
@@ -139,7 +141,7 @@ function bloquePago(iFecha, pagadoIni = false, catNombre = () => '') {
   return { fila, sPagado, iPago, sMes, auto, pago: () => sPagado.value === 'True', fechaPago: () => (sPagado.value === 'True' ? iPago.value || null : null), mes: () => sMes.value };
 }
 
-export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar = () => {}, textoBoton = 'Revisar y crear el gasto' }) {
+export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar = () => {}, textoBoton = 'Crear el gasto' }) {
   const { state } = ctx;
   let cerrado = false;
   let cola = null; // PDF con varios documentos: { docs, idx, acum, file, pdf }
@@ -300,7 +302,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     let iCat = null;
     const bp = bloquePago(iFecha, false, () => state.taxonomia.find((x) => x.id === iCat?.value)?.nombre || '');
     const iNum = h('input', { type: 'text', value: r.numero || '', autocomplete: 'off', 'aria-label': 'Nº factura' });
-    const iConcepto = h('input', { type: 'text', value: '', autocomplete: 'off', placeholder: 'Ej. Material oficina', 'aria-label': 'Concepto' });
+    const iConcepto = h('input', { type: 'text', value: r.concepto || '', autocomplete: 'off', placeholder: 'Ej. Material oficina', 'aria-label': 'Concepto' });
     const iTotal = h('input', { type: 'text', inputmode: 'decimal', value: importeIni, placeholder: '0,00', autocomplete: 'off', 'aria-label': 'Importe total' });
     iCat = h('select', { 'aria-label': 'Categoría' }, h('option', { value: '' }, '— Sin clasificar —'),
       state.taxonomia.map((c) => h('option', { value: c.id, selected: c.id === ultimo?.categoria_id }, tituloCategoria(c.nombre))));
@@ -322,8 +324,14 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       const mes = mesDeFecha(iFecha.value || hoy);
       return ultimo.concepto.replace(/\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/i, (m) => (mes ? mes.charAt(0).toUpperCase() + mes.slice(1) : m));
     };
+    // primero lo que pone la factura; el concepto del último gasto de ese proveedor queda como sugerencia a un clic
     iConcepto.addEventListener('input', () => { conceptoTocado = true; });
-    const ponerConcepto = () => { if (!conceptoTocado) iConcepto.value = conceptoPropuesto(); };
+    const sugConcepto = h('span', { class: 'muted small' });
+    const ponerConcepto = () => {
+      const ant = conceptoPropuesto();
+      if (!conceptoTocado && !r.concepto) iConcepto.value = ant;
+      sugConcepto.replaceChildren(...(ant && ant !== iConcepto.value ? [' Anterior: ', h('button', { class: 'link-btn', type: 'button', onclick: () => { iConcepto.value = ant; conceptoTocado = true; ponerRuta(); ponerConcepto(); } }, ant)] : []));
+    };
     iCat.addEventListener('change', () => { ponerConcepto(); ponerRuta(); });
     ponerConcepto();
     const rutaActual = () => rutaSugerida({ fecha: iFecha.value || null, empresa: iEmp.value, numero: iNum.value, pedido, concepto: iConcepto.value, abono: tipoAbono({ importe: Number.isNaN(leerImporte(iTotal.value)) ? null : leerImporte(iTotal.value), texto }), extension: ext, carpetaEntidad: entidad });
@@ -396,7 +404,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
         centro_id: sCentro.value || centroId, mes: mes || undefined, curso_id: (cursoFecha || ctx.cursoActual()).id,
         link_factura: link, sin_factura: false, pago: bp.sPagado.value, fecha_pago: bp.fechaPago(),
         comentarios: '',
-      }, { file, link, duplicado, confianza: r.confianza, miniatura });
+      }, { file, link, duplicado, confianza: r.confianza, miniatura, listo: true }); // listo: ya revisado aquí, se guarda directamente (un solo paso)
     }
     function descargar() {
       const url = URL.createObjectURL(file);
@@ -417,7 +425,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
             filaEd('Fecha factura', iFecha, r.confianza.fecha, r.fecha || ''),
             bp.fila,
             filaEd('Nº factura', iNum, r.confianza.numero, r.numero || '', !r.numero && pedido ? `(sin nº: se usa el pedido ${pedido})` : null),
-            h('tr', {}, h('th', { scope: 'row' }, 'Concepto'), h('td', { colspan: 2 }, iConcepto)),
+            filaEd('Concepto', iConcepto, r.concepto ? r.confianza.concepto : 'baja', iConcepto.value, null, h('span', {}, iConcepto, sugConcepto)),
             filaEd('Importe total (€)', iTotal, r.confianza.total, importeIni, r.base != null && r.base !== r.total ? `(base ${fmtEUR2(r.base)})` : null),
             h('tr', {}, h('th', { scope: 'row' }, 'Tipo y pago'), h('td', { colspan: 2 }, h('div', { class: 'escaner-tipopago' }, sTipo, sMet, sPer, state.centros.length > 1 ? sCentro : null))),
             h('tr', {}, h('th', { scope: 'row' }, 'Clasificación'), h('td', { colspan: 2 }, h('div', { class: 'escaner-clasif' }, iCat, iSub),

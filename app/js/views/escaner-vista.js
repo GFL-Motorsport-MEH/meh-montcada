@@ -23,7 +23,7 @@ export async function renderEscanerVista(view, ctx) {
   const cargaEmpresas = escanerEmpresas().then((l) => { empresas = l.map((e) => ({ ...e, _k: normalizar(`${e.nombre_comercial} ${e.razon_social || ''} ${e.cif || ''}`) })); }).catch(() => {});
   const buscarEmpresa = (t) => { const k = normalizar(t).trim(); return k ? empresas.find((e) => normalizar(e.nombre_comercial) === k || (e.razon_social && normalizar(e.razon_social) === k) || (e.cif && normalizar(e.cif).replace(/\W/g, '') === k.replace(/\W/g, ''))) : null; };
   const esc = { reiniciar: () => {} };
-  function pintarEscaner() { Object.assign(esc, montarEscaner(zonaEscaner, ctx, { onDatos: formulario, textoBoton: 'Continuar', onVarios: guardarVarios })); }
+  function pintarEscaner() { Object.assign(esc, montarEscaner(zonaEscaner, ctx, { onDatos: (d, info) => (info?.listo ? guardarVarios([d]) : formulario(d, info)), textoBoton: 'Guardar el gasto', onVarios: guardarVarios })); }
 
   // nómina escaneada: se crean de una vez los gastos marcados (nómina, SS, IRPF)
   async function guardarVarios(lista) {

@@ -1460,6 +1460,15 @@ try:
         page.get_by_role("button", name="Añadir y terminar").click(); page.wait_for_timeout(1200)
         nrs = page.evaluate("() => window.__mock.db.gastos.map((g) => g.factura_nr)")
         check("AAA-1" in nrs and "BBB-2" in nrs, f"se crean los gastos de los dos archivos al terminar ({nrs})")
+        # un solo archivo: un único paso (se revisa en la pantalla del escáner y se guarda, sin otra ficha después)
+        page.evaluate("t => { window.__textoFactura = t; }", fac("ORANGE ESPAGNE", "A82009812", "CCC-3", "12,10").replace("Base imponible", "Concepto: Fibra oficina diciembre\nBase imponible"))
+        ir(page, "ac_remesas"); ir(page, "escaner"); page.locator(".zona-escaner").wait_for()
+        page.locator("main input[type=file]").first.set_input_files([str(fa)])
+        page.locator("table.escaner-tabla").wait_for()
+        check(page.get_by_label("Concepto").input_value() == "Fibra oficina diciembre", "el concepto se lee de la factura")
+        page.get_by_role("button", name="Guardar el gasto").click(); page.wait_for_timeout(1200)
+        g3 = [g for g in db(page, "gastos") if g.get("factura_nr") == "CCC-3"]
+        check(len(g3) == 1 and g3[0]["concepto"] == "Fibra oficina diciembre" and page.locator("form.form-escaner").count() == 0, "un solo archivo se guarda en un paso, sin segunda ficha")
 
         print("12b. Seguimiento: situación y cómo nos conoció son desplegables de colores con listas editables")
         ir(page, "ac_seguimiento")

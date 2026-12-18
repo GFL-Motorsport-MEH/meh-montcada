@@ -675,7 +675,7 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
         btnAncho,
         h('button', { class: 'btn', onclick: exportar }, 'Exportar CSV'),
         h('button', { class: 'btn', onclick: () => generarGastosDelMes(ctx, { curso, gastos, onCreados: (creados) => { gastos.unshift(...creados); ctx.setGastos(curso.id, gastos); pintar(); } }) }, 'Generar gastos del mes'),
-        h('button', { class: 'btn', onclick: () => abrirEscaner(ctx, { onDatos: (inicial, info) => nuevoGasto(inicial, info), onVarios: guardarVariosEscaneo }) }, 'Escanear factura'),
+        h('button', { class: 'btn', onclick: () => abrirEscaner(ctx, { onDatos: (inicial, info) => (info?.listo ? guardarVariosEscaneo([modoB ? { metodo_pago: 'Efectivo', sin_factura: true, pago: 'True', ...inicial } : inicial]) : nuevoGasto(inicial, info)), onVarios: guardarVariosEscaneo }) }, 'Escanear factura'),
         h('button', { class: 'btn primary', onclick: () => nuevoGasto() }, '+ Nuevo gasto'))),
     h('div', { class: 'filters filters-gastos' }, h('div', { class: 'search' }, fQ), fEstado),
     aviso,
