@@ -1205,3 +1205,13 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 .merch-uds-n { font-size: 22px; }
 .merch-hist { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .merch-por-alumno { margin-top: 12px; }
+/* panel de gastos compacto: toda la tabla a la vista */
+.fm-gtab { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; }
+.fm-gtab th { font-size: 10.5px; padding: 4px 4px; }
+.fm-gtab td { padding: 2px 4px; }
+.fm-gtab .fm-in { width: 100%; min-width: 0; box-sizing: border-box; font-size: 12.5px; padding: 3px 5px; }
+.fm-gtab input[type=date].fm-in { padding: 2px 3px; }
+.fm-gtab .ac-x { padding: 0 4px; }
+.fm-gtab tfoot td { padding-top: 6px; border-top: 1px solid var(--border); }
+table.data.fm-gtab { min-width: 0; }
+table.data.fm-gtab tbody td { padding: 2px 4px; }

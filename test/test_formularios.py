@@ -249,6 +249,8 @@ try:
         g = db("ac_formulario_gastos")
         check(len(g) == 1 and g[0]["formulario_id"] == "fd1" and g[0]["importe"] == 12.5 and g[0]["proveedor"] == "Mercadona", "se añade un gasto a la actividad")
         check("12,50" in page.locator(".drawer .fm-gtab tfoot").inner_text(), "el panel suma los gastos")
+        page.locator(".drawer input[aria-label='Concepto del gasto']").fill("Monitores"); page.locator(".drawer input[aria-label='Importe del gasto']").fill("0"); page.locator(".drawer").get_by_role("button", name="Añadir gasto").click(); page.wait_for_timeout(300)
+        check(page.evaluate("() => { const b = document.querySelector('.drawer-body'), t = document.querySelector('.drawer .fm-gtab'); return t.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1 && b.scrollWidth <= b.clientWidth + 1; }"), "la tabla de gastos se ve entera, sin cortarse por la derecha")
         page.keyboard.press("Escape"); page.wait_for_timeout(400)
         res = page.locator(".fm-resumen").inner_text()
         check("Gastos 12,50" in res and "Balance 32,50" in res, "las respuestas enseñan gastos y balance (cobrado − gastos)")

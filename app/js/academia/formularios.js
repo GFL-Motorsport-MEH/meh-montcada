@@ -296,7 +296,7 @@ export async function renderFormularios(vista, ctx) {
 // ---------- elegir qué respuestas del formulario se ven como columnas en la lista (se guarda en el formulario: lo ve todo el equipo) ----------
 // gastos de una edición: líneas propias (concepto, proveedor, fecha, importe) o enlazadas a un gasto ya registrado en Gastos
 function editarGastos(form, { gastos, editor, alCambiar }) {
-  const d = drawer({ titulo: `🧾 Gastos · ${form.titulo}`, ancho: 620, onCerrar: () => alCambiar() });
+  const d = drawer({ titulo: `🧾 Gastos · ${form.titulo}`, ancho: 720, onCerrar: () => alCambiar() });
   const mios = () => gastos.filter((g) => g.formulario_id === form.id).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')) || String(a.created_at).localeCompare(String(b.created_at)));
   let enlace = null; // gasto de Gastos elegido para enlazar
   const fConcepto = h('input', { type: 'text', placeholder: 'Concepto (material, monitores, alquiler…)', 'aria-label': 'Concepto del gasto' });
@@ -327,6 +327,7 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
   function pintar() {
     const l = mios(); const tot = l.reduce((t, g) => t + num(g.importe), 0);
     clear(lista, l.length ? h('table', { class: 'data fm-gtab' },
+      h('colgroup', {}, h('col', { style: 'width:36%' }), h('col', { style: 'width:24%' }), h('col', { style: 'width:118px' }), h('col', { style: 'width:78px' }), h('col', { style: 'width:26px' })),
       h('thead', {}, h('tr', {}, h('th', {}, 'Concepto'), h('th', {}, 'Proveedor'), h('th', {}, 'Fecha'), h('th', { class: 'num' }, 'Importe'), h('th', {}, ''))),
       h('tbody', {}, l.map((g) => h('tr', {},
         h('td', {}, editor ? h('input', { type: 'text', class: 'fm-in', value: g.concepto, 'aria-label': 'Concepto', onchange: (e) => { if (e.target.value.trim()) guardar(g, { concepto: e.target.value.trim() }); } }) : g.concepto, g.gasto_id ? h('span', { class: 'muted small', title: 'Enlazado con un gasto de Gastos' }, ' 🔗') : null),
