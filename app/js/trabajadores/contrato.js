@@ -5,7 +5,8 @@ import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO } from '../ui.js
 import * as api from './api.js';
 import { campo, sel, txt, fecha, numero, tabla, cabecera, refrescar, drawer, DIAS } from '../academia/kit.js';
 import { abrir } from './documentos.js';
-import { TIPOS_CONTRATO, NOM_CONTRATO, JORNADAS, hhmm, fmtHoras, sumaHoras, vigente, diasHasta, personasVisibles, nombreUsuario, semana, nombreDia } from './util.js';
+import { TIPOS_CONTRATO, NOM_CONTRATO, JORNADAS, hhmm, fmtHoras, sumaHoras, vigente, diasHasta, personasVisibles, nombreUsuario, semana, nombreDia, horasHorario, comoFranjas } from './util.js';
+import { avisarHorario } from './fichar.js';
 
 let verPersona = '';
 
@@ -38,9 +39,13 @@ export async function renderContrato(view, ctx) {
 
   verPersona = leerV('trab.contrato.persona', verPersona);
   if (!personas.some((u) => u.id === verPersona)) verPersona = yo.id;
-  const pintar = () => {
+  const academia = new Map(); // horario de Academia › Horarios de cada persona (se pide al elegirla)
+  const pintar = async () => {
     guardarV('trab.contrato.persona', verPersona);
     const pid = verPersona;
+    if (!academia.has(pid)) academia.set(pid, await api.horarioDe(pid).catch(() => []));
+    const ha = academia.get(pid); const hh = horasHorario(ha);
+    const unos = ha.filter((f) => f.tipo === 'uno_a_uno');
     const cs = contratos.filter((c) => c.profile_id === pid);
     const fr = franjas.filter((f) => f.profile_id === pid);
     const vig = vigente(cs, hoy);
@@ -61,9 +66,10 @@ export async function renderContrato(view, ctx) {
         } }, 'Quitar')) }] : []),
     ], cs, { vacio: 'No hay contratos registrados.', ordenable: false });
 
-    const horasHorario = sumaHoras(fr);
-    const aviso = vig?.horas_semana != null && fr.length && Math.abs(horasHorario - Number(vig.horas_semana)) > 0.01
-      ? h('div', { class: 'banner warn', role: 'status' }, `El horario suma ${fmtHoras(horasHorario)} a la semana y el contrato en vigor dice ${fmtHoras(vig.horas_semana)}.`) : null;
+    const horasManual = sumaHoras(fr);
+    const horasCuenta = ha.length ? hh.contrato : horasManual;
+    const aviso = vig?.horas_semana != null && (ha.length || fr.length) && Math.abs(horasCuenta - Number(vig.horas_semana)) > 0.01
+      ? h('div', { class: 'banner warn', role: 'status' }, `El horario suma ${fmtHoras(horasCuenta)} de contrato a la semana y el contrato en vigor dice ${fmtHoras(vig.horas_semana)}.`) : null;
     const venceEn = vig?.fecha_fin ? diasHasta(vig.fecha_fin, hoy) : null;
     const avisoFin = venceEn !== null && venceEn <= 60 ? h('div', { class: 'banner warn', role: 'status' }, `El contrato en vigor termina el ${fmtFecha(vig.fecha_fin)} (${venceEn === 0 ? 'hoy' : `en ${venceEn} días`}).`) : null;
 
@@ -85,10 +91,18 @@ export async function renderContrato(view, ctx) {
       { t: '', sin: true, v: (f) => h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { try { await api.del('tr_horario', f.id); toast('Franja quitada'); refrescar(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Quitar') },
     ], fr, { ordenable: false }) : null;
 
+    // profesoras: el horario sale de Academia › Horarios › Por profesora (contrato = todo menos los 1to1; la reunión sí entra)
+    const deAcademia = ha.length ? h('div', { class: 'card' }, h('div', { class: 'tr-barra' }, h('h3', { class: 'sub-titulo', style: 'flex:1' }, `Horario · ${fmtHoras(hh.contrato)} de contrato a la semana${hh.uno ? ` + ${fmtHoras(hh.uno)} de 1to1 (extra)` : ''}`),
+        pid === yo.id ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => avisarHorario(ctx) }, 'Mi horario no es correcto') : null),
+      semana(comoFranjas(ha.filter((f) => f.tipo !== 'uno_a_uno'))),
+      unos.length ? h('div', { style: 'margin-top:8px' }, h('strong', {}, '1to1 (clases particulares con bono, se pagan como horas extra): '), unos.map((f) => `${nombreDia(f.dia)} ${hhmm(f.hora_inicio)}–${hhmm(f.hora_fin)} ${f.concepto || ''}`).join(' · ')) : null,
+      hh.fuera ? h('p', { class: 'small muted' }, `Incluye ${fmtHoras(hh.fuera)} fuera del centro (extraescolares en colegios o empresa), que cuentan ×1,5.`) : null,
+      h('p', { class: 'small muted' }, 'Este horario sale de Academia › Horarios › Por profesora: si cambia allí, cambia aquí. Es el que se puede fichar.'), aviso) : null;
     clear(cont, filtro, avisoFin, h('div', { class: 'card' }, h('div', { class: 'tr-barra' }, h('h3', { class: 'sub-titulo', style: 'flex:1' }, 'Contratos'),
       gestiona ? h('button', { class: 'btn primary', type: 'button', onclick: () => formContrato(null, pid, personas) }, '+ Nuevo contrato') : null), tablaContratos),
-    h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, `Horario de contrato${fr.length ? ` · ${fmtHoras(horasHorario)} a la semana` : ''}`),
-      fr.length ? semana(fr) : h('div', { class: 'muted' }, 'No hay horario de contrato registrado.'), aviso, listaFranjas, altaFranja), secDocs);
+    deAcademia,
+    !ha.length || fr.length ? h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, `${ha.length ? 'Otras franjas apuntadas a mano' : 'Horario de contrato'}${fr.length ? ` · ${fmtHoras(horasManual)} a la semana` : ''}`),
+      fr.length ? semana(fr) : h('div', { class: 'muted' }, 'No hay horario de contrato registrado. A las profesoras les sale solo el de Academia › Horarios.'), ha.length ? null : aviso, listaFranjas, altaFranja) : null, secDocs);
   };
   const cont = h('div', { style: 'display:flex; flex-direction:column; gap:12px' });
   pintar();

@@ -4,7 +4,7 @@ import { h, clear, cargando, fmtFecha, hoyISO } from '../ui.js';
 import * as api from './api.js';
 import { cabecera } from '../academia/kit.js';
 import { abrir } from './documentos.js';
-import { NOM_CONTRATO, NOM_HORAS, fmtHoras, claseSaldo, sumaHoras, vigente, diasHasta, semana } from './util.js';
+import { NOM_CONTRATO, NOM_HORAS, fmtHoras, claseSaldo, sumaHoras, vigente, diasHasta, semana, horasHorario, comoFranjas } from './util.js';
 
 const NOM_DOC = { nomina: 'Nómina', contrato: 'Contrato', certificado: 'Certificado', otro: 'Otro' };
 
@@ -13,8 +13,8 @@ export async function renderPortal(view, ctx) {
   const yo = ctx.state.perfil;
   const hoy = hoyISO();
   const conContrato = ctx.veAlgo('tr_contrato'); const conHoras = ctx.veAlgo('tr_horas'); const conDocs = ctx.veAlgo('ac_portal');
-  const [contratos, franjas, movs, docs] = await Promise.all([
-    conContrato ? api.contratos() : [], conContrato ? api.horario() : [], conHoras ? api.horas() : [], conDocs ? api.portalDocs() : []]);
+  const [contratos, franjas, movs, docs, academia] = await Promise.all([
+    conContrato ? api.contratos() : [], conContrato ? api.horario() : [], conHoras ? api.horas() : [], conDocs ? api.portalDocs() : [], conContrato ? api.horarioDe(yo.id).catch(() => []) : []]);
   const mios = (l) => l.filter((x) => x.profile_id === yo.id);
   const enlace = (ruta, texto) => h('a', { class: 'link-btn', href: `#/${ruta}` }, texto);
   const bloques = [];
@@ -30,9 +30,13 @@ export async function renderPortal(view, ctx) {
         h('dt', {}, 'Desde'), h('dd', {}, fmtFecha(vig.fecha_inicio)),
         h('dt', {}, 'Hasta'), h('dd', {}, vig.fecha_fin ? `${fmtFecha(vig.fecha_fin)}${fin <= 60 ? ` (en ${fin} días)` : ''}` : 'Sin fecha de fin')) : h('div', { class: 'muted' }, 'No hay ningún contrato en vigor registrado.'),
       h('div', { style: 'margin-top:8px' }, enlace('tr_contrato', 'Ver contrato y horario →'))));
-    const fr = mios(franjas);
-    bloques.push(h('div', { class: 'card tr-card', style: 'grid-column: 1 / -1' }, h('h3', {}, `Mi horario de contrato${fr.length ? ` · ${fmtHoras(sumaHoras(fr))} a la semana` : ''}`),
-      fr.length ? semana(fr) : h('div', { class: 'muted' }, 'No hay horario de contrato registrado.')));
+    // profesoras: el horario de Academia › Horarios (contrato = todo menos los 1to1); si no, las franjas apuntadas a mano
+    const hh = horasHorario(academia);
+    const fr = academia.length ? comoFranjas(academia.filter((f) => f.tipo !== 'uno_a_uno')) : mios(franjas);
+    const horas = academia.length ? hh.contrato : sumaHoras(fr);
+    bloques.push(h('div', { class: 'card tr-card', style: 'grid-column: 1 / -1' }, h('h3', {}, `Mi horario${fr.length ? ` · ${fmtHoras(horas)} de contrato a la semana${hh.uno ? ` + ${fmtHoras(hh.uno)} de 1to1` : ''}` : ''}`),
+      fr.length ? semana(fr) : h('div', { class: 'muted' }, 'No hay horario registrado.'),
+      h('div', { style: 'margin-top:8px' }, enlace('tr_fichar', 'Fichar →'))));
   }
   if (conHoras) {
     const m = mios(movs); const saldo = m.reduce((s, x) => s + Number(x.horas), 0);

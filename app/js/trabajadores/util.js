@@ -55,3 +55,23 @@ export async function personasVisibles(ctx, api, claves) {
   return l.sort((a, b) => (a.nombre || a.email || '').localeCompare(b.nombre || b.email || '', 'es'));
 }
 export const nombreUsuario = (u) => u?.nombre || u?.email || '—';
+
+// ---- horario de Academia (tr_horario_de): horas como en Horarios › Por profesora ----
+// clases a la media hora (como el Excel); fuera del centro (extraescolares en colegios, empresas) ×1,5;
+// contrato = todo menos los 1to1 (la reunión sí entra); los 1to1 se pagan aparte como horas extra
+const media = (t) => Math.round(minutos(t) / 30) * 30;
+export const NOM_TIPO_HORARIO = { clase: 'Clase', reunion: 'Reunión', coordinacion: 'Coordinación', marketing: 'Marketing', otro: 'Otro trabajo', uno_a_uno: '1to1' };
+export function horasHorario(filas) {
+  const r = { contrato: 0, uno: 0, fuera: 0, dias: {} };
+  for (const f of filas) {
+    const hh = f.tipo === 'clase' ? (media(f.hora_fin) - media(f.hora_inicio)) / 60 : horasFranja(f);
+    if (f.tipo === 'uno_a_uno') { r.uno += hh; continue; }
+    r.contrato += f.fuera ? hh * 1.5 : hh; if (f.fuera) r.fuera += hh;
+    r.dias[f.dia] = (r.dias[f.dia] || 0) + hh;
+  }
+  return r;
+}
+// filas del horario de Academia con la forma de las franjas (para semana())
+export const comoFranjas = (filas) => filas.map((f) => ({ dia: f.dia, hora_inicio: f.hora_inicio, hora_fin: f.hora_fin, concepto: `${f.tipo === 'clase' ? '' : (NOM_TIPO_HORARIO[f.tipo] || '') + ' · '}${f.concepto || ''}${f.fuera ? ' (fuera ×1,5)' : ''}`.replace(/ · $/, '') }));
+export const NOM_FICHAJE = { horario: 'Horario', uno_a_uno: '1to1', sustitucion: 'Sustitución' };
+export const horasFichaje = (f) => horasFranja(f);

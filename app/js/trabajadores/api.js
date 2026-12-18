@@ -16,3 +16,11 @@ export const del = async (tabla, id) => { chk(await supabase.from(tabla).delete(
 // quitar un documento del portal también vacía la caché de Academia
 export const delDocumento = async (d) => { await ac.del('ac_portal_docs', d.id); await ac.quitarArchivoPortal(d.ruta); };
 export const insDocumento = (fila) => ac.ins('ac_portal_docs', fila);
+
+// ---- horario de contrato (sale de Academia › Horarios › Por profesora) y fichaje ----
+const rpc = async (fn, args) => chk(await supabase.rpc(fn, args));
+export const horarioDe = (profileId, fecha = null) => rpc('tr_horario_de', { p_profile: profileId, ...(fecha ? { p_fecha: fecha } : {}) });
+export const ficharHorario = (fecha, soloVer = false) => rpc('tr_fichar_horario', { p_fecha: fecha, p_solo_ver: soloVer });
+export const ficharExtra = (fecha, ini, fin, tipo, motivo) => rpc('tr_fichar_extra', { p_fecha: fecha, p_ini: ini, p_fin: fin, p_tipo: tipo, p_motivo: motivo });
+export const fichajes = async (desde, hasta) => chk(await supabase.from('tr_fichajes').select('*').gte('fecha', desde).lte('fecha', hasta).order('fecha').order('hora_inicio'));
+export const avisosHorario = async () => chk(await supabase.from('tr_horario_avisos').select('*').order('created_at', { ascending: false }).range(0, 199));

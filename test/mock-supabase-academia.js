@@ -20,7 +20,7 @@ const db = {
   roles: ROLES_DB, rol_permisos: PERMISOS_DB,
   profiles: [ADMIN], cursos: CURSOS, categorias: [], subcategorias: [], centros: [{ id: 'ce1', nombre: 'MONTCADA', principal: true, activo: true, orden: 0 }, { id: 'ce2', nombre: 'ALCANTARILLA', principal: false, activo: true, orden: 1 }], gastos: [], listas: [], empresas: [],
   ac_listas: [...L('modalidad', 'Babies', 'Kids', 'Teens', 'Adults'), ...L('metodo_pago', 'Domiciliacion', 'Efectivo'), ...L('motivo_baja', 'Incompatibilidad horaria', 'Otros'), ...L('categoria_documento', 'Protocolo', 'Familias'), ...L('situacion_contacto', 'POSIBLE ALUMNO', 'EN ESPERA', 'APUNTADO'), ...L('como_conocio', 'Colegio', 'Instagram', 'Correo'), { id: 'l-cc-fam', lista: 'como_conocio', valor: 'Familia de un alumno', orden: 9, pide_alumno: true }, ...[['BABIES', 0, 3], ['KIDS', 4, 11], ['TEENS', 12, 17], ['ADULTS', 18, 120]].map(([valor, edad_min, edad_max], i) => ({ id: `l-nc-${i}`, lista: 'nivel_contacto', valor, orden: i, edad_min, edad_max })), ...L('nivel_contacto', 'LEVEL 1'), ...L('descuento', 'Hermanos')],
-  ac_formularios: [], ac_formulario_gastos: [], gastos: [], ac_colegios_ref: [], ac_colegio_dias: [], ac_calendario_feeds: [], ac_talleres_plan: [], ac_taller_materiales: [], ac_talleres_config: [], ac_taller_notas: [], ac_taller_compras: [], ac_formulario_respuestas: [], ac_responsables: [], ac_responsables_priv: [], ac_vinculos: [], ac_profesoras: [], ac_aulas: [], ac_grupo_pendientes: [], ac_profesora_bloqueos: [], ac_aula_usos: [], ac_evento_asignados: [], ac_horario_borradores: [], avisos_config: [], avisos_log: [], avisos_reglas: [], avisos_cola: [], ac_alumnos: [], ac_inscripciones: [], ac_grupos: [], ac_sesiones: [], ac_alumno_grupo: [], ac_remesas: [], ac_remesas_lista: [], ac_domiciliaciones: [], ac_domiciliaciones_priv: [], ac_domiciliacion_notas: [], ac_cuota_cambios: [], ac_remesa_cambios: [], ac_alumno_docs: [], ac_seguimientos: [], ac_remesa_envios: [], ac_remesa_envio_resumen: [], ac_remesa_envio_lineas: [], ac_cuotas: [], ac_wp_precios: [], ac_bajas: [], ac_contactos: [], ac_tutorias: [], ac_anotaciones: [], ac_tareas: [], ac_tareas_compartir: [], ac_tareas_grupos: [], ac_reunion_plantilla: [], ac_mejoras_software: [], ac_reuniones: [], ac_reunion_temas: [], ac_documentos: [], ac_prestamos: [], ac_biblioteca_items: [], ac_recogidas: [], ac_recogidas_pagos: [], ac_autorizados: [], ac_autorizados_priv: [], ac_calendario_dias: [], ac_calendario_marcas: [], ac_calendario_eventos: [], ac_descuentos: [], ac_cuotas_tarifa: [], ac_nivel_historial: [], ac_portal_docs: [], tr_contratos: [], tr_horario: [], tr_horas: [], ui_preferencias: [], ui_orden_tablas: [],
+  ac_formularios: [], ac_formulario_gastos: [], gastos: [], ac_colegios_ref: [], ac_colegio_dias: [], ac_calendario_feeds: [], ac_talleres_plan: [], ac_taller_materiales: [], ac_talleres_config: [], ac_taller_notas: [], ac_taller_compras: [], ac_formulario_respuestas: [], ac_responsables: [], ac_responsables_priv: [], ac_vinculos: [], ac_profesoras: [], ac_aulas: [], ac_grupo_pendientes: [], ac_profesora_bloqueos: [], ac_aula_usos: [], ac_evento_asignados: [], ac_horario_borradores: [], avisos_config: [], avisos_log: [], avisos_reglas: [], avisos_cola: [], ac_alumnos: [], ac_inscripciones: [], ac_grupos: [], ac_sesiones: [], ac_alumno_grupo: [], ac_remesas: [], ac_remesas_lista: [], ac_domiciliaciones: [], ac_domiciliaciones_priv: [], ac_domiciliacion_notas: [], ac_cuota_cambios: [], ac_remesa_cambios: [], ac_alumno_docs: [], ac_seguimientos: [], ac_remesa_envios: [], ac_remesa_envio_resumen: [], ac_remesa_envio_lineas: [], ac_cuotas: [], ac_wp_precios: [], ac_bajas: [], ac_contactos: [], ac_tutorias: [], ac_anotaciones: [], ac_tareas: [], ac_tareas_compartir: [], ac_tareas_grupos: [], ac_reunion_plantilla: [], ac_mejoras_software: [], ac_reuniones: [], ac_reunion_temas: [], ac_documentos: [], ac_prestamos: [], ac_biblioteca_items: [], ac_recogidas: [], ac_recogidas_pagos: [], ac_autorizados: [], ac_autorizados_priv: [], ac_calendario_dias: [], ac_calendario_marcas: [], ac_calendario_eventos: [], ac_descuentos: [], ac_cuotas_tarifa: [], ac_nivel_historial: [], ac_portal_docs: [], tr_contratos: [], tr_horario: [], tr_horas: [], tr_fichajes: [], tr_horario_avisos: [], ui_preferencias: [], ui_orden_tablas: [],
 };
 const DEFAULTS = {
   ac_alumnos: { estado: 'inscrito', autoriza_rrss: false }, ac_cuotas: { estado: 'pendiente', concepto: 'mensualidad', mes: '', importe: 0 }, ac_grupos: { activo: true, capacidad: 8 },
@@ -56,6 +56,8 @@ class Q {
   eq(c, v) { this.f.push((r) => r[c] === v); return this; }
   is(c, v) { this.f.push((r) => (r[c] ?? null) === v); return this; }
   neq(c, v) { this.f.push((r) => r[c] !== v); return this; }
+  gte(c, v) { this.f.push((r) => r[c] != null && r[c] >= v); return this; }
+  lte(c, v) { this.f.push((r) => r[c] != null && r[c] <= v); return this; }
   or(txt) { // solo «col.is.null,col.eq.valor»
     const ps = String(txt).split(',').map((x) => x.split('.'));
     this.f.push((r) => ps.some(([c, op, v]) => (op === 'is' ? (r[c] ?? null) === null : r[c] === v)));
@@ -171,6 +173,33 @@ export function createClient() {
       }
       if (fn === 'studyclub_generar') return { data: 0, error: null };
       if (fn === 'evento_aprendizajes') { const ev = db.ac_calendario_eventos.find((x) => x.id === args.p_id); if (ev) ev.aprendizajes = String(args.p_texto || '').trim() || null; return { data: null, error: null }; }
+      // Teachers: horario de Academia de una persona y fichaje (misma regla que la base de datos, versión sencilla)
+      if (fn === 'tr_horario_de') {
+        const profs = db.ac_profesoras.filter((p) => p.profile_id === args.p_profile).map((p) => p.id);
+        const ses = db.ac_sesiones.map((s) => ({ s, g: db.ac_grupos.find((g) => g.id === s.grupo_id) })).filter(({ s, g }) => g && g.activo !== false && profs.includes(s.profesora_id || g.profesora_id))
+          .map(({ s, g }) => ({ dia: s.dia, hora_inicio: s.hora_inicio, hora_fin: s.hora_fin, tipo: 'clase', concepto: g.nombre, fuera: !!g.colegio }));
+        const bl = db.ac_profesora_bloqueos.filter((b) => profs.includes(b.profesora_id) && b.tipo !== 'no_disponible').map((b) => ({ dia: b.dia, hora_inicio: b.hora_inicio, hora_fin: b.hora_fin, tipo: b.tipo, concepto: b.nota || b.tipo, fuera: false }));
+        return { data: [...ses, ...bl], error: null };
+      }
+      if (fn === 'tr_fichar_horario') {
+        const yo = session?.user?.id; const d = new Date(args.p_fecha + 'T12:00:00Z').getUTCDay() || 7;
+        const profs = db.ac_profesoras.filter((p) => p.profile_id === yo).map((p) => p.id);
+        const m = (t) => { const [a, b] = t.slice(0, 5).split(':').map(Number); return Math.round((a * 60 + b) / 30) * 30; };
+        const l = [...db.ac_sesiones.filter((s) => s.dia === d && profs.includes(s.profesora_id || db.ac_grupos.find((g) => g.id === s.grupo_id)?.profesora_id)), ...db.ac_profesora_bloqueos.filter((b) => b.dia === d && profs.includes(b.profesora_id) && !['no_disponible', 'uno_a_uno'].includes(b.tipo))]
+          .map((x) => [m(x.hora_inicio), m(x.hora_fin)]).sort((a, b) => a[0] - b[0]);
+        if (!l.length) return { data: null, error: { message: 'Ese día no tienes nada en tu horario.' } };
+        const tr = []; for (const [a, b] of l) { const u = tr[tr.length - 1]; if (u && a <= u[1]) u[1] = Math.max(u[1], b); else tr.push([a, b]); }
+        const hh = (n) => `${String(n / 60).padStart(2, '0')}:00:00`; const out = []; let ult = 0;
+        for (const [a, b] of tr) { let i = Math.floor(a / 60) * 60; const f = i + Math.ceil((b - a) / 60) * 60; i = Math.max(i, ult); if (f <= i) continue; ult = f;
+          const row = { id: 'id-' + (nextId++), profile_id: yo, fecha: args.p_fecha, hora_inicio: hh(i), hora_fin: hh(f), tipo: 'horario', motivo: null, created_at: new Date().toISOString() };
+          if (args.p_solo_ver) out.push(row); else if (!db.tr_fichajes.some((x) => x.profile_id === yo && x.fecha === row.fecha && x.tipo === 'horario' && x.hora_inicio === row.hora_inicio)) { db.tr_fichajes.push(row); out.push(row); } }
+        return { data: out, error: null };
+      }
+      if (fn === 'tr_fichar_extra') {
+        if (!String(args.p_motivo || '').trim()) return { data: null, error: { message: 'Escribe el motivo.' } };
+        const row = { id: 'id-' + (nextId++), profile_id: session?.user?.id, fecha: args.p_fecha, hora_inicio: args.p_ini + ':00', hora_fin: args.p_fin + ':00', tipo: args.p_tipo, motivo: args.p_motivo, created_at: new Date().toISOString() };
+        db.tr_fichajes.push(row); return { data: row, error: null };
+      }
       if (fn === 'equipo_tareas') return { data: db.profiles.map((x) => ({ id: x.id, nombre: x.nombre, email: x.email, rol: x.rol, siglas: x.siglas, centro_id: x.centro_id || null })), error: null };
       return { data: null, error: { message: 'función desconocida' } };
     },

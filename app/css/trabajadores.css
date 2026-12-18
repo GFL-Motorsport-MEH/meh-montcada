@@ -16,3 +16,6 @@
 .tr-lista li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .tr-barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 @media (max-width: 700px) { .tr-semana { grid-template-columns: 1fr !important; } }
+/* Fichar */
+.tr-totales { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 10px; }
+.tr-fichar-prev { margin: 8px 0; }

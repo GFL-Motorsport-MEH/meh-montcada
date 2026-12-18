@@ -26,9 +26,9 @@ export const GRUPOS_PERMISOS = [
     { k: 'ac_programaciones', t: 'Programaciones (talleres, intensivos y cursos)', tipo: 'todo' },
     { k: 'ac_formularios', t: 'Formularios (respuestas de las familias y su procesado)', tipo: 'todo' },
   ] },
-  { grupo: 'Trabajadores (portal del trabajador)', items: [
+  { grupo: 'Teachers (portal de las profesoras y el equipo)', items: [
     { k: 'ac_portal', t: 'Documentos (nóminas, contratos y certificados: «lo suyo» = los suyos; «todo» = los de todos)', tipo: 'propio', dinero: true },
-    { k: 'tr_contrato', t: 'Contrato y horario de contrato', tipo: 'propio' },
+    { k: 'tr_contrato', t: 'Contrato, horario y fichaje («lo suyo» = fichar y ver lo suyo; «todo» = ver y corregir los de todos)', tipo: 'propio' },
     { k: 'tr_horas', t: 'Bolsa de horas', tipo: 'propio' },
   ] },
   { grupo: 'Alumnos (ficha y portal de familias)', items: [

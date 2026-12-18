@@ -24,7 +24,7 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 const PASO = 5; // las rejillas van de 5 en 5 minutos (hay clases a las 16:05, 18:05, 19:10…)
 const PX = 4; // alto de cada tramo de 5 minutos
 // horas marcadas en el horario de una profesora: «no disponible» (gris oscuro, no suma) u horas de trabajo que no son clase (sí suman)
-const TIPOS_BLOQ = { no_disponible: 'No disponible', reunion: 'Reunión', coordinacion: 'Coordinación', marketing: 'Marketing', otro: 'Otro trabajo' };
+const TIPOS_BLOQ = { no_disponible: 'No disponible', reunion: 'Reunión', coordinacion: 'Coordinación', marketing: 'Marketing', otro: 'Otro trabajo', uno_a_uno: '1to1 (clase particular con bono)' };
 const ORDEN_DIAS = [1, 3, 2, 4, 5, 6]; // como el Excel: L y X juntos, M y J juntos, luego V
 // colores de nivel: L1–L5 como en el resto de la app; A1–C2 (Teens y Adults) con su propio color
 const COLOR_MCER = { A1: '#d3f3f6', A2: '#b5e6ee', B1: '#fde2b3', B2: '#f9cdb3', C1: '#f3c4d6', C2: '#dfcdef' }; // pastel
@@ -749,7 +749,7 @@ export async function renderHorarios(view, ctx) {
       const i = dias.indexOf(b.dia); if (i < 0) continue;
       const tipo = b.tipo || 'no_disponible'; const tTipo = TIPOS_BLOQ[tipo] || TIPOS_BLOQ.otro;
       g.append(h('div', { class: 'ac-cal-bloq' + (tipo === 'no_disponible' ? '' : ` trabajo t-${tipo}`) + (editor ? ' ed' : ''), title: `${tTipo} ${hhmm(b.hora_inicio)}–${hhmm(b.hora_fin)}${b.nota ? ` · ${b.nota}` : ''}`,
-        style: `grid-column:${i + 2}; grid-row:${fila(aMin(b.hora_inicio), min)} / ${fila(aMin(b.hora_fin), min)}`, onclick: editor && prof ? (e) => { e.stopPropagation(); abrirBloqueo(prof, b); } : null }, b.nota || tTipo));
+        style: `grid-column:${i + 2}; grid-row:${fila(aMin(b.hora_inicio), min)} / ${fila(aMin(b.hora_fin), min)}`, onclick: editor && prof ? (e) => { e.stopPropagation(); abrirBloqueo(prof, b); } : null }, tipo === 'uno_a_uno' ? `1to1${b.nota ? ' · ' + b.nota.replace(/^1to1\s*/i, '') : ''}` : (b.nota || tTipo)));
     }
     if (prof) { // total de horas de cada día (clases + reuniones y otras horas de trabajo)
       const porDia = horasDe(lista, bloq).dias;
@@ -775,6 +775,7 @@ export async function renderHorarios(view, ctx) {
       fueraHora.size ? h('span', { class: 'pill warn', style: 'margin-left:8px' }, `${fueraHora.size} en horas no disponibles`) : null,
       editor && prof ? h('span', { class: 'ac-fila', style: 'margin-left:auto' },
         h('button', { class: 'btn small ghost', type: 'button', title: 'Coordinación, marketing, reunión u otras horas de trabajo (suman en sus horas)', onclick: () => abrirBloqueo(prof, null, { tipo: 'coordinacion' }) }, '+ Horas de trabajo'),
+        h('button', { class: 'btn small ghost', type: 'button', title: 'Clase particular (1 o 2 alumnos con bono): no crea grupo ni entra en el contrato; se paga como horas extra', onclick: () => abrirBloqueo(prof, null, { tipo: 'uno_a_uno' }) }, '+ 1to1'),
         h('button', { class: 'btn small ghost', type: 'button', title: 'Marcar horas en que no está disponible (salen en gris oscuro)', onclick: () => abrirBloqueo(prof, null, {}) }, '+ No disponible')) : null), g);
   }
 
@@ -789,10 +790,11 @@ export async function renderHorarios(view, ctx) {
   const fueraCentro = (g) => /empresa|extra/i.test(`${g.modalidad} ${g.nombre}`) || !!g.colegio; // extraescolares en colegios (Mas Rampinyo, Elvira Cuyàs, FEDAC…) y empresas
   // horas de clase (redondeadas a la media hora como en el Excel) + reuniones, coordinación, marketing y otras horas de trabajo
   const horasDe = (l, bl = []) => {
-    const r = { dias: {}, centro: 0, fuera: 0, otras: 0 };
+    const r = { dias: {}, centro: 0, fuera: 0, otras: 0, uno: 0 };
     for (const x of l) { const hh = (nom(x.fin) - nom(x.ini)) / 60; r.dias[x.s.dia] = (r.dias[x.s.dia] || 0) + hh; if (fueraCentro(x.g)) r.fuera += hh; else r.centro += hh; }
-    for (const b of bl) if ((b.tipo || 'no_disponible') !== 'no_disponible') { const hh = (aMin(b.hora_fin) - aMin(b.hora_inicio)) / 60; r.dias[b.dia] = (r.dias[b.dia] || 0) + hh; r.otras += hh; }
-    r.total = r.centro + r.fuera + r.otras; r.pagar = r.centro + r.otras + r.fuera * FACTOR_FUERA;
+    for (const b of bl) if ((b.tipo || 'no_disponible') !== 'no_disponible') { const hh = (aMin(b.hora_fin) - aMin(b.hora_inicio)) / 60; r.dias[b.dia] = (r.dias[b.dia] || 0) + hh; if (b.tipo === 'uno_a_uno') r.uno += hh; else r.otras += hh; }
+    // contrato = todo el horario menos los 1to1 (la reunión sí entra); los 1to1 se pagan como horas extra a final de mes
+    r.total = r.centro + r.fuera + r.otras + r.uno; r.pagar = r.centro + r.otras + r.fuera * FACTOR_FUERA + r.uno; r.contrato = r.pagar - r.uno;
     return r;
   };
   const hNum = (n) => (n ? n.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '');
@@ -801,22 +803,22 @@ export async function renderHorarios(view, ctx) {
     for (const p of profes.filter((x) => x.activa)) {
       const l = sesiones.filter((x) => x.prof === p.id); const bl = bloqueos.filter((b) => b.profesora_id === p.id);
       const hp = horasDe(l, bl);
-      if (l.length || hp.otras) filas.push([p, hp]);
-      const r = rejilla(p.nombre, l, p.id, { bloq: bl, prof: p, extra: () => `${hNum(hp.total)} h${hp.otras ? ` (${hNum(hp.otras)} reunión y otras)` : ''}${hp.fuera ? ` (${hNum(hp.fuera)} fuera ×1,5) · a pagar ${hNum(hp.pagar)} h` : ''}${p.horas_semana ? ` / contrato ${hNum(Number(p.horas_semana))} h` : ''}` });
+      if (l.length || hp.otras || hp.uno) filas.push([p, hp]);
+      const r = rejilla(p.nombre, l, p.id, { bloq: bl, prof: p, extra: () => `${hNum(hp.total)} h${hp.otras ? ` (${hNum(hp.otras)} reunión y otras)` : ''}${hp.fuera ? ` (${hNum(hp.fuera)} fuera ×1,5)` : ''} · contrato ${hNum(hp.contrato) || 0} h${hp.uno ? ` + ${hNum(hp.uno)} h de 1to1 (extra)` : ''}` });
       if (r) tarjetas.push(r); if (solapes(l).size) hayChoque = true;
     }
     const sin = sesiones.filter((x) => !x.prof || !pPor.get(x.prof)?.activa); const r = rejilla('Sin profesora asignada', sin, null); if (r) tarjetas.push(r);
     clear(aviso, hayChoque ? h('div', { class: 'banner warn' }, 'Hay sesiones solapadas (marcadas en rojo): una profesora con dos clases a la vez.') : null);
-    const tot = filas.reduce((a, [, x]) => ({ centro: a.centro + x.centro, fuera: a.fuera + x.fuera, otras: a.otras + x.otras, total: a.total + x.total, pagar: a.pagar + x.pagar }), { centro: 0, fuera: 0, otras: 0, total: 0, pagar: 0 });
+    const tot = filas.reduce((a, [, x]) => ({ centro: a.centro + x.centro, fuera: a.fuera + x.fuera, otras: a.otras + x.otras, uno: a.uno + x.uno, total: a.total + x.total, pagar: a.pagar + x.pagar, contrato: a.contrato + x.contrato }), { centro: 0, fuera: 0, otras: 0, uno: 0, total: 0, pagar: 0, contrato: 0 });
     const resumen = filas.length ? h('div', { class: 'card ac-horas-prof' }, h('h3', { class: 'sub-titulo' }, 'Horas por profesora', h('span', { class: 'small muted' }, ' · horas de clase a la semana; fuera del centro (extraescolares en colegios y clases de empresa) 1 h cuenta 1,5 h por el desplazamiento')),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data ac-horas-t' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Profesora'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, DIAS_CORTO[d])), h('th', { class: 'num' }, 'En el centro'), h('th', { class: 'num' }, 'Fuera (×1,5)'), h('th', { class: 'num' }, 'Reunión y otras'), h('th', { class: 'num' }, 'Total'), h('th', { class: 'num' }, 'A pagar'), h('th', { class: 'num' }, 'Contrato'))),
+        h('thead', {}, h('tr', {}, h('th', {}, 'Profesora'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, DIAS_CORTO[d])), h('th', { class: 'num' }, 'En el centro'), h('th', { class: 'num' }, 'Fuera (×1,5)'), h('th', { class: 'num' }, 'Reunión y otras'), h('th', { class: 'num', title: 'Horas de contrato: todo el horario (fuera del centro ×1,5, reunión incluida) menos los 1to1' }, 'Contrato'), h('th', { class: 'num', title: 'Clases particulares con bono: no entran en el contrato, se pagan como horas extra a final de mes' }, '1to1 (extra)'), h('th', { class: 'num' }, 'Total'))),
         h('tbody', {}, filas.map(([p, x]) => h('tr', {}, h('td', {}, h('span', { class: 'ac-punto', style: `background:${p.color}` }), p.nombre), [1, 2, 3, 4, 5].map((d) => h('td', { class: 'num' }, hNum(x.dias[d]))),
-          h('td', { class: 'num' }, hNum(x.centro)), h('td', { class: 'num' }, hNum(x.fuera)), h('td', { class: 'num' }, hNum(x.otras)), h('td', { class: 'num' }, h('strong', {}, hNum(x.total))), h('td', { class: 'num' }, h('strong', {}, hNum(x.pagar))),
-          h('td', { class: 'num' + (p.horas_semana && x.pagar > Number(p.horas_semana) ? ' ac-mal' : '') }, p.horas_semana ? hNum(Number(p.horas_semana)) : '—')))),
+          h('td', { class: 'num' }, hNum(x.centro)), h('td', { class: 'num' }, hNum(x.fuera)), h('td', { class: 'num' }, hNum(x.otras)), h('td', { class: 'num' }, h('strong', {}, hNum(x.contrato))), h('td', { class: 'num ac-uno' }, hNum(x.uno)),
+          h('td', { class: 'num' }, hNum(x.total))))),
         h('tfoot', {}, h('tr', {}, h('th', {}, 'Total'), [1, 2, 3, 4, 5].map((d) => h('th', { class: 'num' }, hNum(filas.reduce((a, [, x]) => a + (x.dias[d] || 0), 0)))),
-          h('th', { class: 'num' }, hNum(tot.centro)), h('th', { class: 'num' }, hNum(tot.fuera)), h('th', { class: 'num' }, hNum(tot.otras)), h('th', { class: 'num' }, hNum(tot.total)), h('th', { class: 'num' }, hNum(tot.pagar)), h('th'))))),
-      h('p', { class: 'small muted' }, 'Cuenta las clases de los grupos abiertos (a la media hora, como el Excel) y las horas de trabajo que añadas a cada profesora: reunión semanal, coordinación, marketing u otras. Las horas «no disponible» no suman.')) : null;
+          h('th', { class: 'num' }, hNum(tot.centro)), h('th', { class: 'num' }, hNum(tot.fuera)), h('th', { class: 'num' }, hNum(tot.otras)), h('th', { class: 'num' }, hNum(tot.contrato)), h('th', { class: 'num' }, hNum(tot.uno)), h('th', { class: 'num' }, hNum(tot.total)))))),
+      h('p', { class: 'small muted' }, 'Cuenta las clases de los grupos abiertos (a la media hora, como el Excel) y las horas de trabajo que añadas a cada profesora: reunión semanal, coordinación, marketing u otras. Contrato = todo menos los 1to1 (la reunión sí entra; fuera del centro ×1,5). Los 1to1 son clases particulares con bono: no son grupo ni entran en el contrato, se pagan como horas extra a final de mes. Las horas «no disponible» no suman. Este horario es el que ven las profesoras en Teachers y el que pueden fichar.')) : null;
     return tarjetas.length ? [resumen, h('div', { class: 'ac-cal-cont' }, tarjetas)] : h('div', { class: 'card empty' }, 'Todavía no hay profesoras ni sesiones. Las profesoras se crean en Usuarios (ficha de profesora) y las sesiones en los grupos.');
   }
 
@@ -919,11 +921,11 @@ export async function renderHorarios(view, ctx) {
   // ---------- horas no disponibles de una profesora ----------
   function abrirBloqueo(p, b, { dia, ini, tipo } = {}) {
     const tipo0 = b?.tipo || tipo || 'no_disponible';
-    const d = drawer({ titulo: `${p.nombre} · ${tipo0 === 'no_disponible' ? 'no disponible' : 'horas de trabajo'}`, ancho: 420 });
+    const d = drawer({ titulo: `${p.nombre} · ${tipo0 === 'no_disponible' ? 'no disponible' : tipo0 === 'uno_a_uno' ? '1to1' : 'horas de trabajo'}`, ancho: 420 });
     const i0 = b ? hhmm(b.hora_inicio) : aHora(ini ?? 15 * 60); const f0 = b ? hhmm(b.hora_fin) : aHora((ini ?? 15 * 60) + 60);
     const F = { dia: sel(DIAS.slice(1, 7).map((n, k) => [String(k + 1), n]), String(b ? b.dia : dia ?? 1)), ini: h('input', { type: 'time', value: i0, step: 300 }), fin: h('input', { type: 'time', value: f0, step: 300 }),
-      tipo: sel(Object.entries(TIPOS_BLOQ), tipo0), nota: h('input', { type: 'text', value: b?.nota || '', placeholder: 'Motivo o detalle (opcional)' }), siempre: h('input', { type: 'checkbox', checked: b ? !b.curso_id : false }) };
-    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Tipo', F.tipo, { full: true }), campo('Día', F.dia), campo('Desde', F.ini), campo('Hasta', F.fin), campo('Motivo', F.nota, { full: true }),
+      tipo: sel(Object.entries(TIPOS_BLOQ), tipo0), nota: h('input', { type: 'text', value: b?.nota || '', placeholder: tipo0 === 'uno_a_uno' ? '1to1 Nombre del alumno (o de los dos)' : 'Motivo o detalle (opcional)' }), siempre: h('input', { type: 'checkbox', checked: b ? !b.curso_id : false }) };
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Tipo', F.tipo, { full: true }), campo('Día', F.dia), campo('Desde', F.ini), campo('Hasta', F.fin), campo(tipo0 === 'uno_a_uno' ? 'Alumno(s)' : 'Motivo', F.nota, { full: true }),
       h('label', { class: 'check small' }, F.siempre, ' Todos los cursos (si no, solo este curso)')));
     const guardar = guardarBoton('Guardar', async () => {
       if (!F.ini.value || !F.fin.value || F.fin.value <= F.ini.value) { toast('El fin debe ser posterior al inicio.', 'error'); return; }

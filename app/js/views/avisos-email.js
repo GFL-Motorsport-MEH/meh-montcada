@@ -29,6 +29,7 @@ export const EVENTOS = {
   formulario_respuesta: { nombre: 'Nueva respuesta de un formulario', campos: ['formulario', 'nombre', 'email', 'fecha', 'origen'], filtro: 'formulario' },
   tutoria_solicitud: { nombre: 'Nueva solicitud de tutoría (familias)', campos: ['alumno', 'adulto', 'email', 'tema', 'fecha'] },
   evento_asignado: { nombre: 'Formación o evento asignado a alguien', campos: ['titulo', 'tipo', 'fecha', 'hora', 'lugar'], afectado: 'La persona asignada' },
+  horario_incorrecto: { nombre: 'Una profesora avisa de que su horario no es correcto (Teachers)', campos: ['persona', 'texto', 'fecha'], afectado: 'La persona que avisa' },
 };
 const ROLES = [['admin', 'Administración'], ['direccion', 'Dirección'], ['coordinacion', 'Coordinación'], ['profesora', 'Profesoras']];
 

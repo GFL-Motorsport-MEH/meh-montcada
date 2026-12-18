@@ -4,12 +4,12 @@ import * as api from './api.js';
 import { cabecera, refrescar } from './kit.js';
 import { vista, vincular, avisoFiltros } from '../vista.js';
 
-const MODULOS = { facturacion: 'Facturación', academia: 'Academia', trabajadores: 'Trabajadores' };
+const MODULOS = { facturacion: 'Facturación', academia: 'Academia', trabajadores: 'Teachers' };
 const OTRA = 'General / otra';
 const PESTANAS = {
   facturacion: ['Panel', 'Gastos', 'Escáner', 'Ingresos', 'Pagos', 'Remesas', 'Balance', 'Control', 'Listados y datos', 'Configuración', 'Usuarios', OTRA],
   academia: ['Alumnos', 'Seguimiento', 'Tutorías', 'Bajas', 'Grupos', 'Horarios', 'Calendario', 'Recogidas', 'Tareas', 'Stocks', 'Protocolos', 'Programaciones', OTRA],
-  trabajadores: ['Mi portal', 'Contrato y horario', 'Bolsa de horas', 'Documentos', 'Equipo', OTRA],
+  trabajadores: ['Mi portal', 'Fichar', 'Contrato y horario', 'Bolsa de horas', 'Documentos', 'Equipo', OTRA],
 };
 const F = vista('mejoras.f', { modulo: 'all', estado: 'pend', q: '' });
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];

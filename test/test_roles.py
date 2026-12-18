@@ -36,17 +36,19 @@ try:
         print("1. profesora: solo sus pestañas")
         pg = abrir(b, "profesora", "ac_pagos")
         t = tabs(pg); print("  ", t)
-        for quiere in ["Horarios", "Calendario", "Tutorías", "Seguimiento", "Biblioteca"]:  # Grupos está dentro de Horarios
+        for quiere in ["Horarios", "Calendario", "Tutorías", "Seguimiento", "Stocks"]:  # Grupos está dentro de Horarios; «Biblioteca y Mascotas» se llama ahora Stocks
             check(any(quiere in x for x in t), f"profesora ve {quiere}")
         for no in ["Pagos", "Remesas", "Alumnos", "Bajas", "Recogidas", "Tareas"]:
             check(not any(x.startswith(no) for x in t), f"profesora NO ve {no}")
-        check([m.split("\n")[0].strip() for m in pg.locator(".modulos .modulo").all_inner_texts()] == ["Academia", "Trabajadores", "Alumnos"], "profesora ve los módulos Academia, Trabajadores y Alumnos (no Facturación)")
+        check([m.split("\n")[0].strip() for m in pg.locator(".modulos .modulo").all_inner_texts()] == ["Academia", "Teachers", "Alumnos"], "profesora ve los módulos Academia, Teachers y Alumnos (no Facturación)")
         pg.close()
 
-        print("1b. profesora: módulo Trabajadores con lo suyo y sin Equipo")
+        print("1b. profesora: módulo Teachers con lo suyo y sin Equipo")
         pg = abrir(b, "profesora", "tr_portal")
         t = tabs(pg); print("  ", t)
-        check(t == ["Mi portal", "Contrato y horario", "Bolsa de horas", "Documentos", "Configuración"], "profesora ve Mi portal, Contrato y horario, Bolsa de horas y Documentos, sin Equipo")
+        check(t == ["Mi portal", "Fichar", "Contrato y horario", "Bolsa de horas", "Documentos", "Configuración"], "profesora ve Mi portal, Fichar, Contrato y horario, Bolsa de horas y Documentos, sin Equipo")
+        pg.evaluate("window.location.hash = '#/tr_fichar'"); pg.wait_for_timeout(600)
+        check(pg.locator(".banner.error").count() == 0 and "Avisos de horario" not in pg.locator("main").inner_text() and "Equipo ·" not in pg.locator("main").inner_text(), "Fichar de la profesora: solo lo suyo (sin el resumen del equipo ni los avisos)")
         check(pg.locator("main").inner_text().count("Hola") >= 1 and pg.locator(".banner.error").count() == 0, "Mi portal de la profesora carga sin errores")
         pg.evaluate("window.location.hash = '#/tr_equipo'"); pg.wait_for_timeout(500)
         check(pg.evaluate("document.body.dataset.modulo") == "trabajadores" and "Equipo" not in [x.strip() for x in pg.locator(".tabs .tab[aria-current=page]").all_inner_texts()], "profesora no puede abrir Equipo (vuelve a su primera pantalla)")

@@ -118,7 +118,7 @@ const ctx = {
 const MODULOS = [
   { id: 'facturacion', titulo: 'Facturación', sub: 'Contabilidad, cobros y control', inicio: 'panel' },
   { id: 'academia', titulo: 'Academia', sub: 'Alumnos, horarios y seguimiento', inicio: 'ac_alumnos' },
-  { id: 'trabajadores', titulo: 'Trabajadores', sub: 'Portal, contratos, horas y documentos', inicio: 'tr_portal' },
+  { id: 'trabajadores', titulo: 'Teachers', sub: 'Horario, fichaje, contratos, nóminas y documentos', inicio: 'tr_portal' },
   { id: 'alumnos', titulo: 'Alumnos', sub: 'Ficha, notas, informes y familias', inicio: 'al_ficha' },
 ];
 // perm = permiso que da acceso a la pantalla (ver permisos.js); edita = hace falta poder editar
