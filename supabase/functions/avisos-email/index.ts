@@ -120,7 +120,7 @@ async function enviar(to: string, asunto: string, html: string, texto: string) {
   if (GMAIL_USUARIO && GMAIL_CLAVE) {
     try {
       if (!transporteGmail) { const nm: any = (await import('npm:nodemailer@6.9.16')).default; transporteGmail = nm.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: GMAIL_USUARIO, pass: GMAIL_CLAVE } }); }
-      await transporteGmail.sendMail({ from: `My English House <${GMAIL_USUARIO}>`, to, subject: asunto, html, text: texto, ...(RESPONDER_A ? { replyTo: RESPONDER_A } : {}) });
+      await transporteGmail.sendMail({ from: `My English House Montcada <${GMAIL_USUARIO}>`, to, subject: asunto, html, text: texto, ...(RESPONDER_A ? { replyTo: RESPONDER_A } : {}) });
       return { ok: true, detalle: `Enviado a ${to} desde ${GMAIL_USUARIO} (Gmail)` };
     } catch (e) { transporteGmail = null; return { ok: false, detalle: 'Gmail: ' + (e as Error).message }; }
   }
