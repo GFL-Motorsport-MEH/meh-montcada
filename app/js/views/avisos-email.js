@@ -82,7 +82,7 @@ function editarRegla(r, { gente, formularios, alGuardar }) {
     h('button', { class: 'btn primary', type: 'button', onclick: guardar }, 'Guardar'));
 }
 
-export async function seccionAvisos(ctx) {
+export async function seccionAvisos(ctx, { soloMio = false } = {}) {
   const yo = ctx.state.perfil;
   const caja = h('div', { class: 'card aj-card' }, h('h3', { class: 'sub-titulo' }, 'Avisos por email'), h('p', { class: 'small muted' }, 'Cargando…'));
   const pintar = async () => {
@@ -154,6 +154,7 @@ export async function seccionAvisos(ctx) {
             h('button', { class: 'btn small ghost', type: 'button', title: 'Te envía a ti un ejemplo de este aviso', onclick: async () => { try { const x = await llamar({ accion: 'probar_regla', regla_id: r.id }); toast(x.ok ? 'Ejemplo enviado a tu correo' : x.detalle, x.ok ? 'ok' : 'error'); } catch (ex) { toast(ex.message, 'error'); } } }, 'Probar'))))))),
       h('button', { class: 'btn small', type: 'button', style: 'margin-top:6px', onclick: () => editarRegla(null, { gente, formularios, alGuardar: pintar }) }, '+ Nuevo aviso'),
       cola.length ? h('details', { style: 'margin-top:8px' }, h('summary', { class: 'small' }, 'Últimos avisos'), h('ul', { class: 'small' }, cola.map((c) => h('li', {}, `${fmtFechaHora(c.creado_at)} · ${nomEv(c.evento)} → ${c.email || (gente.find((p) => p.id === c.user_id)?.nombre) || ''} · ${c.enviado_at ? (c.ok ? 'enviado' : 'no enviado: ' + (c.detalle || '')) : c.detalle ? 'reintentando: ' + c.detalle : 'pendiente'}`)))) : null) : null;
+    if (soloMio) { clear(caja, h('h3', { class: 'sub-titulo' }, 'Mi resumen diario por email'), mio); return; }
     clear(caja, h('h3', { class: 'sub-titulo' }, 'Avisos por email'), envio,
       h('h4', {}, 'Mi resumen diario'), h('p', { class: 'small muted' }, 'Un email al día con tus formaciones y eventos, lo que tienes que confirmar, tus tutorías y reuniones y los avisos que vayan «en el resumen».'), mio, equipo, reglasCaja);
   };

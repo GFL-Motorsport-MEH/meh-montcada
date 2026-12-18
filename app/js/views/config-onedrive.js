@@ -58,7 +58,7 @@ function facturasDeLaApp(ctx) {
 async function renderOneDrive(cont, ctx) {
   clear(cont, cargando());
   const [est, cad] = await Promise.all([od.estado(true), od.caducidad().catch(() => null)]);
-  if (/onedrive=ok/.test(location.hash)) { toast('OneDrive conectado'); history.replaceState(null, '', '#/config'); }
+  if (/onedrive=ok/.test(location.hash)) { toast('OneDrive conectado'); history.replaceState(null, '', '#/ajustes'); }
   const dias = od.diasHasta(cad);
   const aviso = dias !== null && dias <= 30
     ? h('div', { class: 'banner error', role: 'alert' }, dias < 0 ? 'El secreto de la app de Microsoft ha caducado: crea uno nuevo en Azure y cámbialo en Supabase (MS_CLIENT_SECRET).' : `El secreto de la app de Microsoft caduca en ${dias} días (${fmtFecha(cad)}). Crea uno nuevo en Azure, cámbialo en Supabase (MS_CLIENT_SECRET) y anota aquí la nueva fecha.`)

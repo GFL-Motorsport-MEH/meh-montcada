@@ -136,7 +136,8 @@ const RUTAS = {
   balance: { titulo: 'Balance', render: renderBalance, modulo: 'facturacion', perm: 'fact' },
   facturacion: { titulo: 'Facturación', render: renderFacturacion, modulo: 'facturacion', perm: 'fact' },
   control: { titulo: 'Control', render: renderControl, modulo: 'facturacion', perm: 'fact' },
-  config: { titulo: 'Listados y datos', render: renderConfig, modulo: 'facturacion', perm: 'fact', edita: true },
+  // «Listados y datos» está ahora dentro de Configuración: el enlace antiguo lleva allí (y conserva ?onedrive=ok)
+  config: { titulo: 'Listados y datos', render: async () => { const q = location.hash.split('?')[1]; try { localStorage.setItem('meh.ajustes.sec', 'datos'); } catch { /* */ } location.replace(`#/ajustes?sec=datos${q ? '&' + q : ''}`); }, modulo: 'facturacion', perm: 'fact', edita: true },
   // Configuración (ajustes de la app) es común a todos los módulos: se muestra dentro del último módulo en el que estabas
   ajustes: { titulo: 'Configuración', render: renderAjustes, get modulo() { return ultimoModulo; } },
   usuarios: { titulo: 'Usuarios', render: renderUsuarios, admin: true, modulo: 'facturacion' },
@@ -454,7 +455,7 @@ function pintarTabsBase(actual) {
   const badge = h('span', { class: 'tab-badge tab-badge-gastos', hidden: !state.pendientes, title: `${state.pendientes || 0} gastos pendientes de revisar` }, state.pendientes ? String(state.pendientes) : '');
   clear(tabsEl, fact ? tab('panel', 'Panel') : null, fact ? h('a', { class: 'tab', href: '#/gastos', 'aria-current': actual === 'gastos' || actual === 'gastos_b' ? 'page' : false }, 'Gastos', badge) : null, ctx.veAlgo('escaner') ? tab('escaner', 'Escáner') : null,
     pestanaIngresos(actual), TABS_COBROS.filter(([id]) => puedeRuta(id)).map(([id, label]) => h('a', { class: 'tab', href: `#/${id}`, 'aria-current': subtabCobro(id, actual) ? 'page' : false }, label)),
-    fact ? tab('balance', 'Balance') : null, fact ? tab('control', 'Control') : null, ctx.edita('fact') ? tab('config', 'Listados y datos') : null,
+    fact ? tab('balance', 'Balance') : null, fact ? tab('control', 'Control') : null, 
     ctx.esAdmin() ? tab('usuarios', 'Usuarios') : null, tab('ajustes', 'Configuración'));
 }
 

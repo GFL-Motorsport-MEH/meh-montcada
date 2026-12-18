@@ -6,6 +6,10 @@ import { ajustes, cambiarAjustes, AJUSTES_BASE } from '../ajustes.js';
 import { registrarPersonas, colorAuto, PALETA } from '../personas.js';
 import { seccionAvisos } from './avisos-email.js';
 import { seccionGrupos } from './grupos-trabajo.js';
+import { renderConfig } from './config.js';
+const LS_SEC = 'meh.ajustes.sec';
+const leerSec = () => { try { return localStorage.getItem(LS_SEC) || 'mis'; } catch { return 'mis'; } };
+const guardarSec = (v) => { try { localStorage.setItem(LS_SEC, v); } catch { /* sin almacenamiento */ } };
 
 const iguales = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
 
@@ -95,9 +99,23 @@ export async function renderAjustes(view, ctx) {
     h('div', { class: 'aj-linea' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: A().refresco, onchange: (e) => { cambiarAjustes({ refresco: e.target.checked }); toast(e.target.checked ? 'Datos al día en segundo plano' : 'Los datos se actualizarán solo al cambiar de pantalla'); } }), ' Mantener los datos de Academia al día en segundo plano (cada 2 minutos)')),
     h('div', { class: 'aj-linea' }, h('button', { class: 'btn small', type: 'button', onclick: () => { ctx.restaurarOrdenPestanas(); toast('Orden de las pestañas restaurado'); } }, 'Restaurar el orden original de las pestañas')),
     h('div', { class: 'aj-linea' }, h('button', { class: 'btn small', type: 'button', onclick: () => { cambiarAjustes({ ...AJUSTES_BASE }); toast('Ajustes restaurados'); pintar(); } }, 'Restaurar todos mis ajustes')));
+  // Una sola Configuración con apartados. Cada apartado sale solo a quien puede usarlo (los permisos de la base de datos no cambian):
+  //  · Mis ajustes y Colores: todo el mundo (cada uno los suyos; los colores de otras personas, según permisos)
+  //  · Avisos por email: todo el mundo su resumen; administración, además, el correo de envío, el equipo y los avisos automáticos
+  //  · Listados y datos (empresas, listas, cuotas, centros, plantillas; OneDrive e historial solo administración): quien edita Facturación
+  const SECS = [['mis', 'Mis ajustes'], ['avisos', 'Avisos por email'], ['personas', 'Colores de las personas'], ['grupos', 'Grupos de trabajo'], ...(ctx.edita('fact') ? [['datos', 'Listados y datos']] : [])];
+  const q = new URLSearchParams((location.hash.split('?')[1] || ''));
+  let sec = q.get('sec') || leerSec(); if (!SECS.some(([k]) => k === sec)) sec = 'mis';
+  const seg = h('div', { class: 'segmented', role: 'tablist', 'aria-label': 'Apartado de la configuración' });
+  // la cabecera y el contenedor se ponen una vez (la vista se pinta en un div aparte y luego se mueve a la página)
+  clear(view, h('div', { class: 'section-head' }, h('div', {}, h('h2', {}, 'Configuración'), h('div', { class: 'count' }, 'Ajustes de la app, avisos, colores y datos')), seg), cont);
   const pintar = async () => {
-    clear(view, h('div', { class: 'section-head' }, h('div', {}, h('h2', {}, 'Configuración'), h('div', { class: 'count' }, 'Ajustes de la app, colores y preferencias'))), cont);
-    clear(cont, basicos(), await seccionAvisos(ctx).catch((ex) => { console.error('avisos', ex); return null; }), seccionPestanas(ctx, pintar), await seccionPersonas(ctx), await seccionGrupos(ctx).catch((ex) => { console.error('grupos', ex); return null; }));
+    clear(seg, SECS.map(([k, t]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(k === sec), onclick: () => { sec = k; guardarSec(k); pintar(); } }, t)));
+    if (sec === 'mis') clear(cont, basicos(), seccionPestanas(ctx, pintar));
+    else if (sec === 'avisos') clear(cont, await seccionAvisos(ctx, { soloMio: !ctx.esAdmin() }).catch((ex) => h('div', { class: 'banner error' }, ex.message)));
+    else if (sec === 'personas') clear(cont, await seccionPersonas(ctx));
+    else if (sec === 'grupos') clear(cont, await seccionGrupos(ctx).catch((ex) => h('div', { class: 'banner error' }, ex.message)));
+    else if (sec === 'datos') { const caja = h('div'); clear(cont, caja); await renderConfig(caja, ctx); }
   };
   await pintar();
 }

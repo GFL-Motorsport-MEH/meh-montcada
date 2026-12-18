@@ -947,6 +947,8 @@ try:
         check(page.get_by_role("heading", name="Cambio de curso").count() == 1 and page.locator(".banner.error").count() == 0, "pantalla de cambio de curso abre")
         # avisos por email: cada persona activa su resumen diario y puede ver cómo sería
         ir(page, "ajustes"); page.wait_for_timeout(600)
+        check(page.get_by_role("tab", name="Listados y datos").count() == 1 and page.get_by_role("link", name="Listados y datos").count() == 0, "una sola Configuración: Listados y datos es un apartado (no pestaña aparte)")
+        page.get_by_role("tab", name="Avisos por email").click(); page.wait_for_timeout(600)
         page.get_by_text("Recibir mi resumen diario por email").click()
         page.wait_for_timeout(600)
         check(any(c.get("resumen_diario") for c in db(page, "avisos_config")), "Configuración › Avisos por email: activar mi resumen diario")
@@ -1525,9 +1527,10 @@ try:
         check(page.evaluate("document.body.dataset.modulo") == "trabajadores", "se abre el módulo Trabajadores")
         tt = [t.strip() for t in page.locator(".tabs .tab").all_inner_texts()]
         check(tt == ["Mi portal", "Contrato y horario", "Bolsa de horas", "Documentos", "Equipo", "Configuración"], f"pestañas de Trabajadores {tt}")
-        ir(page, "ajustes")
+        ir(page, "ajustes"); page.wait_for_timeout(300); page.get_by_role("tab", name="Mis ajustes").click(); page.wait_for_timeout(300)
         page.wait_for_selector(".aj-card")
         check(page.locator(".aj-tab input[type=color]").count() >= 5, "Configuración: colores de pestañas")
+        page.get_by_role("tab", name="Colores de las personas").click(); page.wait_for_timeout(500)
         check(page.locator(".aj-persona").count() >= 1, "Configuración: colores de personas")
         yo = page.evaluate("window.__mock.db.profiles[0].id")
         ir(page, "tr_contrato")
