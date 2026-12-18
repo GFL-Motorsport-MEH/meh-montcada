@@ -90,9 +90,9 @@ const CLAVES = {
   ac_recogidas: /^rec/, ac_recogidas_pagos: /^rpag/, ac_tareas: /^tareas$/, ac_prestamos: /^prestamos$/, ac_contactos: /^contactos$/,
   ac_cuotas_tarifa: /^cuotasTarifa$/, ac_descuentos: /^(descuentos|listas)$/, ac_listas: /^listas/, ac_autorizados: /^autorizados$/, ac_autorizados_priv: /^$/,
   ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
-  ac_biblioteca_items: /^bibitems$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/, ac_calendario_eventos: /^cal/, ac_evento_asignados: /^evAsig$/,
+  ac_biblioteca_items: /^(bibitems|merchmov)$/, ac_merch_movimientos: /^(merchmov|bibitems)$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/, ac_calendario_eventos: /^cal/, ac_evento_asignados: /^evAsig$/,
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
-  ac_alumnos: /^(alumnos|bajas|prestamos|tutorias|anot|rec|rpag|ag)/,
+  ac_alumnos: /^(alumnos|bajas|prestamos|merchmov|tutorias|anot|rec|rpag|ag)/,
   al_actividades: /^alact$/,
   ac_formulario_gastos: /^formgastos$/,
   ac_grupo_pendientes: /^grupos/, ac_profesora_bloqueos: /^bloqueos$/, ac_aula_usos: /^aulaUsos/,
@@ -208,6 +208,7 @@ export async function hiloGeneral(alumno_id) {
 }
 export const prestamos = () => memo('prestamos', async () => delCentro(await all('ac_prestamos', '*, alumno:ac_alumnos(id,apellidos,nombre)')));
 export const bibItems = () => memo('bibitems', () => all('ac_biblioteca_items'));
+export const merchMovs = () => memo('merchmov', () => all('ac_merch_movimientos', '*, alumno:ac_alumnos(id,apellidos,nombre)'));
 export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio)', (q) => q.eq('curso_id', curso))));
 export const recogidasPagos = (curso) => memo('rpag' + curso, async () => delCentro(await all('ac_recogidas_pagos', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('curso_id', curso))));
 export const autorizados = () => memo('autorizados', async () => (await delCentro(await all('ac_autorizados'))).sort((a, b) => a.orden - b.orden));

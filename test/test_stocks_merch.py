@@ -42,7 +42,7 @@ try:
         page.wait_for_timeout(1200)
         page.evaluate("""() => { const d = window.__mock.db;
           d.ac_biblioteca_items.push({ id: '11111111-1111-1111-1111-111111111111', tipo: 'libro', titulo: 'Gruffalo', ejemplares: 2, activo: true },
-            { id: '22222222-2222-2222-2222-222222222222', tipo: 'merch', titulo: 'Camera MEH', ejemplares: 0, precio: 18, puntos: 90, coste: null, proximamente: false },
+            { id: '22222222-2222-2222-2222-222222222222', tipo: 'merch', titulo: 'Camera MEH', ejemplares: 0, precio: 18, puntos: 90, coste: 12.4, proximamente: false },
             { id: '33333333-3333-3333-3333-333333333333', tipo: 'merch', titulo: 'Lunch box', ejemplares: 3, precio: 13.5, puntos: 2.8, coste: null, proximamente: false },
             { id: '44444444-4444-4444-4444-444444444444', tipo: 'merch', titulo: 'MEH Kids watch', ejemplares: 0, precio: null, puntos: null, coste: null, proximamente: true }); }""")
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
@@ -57,14 +57,46 @@ try:
         check("18 €" in txt and "90 puntos" in txt and "0 unidades" in txt, "tarjeta con precio, puntos y unidades")
         check(page.locator(".merch-card", has_text="Lunch box").locator(".pill.warn").count() == 1, "avisa de puntos raros (Lunch box 2,8)")
         check(page.locator(".merch-card", has_text="MEH Kids watch").locator(".merch-prox").count() == 1, "próximamente marcado")
+        check("Nos cuesta 12,40 € + IVA = 15 €" in txt and "Margen 3 € por unidad" in txt, "coste sin IVA, con IVA y margen")
+        # entrada de 5 cámaras desde la ficha del artículo
         page.locator(".merch-card", has_text="Camera MEH").click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last
-        dr.locator("label.field", has_text="Nos cuesta").locator("input").fill("7,5".replace(",", "."))
-        dr.get_by_role("button", name="+1").click(); dr.get_by_role("button", name="+1").click()
-        check("Margen por unidad" in dr.inner_text(), "el formulario enseña el margen")
-        dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(800)
+        check(dr.locator(".merch-uds-n").inner_text() == "0", "las unidades se ven pero no se escriben a mano")
+        dr.get_by_role("button", name="Entrada", exact=True).click(); page.wait_for_timeout(400)
+        dr = page.locator(".drawer").last
+        dr.locator("label.field", has_text="Unidades").locator("input").fill("5"); dr.locator("label.field", has_text="Unidades").locator("input").dispatch_event("input")
+        check("Quedarán 5" in dr.locator(".merch-quedan").inner_text(), "el formulario dice cuántas quedarán")
+        dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(900)
         cam = next(x for x in db(page, "ac_biblioteca_items") if x["titulo"] == "Camera MEH")
-        check(float(cam["coste"]) == 7.5 and cam["ejemplares"] == 2 and cam["tipo"] == "merch", "se guarda coste y unidades")
+        check(cam["ejemplares"] == 5, "entrada: suben las unidades")
+        # canje de 2 cámaras por un alumno (los puntos se calculan solos)
+        al = page.evaluate("() => { const a = window.__mock.db.ac_alumnos[0]; return a ? a.apellidos + ', ' + a.nombre : null }")
+        page.get_by_role("button", name="★ Canje de puntos").click(); page.wait_for_timeout(400)
+        dr = page.locator(".drawer").last
+        dr.locator("label.field", has_text="Artículo").locator("select").select_option(label="Camera MEH (5 uds)")
+        dr.locator("label.field", has_text="Unidades").locator("input").fill("2"); dr.locator("label.field", has_text="Unidades").locator("input").dispatch_event("input")
+        check(dr.locator("label.field", has_text="Puntos gastados").locator("input").input_value() == "180", "canje: puntos = 2 × 90")
+        if al: dr.locator(".buscador-alumno input").fill(al)
+        else: dr.get_by_placeholder("Si no está en la lista").fill("Pepito Pérez")
+        dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(900)
+        mov = [m for m in db(page, "ac_merch_movimientos") if m["tipo"] == "canje"]
+        check(len(mov) == 1 and float(mov[0]["puntos"]) == 180 and mov[0]["cantidad"] == 2 and (mov[0]["alumno_id"] or mov[0]["alumno_texto"]), "canje apuntado con alumno y puntos")
+        check(next(x for x in db(page, "ac_biblioteca_items") if x["titulo"] == "Camera MEH")["ejemplares"] == 3, "canje: bajan las unidades")
+        # no deja vender más de lo que hay
+        page.get_by_role("button", name="€ Venta").click(); page.wait_for_timeout(400)
+        dr = page.locator(".drawer").last
+        dr.locator("label.field", has_text="Artículo").locator("select").select_option(label="Camera MEH (3 uds)")
+        dr.locator("label.field", has_text="Unidades").locator("input").fill("9"); dr.locator("label.field", has_text="Unidades").locator("input").dispatch_event("input")
+        check("No hay unidades suficientes" in dr.locator(".merch-quedan").inner_text(), "avisa si no hay unidades suficientes")
+        dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(600)
+        check(len([m for m in db(page, "ac_merch_movimientos") if m["tipo"] == "venta"]) == 0, "y no guarda la venta")
+        page.keyboard.press("Escape"); page.wait_for_timeout(300)
+        if page.locator(".drawer").count(): page.locator(".drawer").last.locator("button", has_text="×").first.click(); page.wait_for_timeout(300)
+        # vista de ventas y canjes
+        page.get_by_role("button", name=re.compile(r"^Ventas y canjes")).click(); page.wait_for_timeout(500)
+        check(page.locator(".merch-por-alumno").count() == 1 and "180" in page.locator(".merch-por-alumno").inner_text(), "puntos gastados por alumno")
+        page.screenshot(path=str(SHOTS / "stocks_merch_movs.png"), full_page=True)
+        page.get_by_role("button", name="Catálogo").click(); page.wait_for_timeout(400)
         page.get_by_role("button", name="+ Añadir artículo").click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last
         dr.locator("label.field", has_text="Nombre").locator("input").fill("Gorra MEH")

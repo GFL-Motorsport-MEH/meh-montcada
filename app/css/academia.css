@@ -1199,3 +1199,9 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 /* 1to1: clases particulares con bono (horas extra, fuera del contrato) */
 .ac-cal-bloq.t-uno_a_uno { background: #efe3fb; border-color: #a77fd9; color: #3d1f63; }
 .ac-horas-t td.ac-uno { color: #6b3fa0; }
+.merch-ver { flex-wrap: wrap; align-items: center; }
+.merch-acciones { display: inline-flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.merch-desde { display: inline-flex; align-items: center; gap: 6px; }
+.merch-uds-n { font-size: 22px; }
+.merch-hist { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.merch-por-alumno { margin-top: 12px; }

@@ -51,8 +51,9 @@ export async function renderBiblioteca(view, ctx) {
   const leyenda = h('div', { class: 'bib-leyenda small' }, pillTipo('libro'), pillTipo('mascota'));
   if (vista === 'merch') {
     const zona = h('div');
-    clear(view, cabecera('Stocks', 'Merchandising de MEH: precio de venta, puntos que cuesta y unidades'), pestanas, zona);
-    renderMerch(zona, { items: merch, editor, recargar });
+    clear(view, cabecera('Stocks', 'Merchandising de MEH: precio, puntos, coste, unidades, ventas y canjes de puntos'), pestanas, zona);
+    const movs = await api.merchMovs().catch(() => []);
+    renderMerch(zona, { items: merch, movs, alumnos, editor, recargar });
     return;
   }
   if (vista === 'stock') {

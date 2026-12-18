@@ -20,7 +20,7 @@ const db = {
   roles: ROLES_DB, rol_permisos: PERMISOS_DB,
   profiles: [ADMIN], cursos: CURSOS, categorias: [], subcategorias: [], centros: [{ id: 'ce1', nombre: 'MONTCADA', principal: true, activo: true, orden: 0 }, { id: 'ce2', nombre: 'ALCANTARILLA', principal: false, activo: true, orden: 1 }], gastos: [], listas: [], empresas: [],
   ac_listas: [...L('modalidad', 'Babies', 'Kids', 'Teens', 'Adults'), ...L('metodo_pago', 'Domiciliacion', 'Efectivo'), ...L('motivo_baja', 'Incompatibilidad horaria', 'Otros'), ...L('categoria_documento', 'Protocolo', 'Familias'), ...L('situacion_contacto', 'POSIBLE ALUMNO', 'EN ESPERA', 'APUNTADO'), ...L('como_conocio', 'Colegio', 'Instagram', 'Correo'), { id: 'l-cc-fam', lista: 'como_conocio', valor: 'Familia de un alumno', orden: 9, pide_alumno: true }, ...[['BABIES', 0, 3], ['KIDS', 4, 11], ['TEENS', 12, 17], ['ADULTS', 18, 120]].map(([valor, edad_min, edad_max], i) => ({ id: `l-nc-${i}`, lista: 'nivel_contacto', valor, orden: i, edad_min, edad_max })), ...L('nivel_contacto', 'LEVEL 1'), ...L('descuento', 'Hermanos')],
-  ac_formularios: [], ac_formulario_gastos: [], gastos: [], ac_colegios_ref: [], ac_colegio_dias: [], ac_calendario_feeds: [], ac_talleres_plan: [], ac_taller_materiales: [], ac_talleres_config: [], ac_taller_notas: [], ac_taller_compras: [], ac_formulario_respuestas: [], ac_responsables: [], ac_responsables_priv: [], ac_vinculos: [], ac_profesoras: [], ac_aulas: [], ac_grupo_pendientes: [], ac_profesora_bloqueos: [], ac_aula_usos: [], ac_evento_asignados: [], ac_horario_borradores: [], avisos_config: [], avisos_log: [], avisos_reglas: [], avisos_cola: [], ac_alumnos: [], ac_inscripciones: [], ac_grupos: [], ac_sesiones: [], ac_alumno_grupo: [], ac_remesas: [], ac_remesas_lista: [], ac_domiciliaciones: [], ac_domiciliaciones_priv: [], ac_domiciliacion_notas: [], ac_cuota_cambios: [], ac_remesa_cambios: [], ac_alumno_docs: [], ac_seguimientos: [], ac_remesa_envios: [], ac_remesa_envio_resumen: [], ac_remesa_envio_lineas: [], ac_cuotas: [], ac_wp_precios: [], ac_bajas: [], ac_contactos: [], ac_tutorias: [], ac_anotaciones: [], ac_tareas: [], ac_tareas_compartir: [], ac_tareas_grupos: [], ac_reunion_plantilla: [], ac_mejoras_software: [], ac_reuniones: [], ac_reunion_temas: [], ac_documentos: [], ac_prestamos: [], ac_biblioteca_items: [], ac_recogidas: [], ac_recogidas_pagos: [], ac_autorizados: [], ac_autorizados_priv: [], ac_calendario_dias: [], ac_calendario_marcas: [], ac_calendario_eventos: [], ac_descuentos: [], ac_cuotas_tarifa: [], ac_nivel_historial: [], ac_portal_docs: [], tr_contratos: [], tr_horario: [], tr_horas: [], tr_fichajes: [], tr_horario_avisos: [], ui_preferencias: [], ui_orden_tablas: [],
+  ac_formularios: [], ac_formulario_gastos: [], gastos: [], ac_colegios_ref: [], ac_colegio_dias: [], ac_calendario_feeds: [], ac_talleres_plan: [], ac_taller_materiales: [], ac_talleres_config: [], ac_taller_notas: [], ac_taller_compras: [], ac_formulario_respuestas: [], ac_responsables: [], ac_responsables_priv: [], ac_vinculos: [], ac_profesoras: [], ac_aulas: [], ac_grupo_pendientes: [], ac_profesora_bloqueos: [], ac_aula_usos: [], ac_evento_asignados: [], ac_horario_borradores: [], avisos_config: [], avisos_log: [], avisos_reglas: [], avisos_cola: [], ac_alumnos: [], ac_inscripciones: [], ac_grupos: [], ac_sesiones: [], ac_alumno_grupo: [], ac_remesas: [], ac_remesas_lista: [], ac_domiciliaciones: [], ac_domiciliaciones_priv: [], ac_domiciliacion_notas: [], ac_cuota_cambios: [], ac_remesa_cambios: [], ac_alumno_docs: [], ac_seguimientos: [], ac_remesa_envios: [], ac_remesa_envio_resumen: [], ac_remesa_envio_lineas: [], ac_cuotas: [], ac_wp_precios: [], ac_bajas: [], ac_contactos: [], ac_tutorias: [], ac_anotaciones: [], ac_tareas: [], ac_tareas_compartir: [], ac_tareas_grupos: [], ac_reunion_plantilla: [], ac_mejoras_software: [], ac_reuniones: [], ac_reunion_temas: [], ac_documentos: [], ac_prestamos: [], ac_biblioteca_items: [], ac_merch_movimientos: [], ac_recogidas: [], ac_recogidas_pagos: [], ac_autorizados: [], ac_autorizados_priv: [], ac_calendario_dias: [], ac_calendario_marcas: [], ac_calendario_eventos: [], ac_descuentos: [], ac_cuotas_tarifa: [], ac_nivel_historial: [], ac_portal_docs: [], tr_contratos: [], tr_horario: [], tr_horas: [], tr_fichajes: [], tr_horario_avisos: [], ui_preferencias: [], ui_orden_tablas: [],
 };
 const DEFAULTS = {
   ac_alumnos: { estado: 'inscrito', autoriza_rrss: false }, ac_cuotas: { estado: 'pendiente', concepto: 'mensualidad', mes: '', importe: 0 }, ac_grupos: { activo: true, capacidad: 8 },
@@ -37,6 +37,7 @@ const REL = {
   ac_remesa_envios: { resumen: ['ac_remesa_envio_resumen', 'envio_id', 'muchos'] },
   ac_recogidas: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] }, ac_recogidas_pagos: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] },
   ac_prestamos: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] },
+  ac_merch_movimientos: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] },
   ac_formulario_respuestas: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] }, ac_tutorias: { alumno: ['ac_alumnos', 'alumno_id', 'uno'], profesora: ['ac_profesoras', 'profesora_id', 'uno'] },
   ac_anotaciones: { alumno: ['ac_alumnos', 'alumno_id', 'uno'], profesora: ['ac_profesoras', 'profesora_id', 'uno'] },
   ac_seguimientos: { alumno: ['ac_alumnos', 'alumno_id', 'uno'] },
@@ -98,6 +99,10 @@ class Q {
         if (this.t === 'ac_alumnos' && r.num && db.ac_alumnos.some((x) => x.num === r.num)) return { data: null, error: { message: 'duplicate key value violates unique constraint "ac_alumnos_num_uq"' } };
         if (this.t === 'ac_cuotas' && db.ac_cuotas.some((x) => ['alumno_id', 'curso_id', 'concepto', 'mes'].every((k) => x[k] === r[k]))) return { data: null, error: { message: 'duplicate key value violates unique constraint' } };
       }
+      if (this.t === 'ac_merch_movimientos') { // como el trigger de la base de datos: mueve las unidades del artículo
+        for (const r of rows) { const it = db.ac_biblioteca_items.find((x) => x.id === r.item_id); const d = ['entrada', 'ajuste'].includes(r.tipo) ? r.cantidad : -r.cantidad;
+          if (!it || it.ejemplares + d < 0) return { data: null, error: { message: 'No hay unidades suficientes en el stock para este movimiento' } }; it.ejemplares += d; }
+      }
       db[this.t].push(...rows);
       return { data: this.single_ ? rows[0] : rows, error: null };
     }
@@ -115,7 +120,9 @@ class Q {
       t.forEach((r) => { Object.assign(r, this.payload, { updated_at: new Date().toISOString() }); if (this.t === 'ac_alumnos') r.nombre_completo = `${r.nombre} ${r.apellidos}`.trim(); });
       return { data: this.single_ ? t[0] || null : t, error: this.single_ === 'one' && !t.length ? { message: 'no rows' } : null };
     }
-    if (this.op === 'delete') { db[this.t] = db[this.t].filter((r) => !match(r)); return { data: null, error: null }; }
+    if (this.op === 'delete') {
+      if (this.t === 'ac_merch_movimientos') for (const r of db[this.t].filter(match)) { const it = db.ac_biblioteca_items.find((x) => x.id === r.item_id); if (it) it.ejemplares -= ['entrada', 'ajuste'].includes(r.tipo) ? r.cantidad : -r.cantidad; }
+      db[this.t] = db[this.t].filter((r) => !match(r)); return { data: null, error: null }; }
     let out = db[this.t].filter(match);
     for (const [c, asc] of [...this.orders].reverse()) out = [...out].sort((a, b) => { const x = a[c] ?? '', y = b[c] ?? ''; return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1); });
     const total = out.length;

@@ -31,11 +31,12 @@ export async function renderFicha(view, ctx) {
     const a = alumnos.find((x) => x.id === id);
     const ve = (k) => ctx.veAlgo(k);
     const quiet = (p) => p.catch(() => []);
-    const [evals, tareas, informes, msgs, docs, ins, acts, tuts, prest, anots, grupos, profes, aulas, marcas, recs] = await Promise.all([
+    const [evals, tareas, informes, msgs, docs, ins, acts, tuts, prest, anots, grupos, profes, aulas, marcas, recs, canjes, merchItems] = await Promise.all([
       ve('al_notas') ? quiet(api.evaluaciones(id)) : [], ve('al_tareas') ? quiet(api.tareas(id)) : [], ve('al_informes') ? quiet(api.informes(id)) : [], ve('al_comunicaciones') ? quiet(api.mensajes(id)) : [],
       ve('al_documentos') ? quiet(api.docsFamilia(id)) : [], ve('al_actividades') ? quiet(api.inscritos({ alumnoId: id })) : [], ve('al_actividades') ? quiet(api.actividades()) : [],
       ve('ac_tutorias') ? quiet(api.tutorias()) : [], ve('ac_biblioteca') ? quiet(api.prestamos()) : [], quiet(api.anotaciones(id)),
       quiet(api.grupos(curso.id)), quiet(api.profesoras()), quiet(api.aulas()), quiet(api.calendarioDias(curso.id)), ve('ac_recogidas') ? quiet(api.recogidas(curso.id)) : [],
+      ve('ac_biblioteca') && !familia ? quiet(api.merchMovs()) : [], ve('ac_biblioteca') && !familia ? quiet(api.bibItems()) : [],
     ]);
     const pf = (l) => (familia ? l.filter((x) => x.visible_familia) : l);
     const card = (titulo, cuerpo, { ruta, txt = 'Ver todo →' } = {}) => h('section', { class: 'card al-card' },
@@ -101,6 +102,14 @@ export async function renderFicha(view, ctx) {
       const fuera = p.filter((x) => !x.fecha_devolucion);
       cards.push(card('Biblioteca y mascotas', p.length ? [fuera.length ? h('div', {}, fuera.map((x) => h('span', { class: 'pill warn', style: 'margin-right:6px' }, `${x.tipo === 'mascota' ? '🐾' : '📖'} ${x.libro || x.tipo}`, x.fecha_salida && diasDesde(x.fecha_salida) > 14 ? ` · ${diasDesde(x.fecha_salida)} días fuera` : ''))) : h('div', { class: 'muted' }, 'Nada pendiente de devolver.'),
         lista(p.filter((x) => x.fecha_devolucion).slice(0, 4).map((x) => [`${x.tipo === 'mascota' ? '🐾' : '📖'} ${x.libro || x.tipo}`, h('span', { class: 'muted' }, ` · devuelto ${fmtFecha(x.fecha_devolucion)}`)]))] : vacio('Sin préstamos de libros ni mascotas.'), { ruta: 'ac_biblioteca', txt: 'Abrir biblioteca →' }));
+    }
+    // --- merchandising: lo que ha canjeado con sus puntos (el saldo de puntos no se lleva) ---
+    const misCanjes = canjes.filter((m) => m.tipo === 'canje' && m.alumno_id === id).sort((x, y) => y.fecha.localeCompare(x.fecha));
+    if (misCanjes.length) {
+      const nom = (m) => merchItems.find((i) => i.id === m.item_id)?.titulo || 'Artículo';
+      const total = misCanjes.reduce((s, m) => s + Number(m.puntos || 0), 0);
+      cards.push(card('Canjes de puntos', [h('div', {}, 'Ha gastado ', h('strong', {}, `${total.toLocaleString('es-ES', { maximumFractionDigits: 1 })} puntos`), ` en ${misCanjes.length} canje${misCanjes.length === 1 ? '' : 's'}.`),
+        lista(misCanjes.slice(0, 5).map((m) => [`${m.cantidad > 1 ? m.cantidad + ' × ' : ''}${nom(m)}`, h('span', { class: 'muted' }, ` · ${fmtFecha(m.fecha)}${m.puntos != null ? ` · ${Number(m.puntos).toLocaleString('es-ES')} puntos` : ''}`)]))], { ruta: 'ac_biblioteca', txt: 'Abrir Stocks →' }));
     }
     // --- documentación ---
     if (ve('al_documentos')) {
