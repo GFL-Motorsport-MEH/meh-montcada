@@ -19,3 +19,5 @@
 /* Fichar */
 .tr-totales { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 10px; }
 .tr-fichar-prev { margin: 8px 0; }
+.tr-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tr-barra input[type=date], .tr-barra input[type=month], .tr-barra select { width: auto; min-width: 150px; }
