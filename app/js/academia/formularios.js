@@ -147,6 +147,14 @@ export async function renderFormularios(vista, ctx) {
   const volver = (guardado) => { if (guardado) api.invalidar(); refrescar(); };
   if (!forms.length && !editor) { clear(view, cabecera('Formularios', 'Aún no hay formularios.')); return; }
   const respPorForm = new Map(await Promise.all(forms.map(async (f) => [f.id, await api.formRespuestas(f.id)])));
+  // gastos de cada formulario (0183): se suman en las tarjetas, en la plantilla y en las respuestas, con el balance
+  const gastos = await api.formGastos().catch(() => []);
+  const gastosDe = (ids) => gastos.filter((g) => ids.includes(g.formulario_id));
+  const totalGastos = (ids) => gastosDe(ids).reduce((t, g) => t + num(g.importe), 0);
+  // ingresos para el balance: lo cobrado si el formulario tiene casilla de pago; si no, lo previsto
+  const ingresosDe = (fs) => fs.reduce((t, x) => { const tp = totalesPago(x, respPorForm.get(x.id) || []); return t + (tp ? (tp.cobrado ?? tp.previsto) : 0); }, 0);
+  const balanceDe = (fs) => ingresosDe(fs) - totalGastos(fs.map((x) => x.id));
+  const claseBal = (b) => (b > 0 ? 'pos' : b < 0 ? 'neg' : '');
   const nuevas = (f) => (respPorForm.get(f.id) || []).filter((r) => r.estado === 'nueva' && !r.visto_at).length;
   const st = { estado: sessionStorage.getItem('ac_form_estado') ?? '', familia: sessionStorage.getItem('ac_form_fam') || '', anio: sessionStorage.getItem('ac_form_anio') || '', ver: sessionStorage.getItem('ac_form_ver') || 'agrupado' };
   let actual = forms.find((f) => f.id === sessionStorage.getItem('ac_form_abierto')) || null; // null = cuadrícula
@@ -186,7 +194,10 @@ export async function renderFormularios(vista, ctx) {
         h('div', { class: 'fm-badges' },
           h('span', { class: 'fm-b nuevas' + (n ? ' on' : ''), title: 'Respuestas nuevas sin abrir' }, '🔔 ', String(n)),
           h('span', { class: 'fm-b', title: 'Respuestas en total' }, '📝 ', String(resp.length)),
-          tp ? h('span', { class: 'fm-b pago', title: tp.cobrado === null ? 'Importe previsto' : `Cobrado ${euros(tp.cobrado)} de ${euros(tp.previsto)} (${tp.pagados} de ${tp.total} pagados)` }, '💶 ', tp.cobrado === null ? euros(tp.previsto) : euros(tp.cobrado)) : null));
+          tp ? h('span', { class: 'fm-b pago', title: tp.cobrado === null ? 'Importe previsto' : `Cobrado ${euros(tp.cobrado)} de ${euros(tp.previsto)} (${tp.pagados} de ${tp.total} pagados)` }, '💶 ', tp.cobrado === null ? euros(tp.previsto) : euros(tp.cobrado)) : null,
+          (() => { const ids = eds.map((x) => x.id); const g = totalGastos(ids); if (!g) return null; const b = balanceDe(eds);
+            return [h('span', { class: 'fm-b gasto', title: `Gastos: ${gastosDe(ids).length} ${gastosDe(ids).length === 1 ? 'línea' : 'líneas'}` }, '🧾 ', euros(g)),
+              h('span', { class: 'fm-b bal ' + claseBal(b), title: `Balance: ${tp && tp.cobrado !== null ? 'cobrado' : 'previsto'} ${euros(ingresosDe(eds))} − gastos ${euros(g)}` }, '⚖️ ', euros(b))]; })()));
     };
     clear(view, cabecera('Formularios', st.ver === 'agrupado' ? 'Pulsa una plantilla para ver todas sus ediciones (por fecha) y luego sus respuestas' : 'Pulsa un formulario para ver sus respuestas',
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: FAMILIAS.includes(st.familia) ? st.familia : '' }) }, '+ Nuevo formulario') : null,
@@ -204,6 +215,7 @@ export async function renderFormularios(vista, ctx) {
       const marcas = cols.filter((c) => c.tipo === 'casilla').map((c) => `${c.etiqueta}: ${resp.filter((r) => r.estado !== 'descartada' && valorExtra(r, c) === true).length}`);
       clear(resumen, h('span', {}, `📝 ${resp.length} respuestas`), nuevas(f) ? h('span', {}, `🔔 ${nuevas(f)} sin abrir`) : null,
         tp ? h('span', {}, `💶 Previsto ${euros(tp.previsto)}`, tp.cobrado !== null ? ` · Cobrado ${euros(tp.cobrado)} · Pendiente ${euros(tp.previsto - tp.cobrado)}` : '') : null,
+        h('span', {}, `🧾 Gastos ${euros(totalGastos([f.id]))}`), h('span', { class: 'fm-bal ' + claseBal(balanceDe([f])), title: `${tp && tp.cobrado !== null ? 'Cobrado' : 'Previsto'} − gastos` }, `⚖️ Balance ${euros(balanceDe([f]))}`),
         marcas.length ? h('span', { class: 'muted' }, marcas.join(' · ')) : null);
     };
     const guardarExtra = async (r, c, v, tr) => {
@@ -244,6 +256,7 @@ export async function renderFormularios(vista, ctx) {
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: f, base: f, ctx, volver }) }, 'Editar formulario') : null,
       h('button', { class: 'btn small', type: 'button', onclick: () => elegirVisibles(f, { editor, alCambiar: pintar }) }, 'Qué columnas ver'),
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => editarColumnas(f, { recargar }) }, 'Columnas propias') : null,
+      f.plantilla ? null : h('button', { class: 'btn small', type: 'button', onclick: () => editarGastos(f, { gastos, editor, alCambiar: pintarTodo }) }, `🧾 Gastos (${gastosDe([f.id]).length})`),
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: null, base: duplicarBase(f), ctx, volver }) }, f.plantilla ? 'Crear formulario con esta plantilla' : 'Duplicar') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => importar(f, { respuestas: respPorForm.get(f.id) || [], recargar }) }, 'Importar de Google') : null,
       f.plantilla ? null : h('button', { class: 'btn primary small', type: 'button', onclick: copiar }, 'Copiar enlace para familias')),
@@ -261,7 +274,9 @@ export async function renderFormularios(vista, ctx) {
       editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: null, base: duplicarBase(pl), ctx, volver }) }, '+ Nueva edición') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: pl, base: pl, ctx, volver }) }, 'Editar plantilla') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => editarColumnas(pl, { recargar }) }, 'Columnas de la plantilla') : null),
-      h('p', { class: 'small muted' }, 'Cada edición es un formulario propio (con su enlace y sus respuestas) hecho a partir de esta plantilla. Pulsa una para ver sus respuestas.'),
+      h('p', { class: 'small muted' }, 'Cada edición es un formulario propio (con su enlace y sus respuestas) hecho a partir de esta plantilla. Pulsa una para ver sus respuestas y sus gastos.'),
+      eds.length ? h('div', { class: 'fm-resumen fm-resumen-pl' }, h('span', {}, `💶 Ingresos ${euros(ingresosDe(eds))}`), h('span', {}, `🧾 Gastos ${euros(totalGastos(eds.map((x) => x.id)))}`),
+        h('span', { class: 'fm-bal ' + claseBal(balanceDe(eds)) }, `⚖️ Balance ${euros(balanceDe(eds))}`), h('span', { class: 'muted' }, `de ${eds.length} ${eds.length === 1 ? 'edición' : 'ediciones'}${st.anio ? ' de ' + st.anio : ''}`)) : null,
       tabla([
         { t: 'Edición', v: (x) => h('strong', {}, x.titulo) },
         { t: 'Año', v: (x) => x.anio || '—' },
@@ -269,6 +284,8 @@ export async function renderFormularios(vista, ctx) {
         { t: 'Respuestas', num: true, v: (x) => (respPorForm.get(x.id) || []).length },
         { t: 'Nuevas', num: true, v: (x) => (nuevas(x) ? pill(String(nuevas(x)), 'warn') : '0'), s: (x) => String(nuevas(x)) },
         { t: 'Cobrado', num: true, v: (x) => { const tp = totalesPago(x, respPorForm.get(x.id) || []); return tp ? euros(tp.cobrado ?? tp.previsto) : '—'; } },
+        { t: 'Gastos', num: true, v: (x) => (totalGastos([x.id]) ? euros(totalGastos([x.id])) : '—'), s: (x) => String(totalGastos([x.id])) },
+        { t: 'Balance', num: true, v: (x) => h('span', { class: 'fm-bal ' + claseBal(balanceDe([x])) }, euros(balanceDe([x]))), s: (x) => String(balanceDe([x])) },
         { t: 'Primera respuesta', v: (x) => fechaResp(x, 'min') },
         { t: 'Última respuesta', v: (x) => fechaResp(x, 'max') },
       ], eds, { onClick: (x) => abrirForm(x), claseFila: (x) => (nuevas(x) ? 'fm-nueva' : ''), vacio: 'Todavía no hay ediciones de esta plantilla. Crea una con «+ Nueva edición».' }));
@@ -277,6 +294,60 @@ export async function renderFormularios(vista, ctx) {
 }
 
 // ---------- elegir qué respuestas del formulario se ven como columnas en la lista (se guarda en el formulario: lo ve todo el equipo) ----------
+// gastos de una edición: líneas propias (concepto, proveedor, fecha, importe) o enlazadas a un gasto ya registrado en Gastos
+function editarGastos(form, { gastos, editor, alCambiar }) {
+  const d = drawer({ titulo: `🧾 Gastos · ${form.titulo}`, ancho: 620, onCerrar: () => alCambiar() });
+  const mios = () => gastos.filter((g) => g.formulario_id === form.id).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')) || String(a.created_at).localeCompare(String(b.created_at)));
+  let enlace = null; // gasto de Gastos elegido para enlazar
+  const fConcepto = h('input', { type: 'text', placeholder: 'Concepto (material, monitores, alquiler…)', 'aria-label': 'Concepto del gasto' });
+  const fProv = h('input', { type: 'text', placeholder: 'Proveedor (opcional)', 'aria-label': 'Proveedor' });
+  const fFecha = h('input', { type: 'date', value: hoyISO(), 'aria-label': 'Fecha del gasto' });
+  const fImp = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00 €', 'aria-label': 'Importe del gasto' });
+  const fBus = h('input', { type: 'search', placeholder: '🔎 O busca un gasto ya registrado en Gastos (empresa, concepto, nº factura)', 'aria-label': 'Buscar en Gastos' });
+  const resBus = h('div', { class: 'fm-gbus' });
+  const chipEnlace = h('div');
+  let tBus = null;
+  fBus.addEventListener('input', () => { clearTimeout(tBus); tBus = setTimeout(async () => {
+    try { const l = await api.buscarGastos(fBus.value);
+      clear(resBus, l.length ? l.map((g) => h('button', { type: 'button', class: 'fm-gres', onclick: () => {
+        enlace = g; fConcepto.value = [g.concepto, g.factura_nr ? `(fra. ${g.factura_nr})` : ''].filter(Boolean).join(' ') || g.empresa || 'Gasto'; fProv.value = g.empresa || ''; fFecha.value = g.fecha_factura || fFecha.value; fImp.value = num(g.cantidad);
+        clear(resBus); fBus.value = ''; clear(chipEnlace, h('span', { class: 'pill ok' }, `🔗 Enlazado con Gastos: ${g.empresa || ''} ${euros(num(g.cantidad))}`), h('button', { class: 'btn ghost small', type: 'button', onclick: () => { enlace = null; clear(chipEnlace); } }, 'Quitar enlace')); } },
+        h('strong', {}, g.empresa || '—'), ` · ${g.concepto || ''}`, h('span', { class: 'muted' }, ` · ${g.fecha_factura ? fmtFecha(g.fecha_factura) : ''} · ${euros(num(g.cantidad))}`))) : (fBus.value.trim().length > 1 ? h('p', { class: 'small muted' }, 'No hay gastos con ese texto (o no tienes permiso para ver Gastos).') : null));
+    } catch (ex) { clear(resBus, h('p', { class: 'small muted' }, 'No se puede buscar en Gastos: ' + ex.message)); }
+  }, 300); });
+  async function anadir() {
+    if (!fConcepto.value.trim() || fImp.value === '') { toast('Pon el concepto y el importe.', 'error'); return; }
+    try {
+      const n = await api.ins('ac_formulario_gastos', { formulario_id: form.id, concepto: fConcepto.value.trim(), proveedor: fProv.value.trim() || null, fecha: fFecha.value || null, importe: num(fImp.value), gasto_id: enlace?.id || null });
+      gastos.push(n); fConcepto.value = ''; fProv.value = ''; fImp.value = ''; enlace = null; clear(chipEnlace); toast('Gasto añadido'); pintar(); fConcepto.focus();
+    } catch (ex) { toast(ex.message, 'error'); }
+  }
+  async function guardar(g, parche) { try { Object.assign(g, await api.upd('ac_formulario_gastos', g.id, parche)); } catch (ex) { toast(ex.message, 'error'); } pintar(); }
+  const lista = h('div');
+  function pintar() {
+    const l = mios(); const tot = l.reduce((t, g) => t + num(g.importe), 0);
+    clear(lista, l.length ? h('table', { class: 'data fm-gtab' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Concepto'), h('th', {}, 'Proveedor'), h('th', {}, 'Fecha'), h('th', { class: 'num' }, 'Importe'), h('th', {}, ''))),
+      h('tbody', {}, l.map((g) => h('tr', {},
+        h('td', {}, editor ? h('input', { type: 'text', class: 'fm-in', value: g.concepto, 'aria-label': 'Concepto', onchange: (e) => { if (e.target.value.trim()) guardar(g, { concepto: e.target.value.trim() }); } }) : g.concepto, g.gasto_id ? h('span', { class: 'muted small', title: 'Enlazado con un gasto de Gastos' }, ' 🔗') : null),
+        h('td', {}, editor ? h('input', { type: 'text', class: 'fm-in', value: g.proveedor || '', 'aria-label': 'Proveedor', onchange: (e) => guardar(g, { proveedor: e.target.value.trim() || null }) }) : g.proveedor || ''),
+        h('td', {}, editor ? h('input', { type: 'date', class: 'fm-in', value: g.fecha || '', 'aria-label': 'Fecha', onchange: (e) => guardar(g, { fecha: e.target.value || null }) }) : (g.fecha ? fmtFecha(g.fecha) : '')),
+        h('td', { class: 'num' }, editor ? h('input', { type: 'text', inputmode: 'decimal', class: 'fm-in num', value: String(num(g.importe)).replace('.', ','), 'aria-label': 'Importe', onchange: (e) => guardar(g, { importe: num(e.target.value) }) }) : euros(num(g.importe))),
+        h('td', {}, editor ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar gasto', 'aria-label': `Quitar ${g.concepto}`, onclick: async () => {
+          if (!(await confirmar({ titulo: 'Quitar gasto', texto: `${g.concepto} · ${euros(num(g.importe))}${g.gasto_id ? '. El gasto de Gastos no se toca.' : ''}`, ok: 'Quitar', peligro: true }))) return;
+          try { await api.del('ac_formulario_gastos', g.id); gastos.splice(gastos.indexOf(g), 1); pintar(); } catch (ex) { toast(ex.message, 'error'); } } }, '✕') : null)))),
+      h('tfoot', {}, h('tr', {}, h('td', { colspan: 3 }, h('strong', {}, 'Total gastos')), h('td', { class: 'num' }, h('strong', {}, euros(tot))), h('td', {}))))
+      : h('p', { class: 'muted small' }, 'Todavía no hay gastos en este formulario.'));
+  }
+  pintar();
+  d.cuerpo.append(
+    h('p', { class: 'small muted' }, 'Lo que ha costado esta actividad (material, monitores, comida…). Sale en la tarjeta del formulario, en su plantilla y en el balance (cobrado − gastos). Si el gasto ya está en Gastos, búscalo y quedará enlazado: no se cuenta dos veces en la contabilidad.'),
+    lista,
+    editor ? h('div', { class: 'fm-gnuevo' }, h('h3', { class: 'sub-titulo' }, '＋ Añadir gasto'), fBus, resBus, chipEnlace,
+      h('div', { class: 'fm-gform' }, fConcepto, fProv, fFecha, fImp), h('button', { class: 'btn primary', type: 'button', onclick: anadir }, 'Añadir gasto')) : null);
+  fImp.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
+}
+
 function elegirVisibles(form, { editor, alCambiar }) {
   const d = drawer({ titulo: `Qué columnas ver · ${form.titulo}`, ancho: 520 });
   const preguntas = form.campos.filter((c) => !['info', 'imagen', 'seccion'].includes(c.tipo));

@@ -94,6 +94,7 @@ const CLAVES = {
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|tutorias|anot|rec|rpag|ag)/,
   al_actividades: /^alact$/,
+  ac_formulario_gastos: /^formgastos$/,
   ac_grupo_pendientes: /^grupos/, ac_profesora_bloqueos: /^bloqueos$/, ac_aula_usos: /^aulaUsos/,
   al_teens_grupos: /^teens$/, al_teens_alumnos: /^teens$/, al_teens_notas: /^teens$/, al_teens_config: /^teens$/,
 };
@@ -363,3 +364,13 @@ export const rpc = (fn, args) => supabase.rpc(fn, args).then(chk);
 // Agenda: grupos para asignar tareas y puntos fijos de las reuniones (0177)
 export const tareasGrupos = () => memo('tareas_grupos', () => all('ac_tareas_grupos'));
 export const reunionPlantilla = () => memo('reunion_plantilla', () => all('ac_reunion_plantilla'));
+// gastos de los formularios (0183) y búsqueda de gastos ya registrados en Gastos para enlazarlos
+export const formGastos = () => memo('formgastos', () => all('ac_formulario_gastos'));
+export async function buscarGastos(texto) {
+  const t = String(texto || '').trim().replace(/[%,()]/g, ' ');
+  if (t.length < 2) return [];
+  const { data, error } = await supabase.from('gastos').select('id, empresa, concepto, cantidad, fecha_factura, factura_nr')
+    .or(`empresa.ilike.%${t}%,concepto.ilike.%${t}%,factura_nr.ilike.%${t}%`).order('fecha_factura', { ascending: false }).limit(15);
+  if (error) throw new Error(traducirError(error));
+  return data || [];
+}
