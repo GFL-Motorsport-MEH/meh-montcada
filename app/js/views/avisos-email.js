@@ -124,7 +124,16 @@ export async function seccionAvisos(ctx, { soloMio = false } = {}) {
         h('button', { class: 'btn small', type: 'button', onclick: () => verEmail(yo.id) }, 'Ver cómo sería mi email de hoy'),
         h('button', { class: 'btn small ghost', type: 'button', onclick: async (e) => { e.target.disabled = true; try { const r = await llamar({ accion: 'probar' }); toast(r.ok ? 'Prueba enviada: mira tu correo' : r.detalle, r.ok ? 'ok' : 'error'); pintar(); } catch (ex) { toast(ex.message, 'error'); } e.target.disabled = false; } }, 'Enviarme una prueba')),
       h('p', { class: 'small muted' }, 'Solo se envía si ese día hay algo que contar. ', u0 ? `Último: ${fmtFechaHora(u0.enviado_el)} · ${u0.ok ? 'enviado' : 'no enviado'} (${u0.detalle || u0.tipo})` : 'Aún no se ha enviado ninguno.'));
-    const equipo = ctx.esAdmin() ? h('div', {}, h('h4', {}, 'Equipo'), h('p', { class: 'small muted' }, 'Activa el resumen a cada persona. Empezamos por el equipo; las familias irán más adelante.'),
+    const enviarAhora = async (btn, p, email) => {
+      if (!confirm(`¿Enviar ahora el resumen a ${p.nombre || email} (${email})?`)) return;
+      btn.disabled = true;
+      try {
+        let r = await llamar({ accion: 'enviar_ahora', user_id: p.id });
+        if (r.vacio && !r.ok) { if (!confirm(`${p.nombre || email} no tiene nada pendiente (ni formaciones, eventos, tutorías ni reuniones). ¿Se lo envío igualmente?`)) { btn.disabled = false; return; } r = await llamar({ accion: 'enviar_ahora', user_id: p.id, aunque_vacio: true }); }
+        toast(r.ok ? `Resumen enviado a ${email}` : r.detalle, r.ok ? 'ok' : 'error'); pintar();
+      } catch (ex) { toast(ex.message, 'error'); btn.disabled = false; }
+    };
+    const equipo = ctx.esAdmin() ? h('div', {}, h('h4', {}, 'Equipo'), h('p', { class: 'small muted' }, 'Activa el resumen diario a cada persona. Con «Enviar ahora» le mandas su resumen en el momento que quieras, aparte del diario.'),
       h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', {}, h('tr', {}, ['Persona', 'Resumen', 'Email', 'Hora', 'Último envío', ''].map((t) => h('th', {}, t)))),
         h('tbody', {}, gente.map((p) => { const c = confDe(p.id); const u = ultimo(p.id);
           return h('tr', {}, h('td', {}, p.nombre || p.email),
@@ -132,7 +141,8 @@ export async function seccionAvisos(ctx, { soloMio = false } = {}) {
             h('td', { class: 'small' }, c?.email || p.email || h('span', { class: 'muted' }, 'sin email')),
             h('td', {}, `${c?.hora_resumen ?? 8}:00`),
             h('td', { class: 'small' }, u ? `${fmtFechaHora(u.enviado_el)} · ${u.ok ? '✓' : '✗ ' + (u.detalle || '')}` : '—'),
-            h('td', {}, h('button', { class: 'btn small ghost', type: 'button', onclick: () => verEmail(p.id, p.nombre) }, 'Ver')));
+            h('td', { style: 'white-space:nowrap' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => verEmail(p.id, p.nombre) }, 'Ver'), ' ',
+              h('button', { class: 'btn small', type: 'button', disabled: !(c?.email || p.email), title: 'Le manda ahora su resumen, aparte del diario', onclick: (e) => enviarAhora(e.target, p, c?.email || p.email) }, 'Enviar ahora')));
         }))))) : null;
     const conectarCorreo = async () => {
       try { const { data, error } = await supabase.functions.invoke('onedrive', { body: { accion: 'iniciar', proposito: 'correo', volver: window.location.origin } }); if (error || data?.error) throw new Error(data?.error || error.message); window.location.href = data.url; } catch (ex) { toast('No se puede conectar: ' + ex.message, 'error'); }

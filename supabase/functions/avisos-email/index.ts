@@ -8,7 +8,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 //
 // Llamadas:
 //  · Programada (pg_cron cada hora, lunes a viernes): cabecera x-avisos-secreto. Envía a quien tenga su hora ahora (Madrid).
-//  · Desde la app (JWT del usuario): { accion: 'vista_previa' | 'probar', user_id? (solo admin) }.
+//  · Desde la app (JWT del usuario): { accion: 'vista_previa' | 'probar', user_id? (solo admin) };
+//    { accion: 'enviar_ahora', user_id, aunque_vacio? } (solo admin): el resumen real, sin «[Prueba]», cuando se quiera.
 //  · Cola (pg_cron cada 5 min, { accion: 'cola' }): avisos «al momento» de las reglas (avisos_reglas → avisos_cola).
 //  · Desde la app: { accion: 'estado' } (con qué se envía), { accion: 'probar_regla', regla_id } (aviso de ejemplo a uno mismo).
 // Envío: 0) Gmail con contraseña de aplicación (secretos GMAIL_USUARIO y GMAIL_CLAVE_APP; SMTP por el puerto 465);
@@ -179,6 +180,22 @@ Deno.serve(async (req) => {
     if (!vale) return json({ error: 'no autorizado' }, 401);
     const cuerpo = await req.json().catch(() => ({}));
     if (cuerpo.accion === 'cola') return json({ cola: await vaciarCola(sb) });
+    if (cuerpo.accion === 'enviar_ahora') { // envío puntual (lanzado por administración desde el servidor) a una lista de personas
+      const res: unknown[] = [];
+      for (const id of (cuerpo.user_ids || []) as string[]) {
+        const { data: p } = await sb.from('profiles').select('id,nombre,rol,email,activo').eq('id', id).maybeSingle();
+        const { data: c } = await sb.from('avisos_config').select('*').eq('user_id', id).maybeSingle();
+        const to = c?.email || p?.email;
+        if (!p?.activo || !to) { res.push({ user: id, ok: false, detalle: 'Sin email o no activo' }); continue; }
+        const bloques = await contenido(sb, p, c?.tipos || {}, hoy);
+        if (!bloques.length && !cuerpo.aunque_vacio) { res.push({ user: id, nombre: p.nombre, ok: false, vacio: true }); continue; }
+        const m = armar(p.nombre, bloques.length ? bloques : [{ titulo: 'Nada pendiente', lineas: [{ titulo: 'Hoy no hay formaciones, eventos, tutorías ni reuniones.' }] }], hoy);
+        const r = await enviar(to, m.asunto, m.html, m.texto);
+        await sb.from('avisos_log').insert({ user_id: id, tipo: 'manual', clave: `manual:${Date.now()}`, ok: r.ok, detalle: r.detalle });
+        res.push({ user: id, nombre: p.nombre, bloques: bloques.map((b) => b.titulo + ': ' + b.lineas.length), ...r });
+      }
+      return json({ hoy, enviados: res });
+    }
     const { data: festivo } = await sb.from('ac_calendario_marcas').select('id').eq('fecha', hoy).in('tipo', ['festivo', 'vacaciones']).limit(1);
     const { data: confs } = await sb.from('avisos_config').select('*').eq('resumen_diario', true);
     const res: unknown[] = [];
@@ -232,7 +249,16 @@ Deno.serve(async (req) => {
   }
   const tipos = { ...(c?.tipos || {}), ...(body.tipos || {}) };
   const bloques = await contenido(sb, p, tipos, hoy);
-  const m = armar(p.nombre, bloques.length ? bloques : [{ titulo: 'Nada pendiente', lineas: [{ titulo: 'Hoy no hay formaciones, eventos, tutorías ni reuniones. Este día no se enviaría el email.' }] }], hoy);
+  const m = armar(p.nombre, bloques.length ? bloques : [{ titulo: 'Nada pendiente', lineas: [{ titulo: body.accion === 'enviar_ahora' ? 'Hoy no hay formaciones, eventos, tutorías ni reuniones.' : 'Hoy no hay formaciones, eventos, tutorías ni reuniones. Este día no se enviaría el email.' }] }], hoy);
+  if (body.accion === 'enviar_ahora') { // administración: manda ya el resumen real a cualquier persona, aparte del programado
+    if (yo.rol !== 'admin') return json({ error: 'Solo administración' }, 403);
+    const to = c?.email || p.email;
+    if (!to) return json({ error: 'Esta persona no tiene email' }, 400);
+    if (!bloques.length && !body.aunque_vacio) return json({ ok: false, vacio: true, detalle: 'No tiene nada pendiente' });
+    const r = await enviar(to, m.asunto, m.html, m.texto);
+    await sb.from('avisos_log').insert({ user_id: p.id, tipo: 'manual', clave: `manual:${Date.now()}`, ok: r.ok, detalle: r.detalle });
+    return json({ ...r, vacio: !bloques.length });
+  }
   if (body.accion === 'probar') {
     const to = c?.email || p.email;
     if (!to) return json({ error: 'No hay email al que enviar' }, 400);
