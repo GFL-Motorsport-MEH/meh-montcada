@@ -1215,3 +1215,5 @@ button.ac-ag-pil:hover { filter: brightness(1.1); }
 .fm-gtab tfoot td { padding-top: 6px; border-top: 1px solid var(--border); }
 table.data.fm-gtab { min-width: 0; }
 table.data.fm-gtab tbody td { padding: 2px 4px; }
+.merch-coste { color: var(--danger, #dc2626); font-weight: 600; }
+.merch-card .merch-precio { gap: 8px; }

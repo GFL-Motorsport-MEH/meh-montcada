@@ -26,7 +26,8 @@ export const TIPOS_MOV = { entrada: ['Entrada', '#16a34a'], venta: ['Venta', '#2
 const signo = (m) => (m.tipo === 'entrada' || m.tipo === 'ajuste' ? m.cantidad : -m.cantidad);
 const pillMov = (t) => h('span', { class: 'ac-motivo', style: `--c:${TIPOS_MOV[t]?.[1] || '#6b7280'}` }, TIPOS_MOV[t]?.[0] || t);
 const quien = (m) => (m.alumno ? nombreAlumno(m.alumno) : m.alumno_texto || '');
-const costeTexto = (it) => (hay(it.coste) ? `Nos cuesta ${eur(it.coste)} + IVA = ${eur(conIva(it.coste))}` : null);
+// coste en rojo, con IVA; el detalle (sin IVA + 21 %) en el tooltip
+const costeRojo = (it) => (hay(it.coste) ? h('span', { class: 'merch-coste', title: `Coste: ${eur(it.coste)} + IVA ${IVA} %` }, eur(conIva(it.coste))) : null);
 const margen = (it) => (hay(it.coste) && hay(it.precio) ? it.precio - conIva(it.coste) : null);
 
 export function renderMerch(cont, { items, movs = [], alumnos = [], editor, recargar }) {
@@ -58,17 +59,15 @@ export function renderMerch(cont, { items, movs = [], alumnos = [], editor, reca
       const uds = items.reduce((s, i) => s + (i.ejemplares || 0), 0);
       const valor = items.reduce((s, i) => s + (i.ejemplares || 0) * (i.precio || 0), 0);
       const invertido = items.reduce((s, i) => s + (i.ejemplares || 0) * (hay(i.coste) ? conIva(i.coste) : 0), 0);
-      resumen.textContent = `${items.length} artículos (${items.filter((i) => i.proximamente).length} próximamente) · ${uds} unidades en stock · valen ${eur(valor)} a precio de venta`
-        + ` · nos han costado ${eur(invertido)} con IVA · coste conocido en ${items.filter((i) => hay(i.coste)).length} de ${items.length}`;
+      clear(resumen, `${items.length} artículos · ${uds} uds · PVP ${eur(valor)} · `, h('span', { class: 'merch-coste' }, eur(invertido)));
       clear(lista, filas.length ? filas.map((it) => {
         const url = urlPortada(it.portada); const m = margen(it);
         return h('button', { type: 'button', class: 'bib-card merch-card', style: `--c:${COLOR_MERCH}`, onclick: () => abrirMerch(it, ctx) },
           h('span', { class: 'bib-foto' }, url ? h('img', { src: url, alt: it.titulo, loading: 'lazy' }) : h('span', { class: 'bib-sin' }, '🎁'), it.proximamente ? h('span', { class: 'merch-prox' }, 'Próximamente') : null),
           h('span', { class: 'bib-info' }, h('strong', {}, it.titulo),
-            !hay(it.precio) && !hay(it.puntos) ? h('span', { class: 'small muted' }, 'Sin precio ni puntos todavía') : h('span', { class: 'merch-precio' }, h('b', {}, eur(it.precio)), ' · ', pts(it.puntos), raro(it) ? h('span', { class: 'pill warn', title: `Casi todo el catálogo va a ${PTS_EURO} puntos por euro` }, '¿puntos?') : null),
-            h('span', { class: 'small ' + (it.ejemplares > 0 ? 'muted' : 'bib-agotado') }, it.proximamente && !it.ejemplares ? 'Aún no lo tenemos' : `${it.ejemplares} unidades`),
-            costeTexto(it) ? h('span', { class: 'small muted' }, costeTexto(it)) : null,
-            m !== null ? h('span', { class: 'small ' + (m < 0 ? 'bib-agotado' : 'muted') }, `Margen ${eur(m)} por unidad`) : null));
+            !hay(it.precio) && !hay(it.puntos) ? h('span', { class: 'small muted' }, 'Sin precio ni puntos todavía') : h('span', { class: 'merch-precio' }, 'PVP ', h('b', {}, eur(it.precio)), ' · ', hay(it.puntos) ? `${nPts(it.puntos)} pts` : '—', raro(it) ? h('span', { class: 'pill warn', title: `Casi todo el catálogo va a ${PTS_EURO} puntos por euro` }, '¿puntos?') : null),
+            costeRojo(it) || m !== null ? h('span', { class: 'merch-precio' }, costeRojo(it), m !== null ? h('span', { class: m < 0 ? 'bib-agotado' : '' }, `Margen ${eur(m)}`) : null) : null,
+            h('span', { class: 'small ' + (it.ejemplares > 0 ? 'muted' : 'bib-agotado') }, `${it.ejemplares} uds`)));
       }) : h('div', { class: 'card empty' }, 'No hay artículos con este filtro.'));
     }
     clear(zona,

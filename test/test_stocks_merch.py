@@ -54,10 +54,10 @@ try:
         page.get_by_role("button", name=re.compile(r"^Merchandising \(3\)")).click(); page.wait_for_timeout(500)
         check(page.locator(".merch-card").count() == 3, "merchandising: 3 artículos")
         txt = page.locator(".merch-card", has_text="Camera MEH").inner_text()
-        check("18 €" in txt and "90 puntos" in txt and "0 unidades" in txt, "tarjeta con precio, puntos y unidades")
+        txt = " ".join(txt.split()); check("PVP 18 €" in txt and "90 pts" in txt and "0 uds" in txt, "tarjeta con PVP, puntos y unidades")
         check(page.locator(".merch-card", has_text="Lunch box").locator(".pill.warn").count() == 1, "avisa de puntos raros (Lunch box 2,8)")
         check(page.locator(".merch-card", has_text="MEH Kids watch").locator(".merch-prox").count() == 1, "próximamente marcado")
-        check("Nos cuesta 12,40 € + IVA = 15 €" in txt and "Margen 3 € por unidad" in txt, "coste sin IVA, con IVA y margen")
+        check(page.locator(".merch-card", has_text="Camera MEH").locator(".merch-coste").inner_text() == "15 €" and "Margen 3 €" in txt and "Nos cuesta" not in txt, "coste con IVA en rojo y margen, sin texto de más")
         # entrada de 5 cámaras desde la ficha del artículo
         page.locator(".merch-card", has_text="Camera MEH").click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last
