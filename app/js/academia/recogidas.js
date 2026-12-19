@@ -4,7 +4,10 @@ import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO, normalizar, fmt
 import * as api from './api.js';
 import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, pill, nombreAlumno, hhmm, DIAS, DIAS_CORTO, guardarBoton, buscadorAlumno, refrescar, esVerdad } from './kit.js';
 import { parseFecha } from './importar.js';
-import { vistaAgendaRecogidas } from './recogidas_agenda.js';
+import { vistaAgenda } from './recogidas_agenda.js';
+import { vistaExtraescolares } from './recogidas_extra.js';
+import { vistaSalidas } from './recogidas_salidas.js';
+import { claseAlumno } from './recogidas_util.js';
 import { vista as vistaEstado, leerV, guardarV, vincular, crearAviso, busqueda } from '../vista.js';
 
 const SERVICIOS = [['tarde', 'Tarde (colegio → academia)'], ['extraescolar', 'Extraescolar'], ['otro', 'Otro']];
@@ -19,7 +22,7 @@ const MES_CURSO = ['septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', '
 const mesDe = (fecha) => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(fecha.slice(5, 7)) - 1];
 
 // Icono por documento: si está, se abre; si falta, se puede subir (aviso en rojo). Los clics no abren la ficha de la fila.
-function iconoDoc(r, [col, tipo, etiqueta], { editor, recargar }) {
+export function iconoDoc(r, [col, tipo, etiqueta], { editor, recargar }) {
   const input = h('input', { type: 'file', accept: 'application/pdf,image/*', hidden: true, 'aria-label': `Subir ${etiqueta}` });
   const sube = async () => { const file = input.files[0]; input.value = ''; if (!file) return; if (file.size > 10 * 1024 * 1024) { toast('El archivo pasa de 10 MB.', 'error'); return; }
     try { const ruta = await api.subirDocRecogida(file, r.alumno_id, tipo); await api.upd('ac_recogidas', r.id, { [col]: ruta }); toast(`${etiqueta} subida`); recargar(); } catch (ex) { toast('No se ha subido: ' + ex.message, 'error'); } };
@@ -38,7 +41,7 @@ export async function renderRecogidas(view, ctx) {
   const curso = ctx.cursoActual(); const editor = ctx.edita('ac_recogidas');
   f = vistaEstado('recogidas.f', { archivadas: false, q: '', servicio: '', centro: '', dia: '', diaFecha: '', pq: '', pmes: '' });
   vista = leerV('recogidas.vista', 'dia');
-  if (!['dia', 'todas', 'agenda', 'pagos'].includes(vista)) vista = 'dia';
+  if (!['dia', 'todas', 'agenda', 'extra', 'salidas', 'pagos'].includes(vista)) vista = 'dia';
   const [recs, alumnos, auts, pagos] = await Promise.all([api.recogidas(curso.id), api.alumnos(), api.autorizados(), api.recogidasPagos(curso.id)]);
   const autDe = new Map(); for (const a of auts) (autDe.get(a.alumno_id) || autDe.set(a.alumno_id, []).get(a.alumno_id)).push(a);
   const recargar = () => { refrescar(); };
@@ -52,6 +55,8 @@ export async function renderRecogidas(view, ctx) {
     avisoF.actualizar();
     if (vista === 'pagos') { pintarPagos(); return; }
     if (vista === 'agenda') { pintarAgenda(); return; }
+    if (vista === 'extra') { pintarExtra(); return; }
+    if (vista === 'salidas') { pintarSalidas(); return; }
     const q = normalizar(f.q);
     let filas = recs.filter((r) => (f.archivadas ? !r.activa : r.activa) && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)));
     if (f.falta) filas = filas.filter(faltaDoc);
@@ -72,15 +77,26 @@ export async function renderRecogidas(view, ctx) {
     ];
     clear(cont, tabla(cols, filas.slice(0, 3000), { onClick: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }), vacio: recs.length ? 'No hay recogidas con este filtro.' : 'Todavía no hay recogidas. Usa «Importar del Excel» o «+ Nueva recogida».' }));
   }
-  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['dia', 'Hoja del día'], ['todas', 'Todas'], ['agenda', 'Agenda'], ['pagos', 'Pagos']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('recogidas.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); selDia.hidden = k !== 'dia'; chkArch.hidden = k === 'pagos' || k === 'agenda'; selServ.hidden = selCentro.hidden = k === 'pagos'; pintar(); } }, l)));
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['dia', 'Hoja del día'], ['todas', 'Todas'], ['agenda', 'Agenda'], ['extra', 'Extraescolares'], ['salidas', 'Autorizaciones salida menores'], ['pagos', 'Pagos']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('recogidas.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); selDia.hidden = k !== 'dia'; chkArch.hidden = ['pagos', 'agenda', 'extra', 'salidas'].includes(k); selServ.hidden = selCentro.hidden = ['pagos', 'extra', 'salidas'].includes(k); pintar(); } }, l)));
   // ---- agenda semanal / mensual (solo niño y curso), con los mismos filtros de servicio y centro ----
   let pintandoAgenda = 0;
   async function pintarAgenda() {
     const q = normalizar(f.q); const marca = ++pintandoAgenda;
     resumen.textContent = ''; clear(aviso);
     const filas = recs.filter((r) => r.activa && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)));
-    const caja = await vistaAgendaRecogidas({ recs: filas, curso, nombre: nombreAlumno, abrir: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }) });
+    const caja = vistaAgenda({ clave: 'recogidas', recs: filas, nombre: nombreAlumno, clase: (r) => claseAlumno(r.observaciones, r.alumno, curso.nombre).texto, abrir: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }) });
     if (marca === pintandoAgenda && vista === 'agenda') clear(cont, caja);
+  }
+  async function pintarExtra() {
+    resumen.textContent = ''; clear(aviso); const marca = ++pintandoAgenda;
+    const caja = await vistaExtraescolares({ recs, curso, editor, docs: (r) => h('span', { class: 'ac-fila', style: 'gap:6px' }, DOCS.map((d) => iconoDoc(r, d, ctxDocs))), abrir: (r, nuevo) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar, nuevo }),
+      filtro: (r) => !normalizar(f.q) || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''}`).includes(normalizar(f.q)) });
+    if (marca === pintandoAgenda && vista === 'extra') clear(cont, caja);
+  }
+  async function pintarSalidas() {
+    resumen.textContent = ''; clear(aviso); const marca = ++pintandoAgenda;
+    const caja = await vistaSalidas({ curso, editor, alumnos });
+    if (marca === pintandoAgenda && vista === 'salidas') clear(cont, caja);
   }
   // ---- pagos de recogidas, como la hoja RECOGIDAS del Excel: una fila por alumno, una casilla por mes (sept-jun), cada pago = 10 € en efectivo ----
   function pintarPagos() {
@@ -117,10 +133,10 @@ export async function renderRecogidas(view, ctx) {
   }
   const selDia = sel(DIAS.slice(1, 6).map((n, i) => [String(i + 1), n]), f.dia, { onchange: (e) => { f.dia = e.target.value; pintar(); } }); selDia.hidden = vista !== 'dia';
   const chkArch = h('label', { class: 'small ac-cum-adultos', style: 'margin-left:8px', title: 'Recogidas archivadas: no salen en las hojas ni en la agenda' }, h('input', { type: 'checkbox', checked: !!f.archivadas, onchange: (e) => { f.archivadas = e.target.checked; pintar(); } }), ' Archivadas');
-  chkArch.hidden = vista === 'pagos' || vista === 'agenda';
+  chkArch.hidden = ['pagos', 'agenda', 'extra', 'salidas'].includes(vista);
   const selServ = sel([['', 'Todos los servicios'], ...SERVICIOS], f.servicio, { onchange: (e) => { f.servicio = e.target.value; pintar(); } });
   const selCentro = sel([['', 'Todos los centros'], ...centros], f.centro, { onchange: (e) => { f.centro = e.target.value; pintar(); } });
-  selServ.hidden = selCentro.hidden = vista === 'pagos';
+  selServ.hidden = selCentro.hidden = ['pagos', 'extra', 'salidas'].includes(vista);
   vincular(f, 'servicio', selServ); vincular(f, 'centro', selCentro); vincular(f, 'dia', selDia);
   if (f.centro && !centros.includes(f.centro)) f.centro = '';
   const avisoF = crearAviso({
@@ -136,12 +152,12 @@ export async function renderRecogidas(view, ctx) {
   pintar();
 }
 
-async function abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }) {
+async function abrir(r, { alumnos, autDe, centros, curso, ctx, recargar, nuevo = null }) {
   const editor = ctx.edita('ac_recogidas');
   const d = drawer({ titulo: r ? `Recogida · ${nombreAlumno(r.alumno)}` : 'Nueva recogida', ancho: 640 });
   const dl = h('datalist', { id: 'dl-centros' }, centros.map((c) => h('option', { value: c })));
   const checks = [1, 2, 3, 4, 5].map((n) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: (r?.dias || []).includes(n), disabled: !editor }), ` ${DIAS_CORTO[n]}`));
-  const F = { al: buscadorAlumno(alumnos, { valorId: r?.alumno?.id }), servicio: sel(SERVICIOS, r?.servicio || 'tarde'), centro: txt(r?.centro, { list: 'dl-centros', placeholder: 'Colegio o escuela de origen' }), hora: h('input', { type: 'time', value: hhmm(r?.hora_recogida) }),
+  const F = { al: buscadorAlumno(alumnos, { valorId: r?.alumno?.id }), servicio: sel(SERVICIOS, r?.servicio || nuevo?.servicio || 'tarde'), centro: txt(r?.centro ?? nuevo?.centro, { list: 'dl-centros', placeholder: 'Colegio o escuela de origen' }), hora: h('input', { type: 'time', value: hhmm(r?.hora_recogida) }),
     solo: h('input', { type: 'checkbox', checked: !!r?.sale_solo }), firmada: h('input', { type: 'checkbox', checked: !!r?.autorizacion_firmada }), fautor: fecha(r?.fecha_autorizacion), obs: area(r?.observaciones) };
   d.cuerpo.append(dl, h('div', { class: 'form-section' }, campo('Alumno', F.al, { full: true, req: true }), campo('Servicio', F.servicio), campo('Centro de origen', F.centro), campo('Hora de recogida', F.hora),
     campo('Días', h('div', { class: 'ac-fila' }, checks)), h('label', { class: 'check' }, F.solo, ' Puede salir solo al terminar (autorización de salida sin acompañante)'),

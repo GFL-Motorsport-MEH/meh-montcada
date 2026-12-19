@@ -94,7 +94,7 @@ const CLAVES = {
   ac_remesas_lista: /^rlista$/, ac_domiciliaciones: /^domis$/, ac_domiciliacion_notas: /^dnotas$/, ac_cuota_cambios: /^ccamb/, ac_remesa_cambios: /^rcamb/, ac_remesa_envios: /^renv/, ac_remesa_envio_resumen: /^renv/, ac_remesa_envio_lineas: /^renvl/,
   ac_cuotas: /^cuo/, ac_inscripciones: /^ins/, ac_wp_precios: /^wpp/, ac_remesas: /^rem/,
   ac_grupos: /^(grupos|ag|gruposTodos)/, ac_sesiones: /^grupos/, ac_alumno_grupo: /^(grupos|ag|gruposTodos)/,
-  ac_recogidas: /^rec/, ac_recogidas_pagos: /^rpag/, ac_tareas: /^tareas$/, ac_prestamos: /^prestamos$/, ac_contactos: /^contactos$/,
+  ac_recogidas: /^rec/, ac_recogidas_pagos: /^rpag/, ac_autorizaciones_salida: /^asal/, ac_enlaces_carpeta: /^enlcarp/, ac_tareas: /^tareas$/, ac_prestamos: /^prestamos$/, ac_contactos: /^contactos$/,
   ac_cuotas_tarifa: /^cuotasTarifa$/, ac_descuentos: /^(descuentos|listas)$/, ac_listas: /^listas/, ac_autorizados: /^autorizados$/, ac_autorizados_priv: /^$/,
   ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
   ac_biblioteca_items: /^(bibitems|merchmov)$/, ac_merch_movimientos: /^(merchmov|bibitems)$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/, ac_calendario_eventos: /^cal/, ac_evento_asignados: /^evAsig$/,
@@ -216,7 +216,11 @@ export async function hiloGeneral(alumno_id) {
 export const prestamos = () => memo('prestamos', async () => delCentro(await all('ac_prestamos', '*, alumno:ac_alumnos(id,apellidos,nombre)')));
 export const bibItems = () => memo('bibitems', () => all('ac_biblioteca_items'));
 export const merchMovs = () => memo('merchmov', () => all('ac_merch_movimientos', '*, alumno:ac_alumnos(id,apellidos,nombre)'));
-export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio,nivel)', (q) => q.eq('curso_id', curso))));
+export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio,nivel,fecha_nacimiento)', (q) => q.eq('curso_id', curso))));
+export const autorizacionesSalida = (curso) => memo('asal' + curso, async () => delCentro(await all('ac_autorizaciones_salida', '*, alumno:ac_alumnos(id,apellidos,nombre,colegio,nivel,fecha_nacimiento)', (q) => q.eq('curso_id', curso))));
+// enlaces a carpetas de OneDrive (clave → url): extraescolares por centro y autorizaciones de salida
+export const enlacesCarpeta = () => memo('enlcarp', async () => new Map((await all('ac_enlaces_carpeta')).map((x) => [x.clave, x.url])));
+export async function guardarEnlaceCarpeta(clave, url) { chk(await supabase.from('ac_enlaces_carpeta').upsert({ clave, url: url || null }, { onConflict: 'clave' })); invalidarTabla('ac_enlaces_carpeta'); }
 export const recogidasPagos = (curso) => memo('rpag' + curso, async () => delCentro(await all('ac_recogidas_pagos', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('curso_id', curso))));
 export const autorizados = () => memo('autorizados', async () => (await delCentro(await all('ac_autorizados'))).sort((a, b) => a.orden - b.orden));
 export const autorizadosPriv = (ids) => (ids?.length ? supabase.from('ac_autorizados_priv').select('*').in('autorizado_id', ids).then(chk) : Promise.resolve([]));

@@ -1254,16 +1254,21 @@ table.data.fm-gtab tbody td { padding: 2px 4px; }
 /* Recogidas · Agenda (semana y mes) */
 .ac-rag-r { display: block; width: 100%; text-align: left; padding: 3px 6px; font: inherit; font-size: 12px; line-height: 1.25; background: var(--bg); color: var(--fg); border: 0; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
 .ac-rag-r:hover { filter: brightness(.96); }
-.ac-rag-r small { opacity: .85; }
 .ac-rag-r.mini { padding: 1px 4px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ac-rag-cuenta { margin-left: auto; min-width: 20px; padding: 0 6px; font-size: 11px; font-weight: 700; text-align: center; border-radius: 10px; background: color-mix(in oklab, var(--accent, #4f7cff) 18%, var(--surface)); }
-.ac-rag-mes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ac-rag-mes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.ac-cum-semana.ac-rag-sem { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .ac-rag-cab { padding: 2px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
 .ac-rag-celda { display: flex; flex-direction: column; gap: 2px; min-height: 110px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
-.ac-rag-celda.finde { background: color-mix(in oklab, var(--text-muted) 7%, var(--surface)); }
 .ac-rag-celda.fuera { opacity: .4; }
 .ac-rag-celda.hoy { border-color: var(--accent, #4f7cff); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent, #4f7cff) 28%, transparent); }
 .ac-rag-num { display: flex; align-items: center; font-size: 12px; font-weight: 700; }
 .ac-rag-mas { align-self: flex-start; padding: 0 4px; font: inherit; font-size: 11px; color: var(--text-muted); background: none; border: 0; cursor: pointer; }
-@media (max-width: 900px) { .ac-rag-mes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ac-rag-cab { display: none; } .ac-rag-celda { min-height: 0; } .ac-rag-celda.finde, .ac-rag-celda.fuera { display: none; } }
+@media (max-width: 900px) { .ac-rag-mes, .ac-cum-semana.ac-rag-sem { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ac-rag-cab { display: none; } .ac-rag-celda { min-height: 0; } .ac-rag-celda.fuera { display: none; } }
 @media print { .ac-rag-mas { display: none; } }
+/* Recogidas · Extraescolares */
+.ac-extra { display: flex; flex-direction: column; gap: 12px; }
+.ac-extra-centro { padding: 10px 12px; }
+.ac-extra-tabla tr.clic { cursor: pointer; }
+.ac-extra-calc { font-style: italic; color: var(--text-muted); }
+@media print { body.imprimir-extra .ac-extra-centro:not(.imprimir) { display: none; } body.imprimir-extra .ac-extra-botones { display: none; } }
