@@ -278,6 +278,14 @@ export async function renderRemesas(view, ctx) {
         vistos.add('i' + a.id + actual);
         out.push({ alumno_id: a.id, cambio: 'Cambio de IBAN', info: `IBAN cambiado en la ficha: ${enmasc(l.iban)} → ${enmasc(actual)}. Cambiar la domiciliación en el banco.` });
       }
+      // la domiciliación guarda su propio IBAN y manda sobre el de la ficha: si solo se cambió el de la ficha (responsable),
+      // el IBAN que se usa sigue igual y lo de arriba no lo ve. Se avisa si el de la ficha no es ni el enviado ni el de la domiciliación.
+      const ficha = limpiaIban(priv.get(a.responsable_id)?.iban);
+      const propio = x?.dom ? limpiaIban(privDomi.get(x.dom.id)?.iban) : '';
+      if (ficha && propio && ficha !== propio && ficha !== limpiaIban(l.iban) && !vistos.has('i' + a.id + ficha)) {
+        vistos.add('i' + a.id + ficha);
+        out.push({ alumno_id: a.id, cambio: 'Cambio de IBAN', info: `IBAN cambiado en la ficha: ${enmasc(l.iban)} → ${enmasc(ficha)} (la domiciliación sigue con ${enmasc(propio)}). Cambiar la domiciliación en el banco y en Remesas.` });
+      }
     }
     return out;
   }
@@ -337,7 +345,7 @@ export async function renderRemesas(view, ctx) {
           if (r.tarea_id) await api.upd('ac_tareas', r.tarea_id, { estado: marcar ? 'hecha' : 'pend' }).catch(() => {});
           pintarCambios();
           if (marcar && esIban(r.cambio) && !r.auto) await confirmar(AVISO_IBAN); /* el automático ya viene de un cambio en la ficha */ } }, r.hecho_at ? `✓ ${[r.hecho_por_nombre, fmtFechaHora(r.hecho_at)].filter(Boolean).join(' · ')}` : '○ Hecho');
-      const tr = h('tr', { class: r.hecho_at ? 'ac-rcam-hecho' : '', style: r.hecho_at ? 'opacity:.6' : '' }, h('td', {}, id), nom, h('td', {}, cambio, r.auto ? h('span', { class: 'pill', style: 'margin-left:6px', title: 'Añadido solo al cambiar la cuota en Pagos o en la ficha' }, 'auto') : null), h('td', {}, info), h('td', {}, hecho), h('td', { class: 'center' }, quitar));
+      const tr = h('tr', { class: r.hecho_at ? 'ac-rcam-hecho' : '', style: r.hecho_at ? 'opacity:.6' : '' }, h('td', {}, id), nom, h('td', {}, cambio, r.auto ? h('span', { class: 'pill', style: 'margin-left:6px', title: 'Añadido solo al cambiar la cuota en Pagos o en la ficha' }, 'auto') : null), h('td', {}, info), h('td', { class: 'small muted', style: 'white-space:nowrap', title: 'Fecha en que se añadió este cambio' }, fmtFH(r.created_at)), h('td', {}, hecho), h('td', { class: 'center' }, quitar));
       return tr;
     };
     // línea en blanco: se guarda en cuanto se escribe algo
@@ -357,7 +365,7 @@ export async function renderRemesas(view, ctx) {
       };
       id.addEventListener('change', () => { const a = porNum(id.value); nom.textContent = a ? nombreAlumno(a) : ''; crear(); });
       cambio.addEventListener('change', crear); info.addEventListener('change', crear);
-      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio), h('td', {}, info), h('td'), h('td'));
+      return h('tr', {}, h('td', {}, id), nom, h('td', {}, cambio), h('td', {}, info), h('td'), h('td'), h('td'));
     };
     const tipos = h('datalist', { id: 'remcam-tipos' }, tiposTodos().map((t) => h('option', { value: t })));
     const cuerpo = h('tbody', {}, filas.map(fila), Array.from({ length: blancas }, blanca));
@@ -374,7 +382,7 @@ export async function renderRemesas(view, ctx) {
     const det = h('details', { class: 'card ac-rresumen', open: (() => { try { return localStorage.getItem('remesas_cambios') !== '0'; } catch { return true; } })() },
       h('summary', {}, h('strong', {}, 'Cambios del mes'), h('span', { class: 'muted small' }, ` · ${capitalizar(mes)} · ${filas.length} ${filas.length === 1 ? 'cambio' : 'cambios'}${filas.length ? ` (${filas.filter((r) => !r.hecho_at).length} por hacer)` : ''}`)),
       dl, tipos,
-      h('div', { class: 'table-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info', 'Hecho'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info', 'Añadido', 'Hecho'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
       h('div', { style: 'margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, mas, h('span', { class: 'muted small' }, 'Tipos de cambio:'), nuevoTipo, btnTipo));
     det.addEventListener('toggle', () => { try { localStorage.setItem('remesas_cambios', det.open ? '1' : '0'); } catch { /* sin almacenamiento */ } });
     clear(cambiosEl, det);
