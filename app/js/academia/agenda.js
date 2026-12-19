@@ -437,7 +437,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       lista.length ? lista.slice().sort((a, b) => (a.estado === 'hecha') - (b.estado === 'hecha') || ordenLista(a, b)).map((t) => fila(t, lista, opts)) : h('p', { class: 'small muted' }, vacio), pie);
   }
   // periódicas y listas de cada curso (inicio, prematrículas, final): pestañas
-  const CICLOS = [['periodicas', '🔁 Periódicas'], ['inicio', '🎒 Inicio de curso'], ['prematriculas', '📝 Prematrículas'], ['final', '🎓 Final de curso']];
+  const CICLOS = [['periodicas', '🔁 Periódicas'], ['inicio', '🎒 Inicio de curso'], ['prematriculas', '📝 Prematrículas'], ['final', '🎓 Final de curso'], ['especiales', '⭐ Fechas especiales']];
   function bloqueCiclos() {
     const tab = CICLOS.some(([k]) => k === S.perTab) ? S.perTab : 'periodicas';
     const lista = tab === 'periodicas' ? periodicas : tareas.filter((t) => t.ciclo === tab && quienes(t).some(activo) && activo('a:' + (t.area || 'aca')));
