@@ -14,7 +14,7 @@ import { renderHorarios } from './horarios.js';
 import { renderCalendario } from './calendario.js';
 import { renderTareas } from './tareas.js';
 import { renderImportarPagos } from './importar_pagos.js';
-import { renderRecogidas, renderImportarRecogidas } from './recogidas.js';
+import { renderRecogidas, renderImportarRecogidas, renderExtraescolares, renderSalidas } from './recogidas.js';
 import { renderImportarHorarios } from './importar_horarios.js';
 import { renderBiblioteca, renderImportarBiblioteca } from './biblioteca.js';
 import { renderDocumentos } from './documentos.js';
@@ -55,7 +55,9 @@ export const RUTAS_ACADEMIA = {
   ac_calendario: R('Calendario', renderCalendario, 'ac_calendario'),
   ac_horarios_importar: R('Importar horarios', renderImportarHorarios, 'ac_grupos', true),
   ac_tareas: R('Agenda', renderTareas, 'ac_tareas'),
-  ac_recogidas: R('Recogidas', renderRecogidas, 'ac_recogidas'),
+  ac_recogidas: R('Autorizaciones · Recogidas', renderRecogidas, 'ac_recogidas'),
+  ac_extraescolares: R('Autorizaciones · Extraescolares', renderExtraescolares, 'ac_recogidas'),
+  ac_salidas: R('Autorizaciones · Salida menores', renderSalidas, 'ac_recogidas'),
   ac_recogidas_importar: R('Importar recogidas', renderImportarRecogidas, 'ac_recogidas', true),
   ac_biblioteca: R('Stocks', renderBiblioteca, 'ac_biblioteca'),
   ac_biblioteca_importar: R('Importar préstamos de biblioteca y mascotas', renderImportarBiblioteca, 'ac_biblioteca', true),
@@ -67,5 +69,5 @@ export const RUTAS_ACADEMIA = {
 // pestañas visibles (ac_importar se abre desde el botón de Alumnos)
 export const TABS_ACADEMIA = [
   ['ac_alumnos', 'Alumnos'], ['ac_seguimiento', 'Seguimiento'], ['ac_tutorias', 'Tutorías'], ['ac_formularios', 'Formularios'],
-  ['ac_bajas', 'Bajas'], ['ac_horarios', 'Horarios'], ['ac_calendario', 'Calendario'], ['ac_recogidas', 'Recogidas'], ['ac_tareas', 'Agenda'], ['ac_biblioteca', 'Stocks'], ['ac_documentos', 'Protocolos'], ['ac_programaciones', 'Programaciones'],
+  ['ac_bajas', 'Bajas'], ['ac_horarios', 'Horarios'], ['ac_calendario', 'Calendario'], ['ac_recogidas', 'Autorizaciones'], ['ac_tareas', 'Agenda'], ['ac_biblioteca', 'Stocks'], ['ac_documentos', 'Protocolos'], ['ac_programaciones', 'Programaciones'],
 ];

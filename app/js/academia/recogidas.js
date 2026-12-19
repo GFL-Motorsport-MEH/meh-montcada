@@ -41,7 +41,7 @@ export async function renderRecogidas(view, ctx) {
   const curso = ctx.cursoActual(); const editor = ctx.edita('ac_recogidas');
   f = vistaEstado('recogidas.f', { archivadas: false, q: '', servicio: '', centro: '', dia: '', diaFecha: '', pq: '', pmes: '' });
   vista = leerV('recogidas.vista', 'dia');
-  if (!['dia', 'todas', 'agenda', 'extra', 'salidas', 'pagos'].includes(vista)) vista = 'dia';
+  if (!['dia', 'todas', 'agenda', 'pagos'].includes(vista)) vista = 'dia';
   const [recs, alumnos, auts, pagos] = await Promise.all([api.recogidas(curso.id), api.alumnos(), api.autorizados(), api.recogidasPagos(curso.id)]);
   const autDe = new Map(); for (const a of auts) (autDe.get(a.alumno_id) || autDe.set(a.alumno_id, []).get(a.alumno_id)).push(a);
   const recargar = () => { refrescar(); };
@@ -55,8 +55,6 @@ export async function renderRecogidas(view, ctx) {
     avisoF.actualizar();
     if (vista === 'pagos') { pintarPagos(); return; }
     if (vista === 'agenda') { pintarAgenda(); return; }
-    if (vista === 'extra') { pintarExtra(); return; }
-    if (vista === 'salidas') { pintarSalidas(); return; }
     const q = normalizar(f.q);
     let filas = recs.filter((r) => (f.archivadas ? !r.activa : r.activa) && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)));
     if (f.falta) filas = filas.filter(faltaDoc);
@@ -77,7 +75,7 @@ export async function renderRecogidas(view, ctx) {
     ];
     clear(cont, tabla(cols, filas.slice(0, 3000), { onClick: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }), vacio: recs.length ? 'No hay recogidas con este filtro.' : 'Todavía no hay recogidas. Usa «Importar del Excel» o «+ Nueva recogida».' }));
   }
-  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['dia', 'Hoja del día'], ['todas', 'Todas'], ['agenda', 'Agenda'], ['extra', 'Extraescolares'], ['salidas', 'Autorizaciones salida menores'], ['pagos', 'Pagos']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('recogidas.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); selDia.hidden = k !== 'dia'; chkArch.hidden = ['pagos', 'agenda', 'extra', 'salidas'].includes(k); selServ.hidden = selCentro.hidden = ['pagos', 'extra', 'salidas'].includes(k); pintar(); } }, l)));
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['dia', 'Hoja del día'], ['todas', 'Todas'], ['agenda', 'Agenda'], ['pagos', 'Pagos']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('recogidas.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); selDia.hidden = k !== 'dia'; chkArch.hidden = k === 'pagos' || k === 'agenda'; selServ.hidden = selCentro.hidden = k === 'pagos'; pintar(); } }, l)));
   // ---- agenda semanal / mensual (solo niño y curso), con los mismos filtros de servicio y centro ----
   let pintandoAgenda = 0;
   async function pintarAgenda() {
@@ -86,17 +84,6 @@ export async function renderRecogidas(view, ctx) {
     const filas = recs.filter((r) => r.activa && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)));
     const caja = vistaAgenda({ clave: 'recogidas', recs: filas, nombre: nombreAlumno, clase: (r) => claseAlumno(r.observaciones, r.alumno, curso.nombre).texto, abrir: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }) });
     if (marca === pintandoAgenda && vista === 'agenda') clear(cont, caja);
-  }
-  async function pintarExtra() {
-    resumen.textContent = ''; clear(aviso); const marca = ++pintandoAgenda;
-    const caja = await vistaExtraescolares({ recs, curso, editor, docs: (r) => h('span', { class: 'ac-fila', style: 'gap:6px' }, DOCS.map((d) => iconoDoc(r, d, ctxDocs))), abrir: (r, nuevo) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar, nuevo }),
-      filtro: (r) => !normalizar(f.q) || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''}`).includes(normalizar(f.q)) });
-    if (marca === pintandoAgenda && vista === 'extra') clear(cont, caja);
-  }
-  async function pintarSalidas() {
-    resumen.textContent = ''; clear(aviso); const marca = ++pintandoAgenda;
-    const caja = await vistaSalidas({ curso, editor, alumnos });
-    if (marca === pintandoAgenda && vista === 'salidas') clear(cont, caja);
   }
   // ---- pagos de recogidas, como la hoja RECOGIDAS del Excel: una fila por alumno, una casilla por mes (sept-jun), cada pago = 10 € en efectivo ----
   function pintarPagos() {
@@ -133,10 +120,10 @@ export async function renderRecogidas(view, ctx) {
   }
   const selDia = sel(DIAS.slice(1, 6).map((n, i) => [String(i + 1), n]), f.dia, { onchange: (e) => { f.dia = e.target.value; pintar(); } }); selDia.hidden = vista !== 'dia';
   const chkArch = h('label', { class: 'small ac-cum-adultos', style: 'margin-left:8px', title: 'Recogidas archivadas: no salen en las hojas ni en la agenda' }, h('input', { type: 'checkbox', checked: !!f.archivadas, onchange: (e) => { f.archivadas = e.target.checked; pintar(); } }), ' Archivadas');
-  chkArch.hidden = ['pagos', 'agenda', 'extra', 'salidas'].includes(vista);
+  chkArch.hidden = vista === 'pagos' || vista === 'agenda';
   const selServ = sel([['', 'Todos los servicios'], ...SERVICIOS], f.servicio, { onchange: (e) => { f.servicio = e.target.value; pintar(); } });
   const selCentro = sel([['', 'Todos los centros'], ...centros], f.centro, { onchange: (e) => { f.centro = e.target.value; pintar(); } });
-  selServ.hidden = selCentro.hidden = ['pagos', 'extra', 'salidas'].includes(vista);
+  selServ.hidden = selCentro.hidden = vista === 'pagos';
   vincular(f, 'servicio', selServ); vincular(f, 'centro', selCentro); vincular(f, 'dia', selDia);
   if (f.centro && !centros.includes(f.centro)) f.centro = '';
   const avisoF = crearAviso({
@@ -144,7 +131,7 @@ export async function renderRecogidas(view, ctx) {
     limpiar: () => { f.q = ''; f.servicio = ''; f.centro = ''; f.pq = ''; f.pmes = ''; pintar(); },
   });
   seg.addEventListener('click', () => avisoF.actualizar());
-  clear(view, cabecera(`Recogidas · ${curso.nombre}`, 'Quién recoge a cada niño, de dónde y a qué hora',
+  clear(view, cabecera(`Autorizaciones · Recogidas · ${curso.nombre}`, 'Quién recoge a cada niño, de dónde y a qué hora',
     h('a', { class: 'btn small', href: '#/ac_recogidas_importar' }, 'Importar del Excel'), h('button', { class: 'btn small', type: 'button', onclick: () => window.print() }, 'Imprimir'),
     editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrir(null, { alumnos, autDe, centros, curso, ctx, recargar }) }, '+ Nueva recogida') : null),
     h('div', { class: 'filters filters-4' }, vincular(f, 'q', h('input', { type: 'search', placeholder: 'Buscar alumno, centro o persona…', oninput: (e) => { f.q = e.target.value; pintar(); } })),
@@ -208,6 +195,33 @@ async function abrir(r, { alumnos, autDe, centros, curso, ctx, recargar, nuevo =
     ? h('button', { class: 'btn', type: 'button', title: 'Deja de salir en las hojas y en la agenda; se conservan sus pagos y se puede reactivar', onclick: async () => { if (await confirmar({ titulo: 'Archivar recogida', texto: `${nombreAlumno(r.alumno)} dejará de salir en la hoja del día y en la agenda. Sus pagos se conservan y puedes reactivarla cuando quieras.`, ok: 'Archivar' })) await cambiarActiva(false); } }, 'Archivar')
     : h('span', { class: 'ac-fila' }, h('button', { class: 'btn', type: 'button', onclick: () => cambiarActiva(true) }, 'Reactivar'), h('button', { class: 'btn danger', type: 'button', onclick: quitarDef }, 'Eliminar definitivamente'))) : h('span');
   d.pie.append(borrar, guardar);
+}
+
+// ---- Extraescolares y Salida menores: pantallas propias del módulo Autorizaciones ----
+export async function renderExtraescolares(view, ctx) {
+  clear(view, cargando());
+  const curso = ctx.cursoActual(); const editor = ctx.edita('ac_recogidas');
+  const [recs, alumnos, auts] = await Promise.all([api.recogidas(curso.id), api.alumnos(), api.autorizados()]);
+  const autDe = new Map(); for (const a of auts) (autDe.get(a.alumno_id) || autDe.set(a.alumno_id, []).get(a.alumno_id)).push(a);
+  const centros = [...new Set(recs.map((r) => r.centro).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const q = { v: '' };
+  const cont = h('div');
+  const ctxDocs = { editor, recargar: () => refrescar() };
+  const pintar = async () => {
+    const caja = await vistaExtraescolares({ recs, curso, editor, docs: (r) => h('span', { class: 'ac-fila', style: 'gap:6px' }, DOCS.map((d) => iconoDoc(r, d, ctxDocs))), abrir: (r, nuevo) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar: () => refrescar(), nuevo }),
+      filtro: (r) => !normalizar(q.v) || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''}`).includes(normalizar(q.v)) });
+    clear(cont, caja);
+  };
+  clear(view, cabecera(`Autorizaciones · Extraescolares · ${curso.nombre}`, 'Cuadrante de alumnos por centro, con su curso del colegio'),
+    h('div', { class: 'filters' }, h('input', { type: 'search', placeholder: 'Buscar alumno o centro…', oninput: (e) => { q.v = e.target.value; pintar(); } })), cont);
+  await pintar();
+}
+export async function renderSalidas(view, ctx) {
+  clear(view, cargando());
+  const curso = ctx.cursoActual(); const editor = ctx.edita('ac_recogidas');
+  const alumnos = await api.alumnos();
+  const caja = await vistaSalidas({ curso, editor, alumnos });
+  clear(view, cabecera(`Autorizaciones · Salida menores · ${curso.nombre}`, 'Autorizaciones de salida de los menores a los que no vienen a buscar sus padres'), caja);
 }
 
 // ---------------------------- importación con mapeo de columnas ----------------------------

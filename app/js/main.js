@@ -439,7 +439,7 @@ function pintarTabsBase(actual) {
   const proximamente = (label) => h('span', { class: 'tab disabled', title: 'Próximamente' }, label, h('span', { class: 'soon' }, 'pronto'));
   subTabsEl.hidden = true; clear(subTabsEl);
   if (modulo === 'academia') {
-    clear(tabsEl, TABS_ACADEMIA.filter(([id]) => puedeRuta(id)).map(([id, label]) => tab(id, label)), ctx.ve('ac_alumnos') ? proximamente('Asistencia') : null, tab('ajustes', 'Configuración'));
+    clear(tabsEl, TABS_ACADEMIA.filter(([id]) => puedeRuta(id)).map(([id, label]) => (id === 'ac_recogidas' ? pestanaAutorizaciones(actual, label) : tab(id, label))), ctx.ve('ac_alumnos') ? proximamente('Asistencia') : null, tab('ajustes', 'Configuración'));
     return;
   }
   if (modulo === 'trabajadores') {
@@ -457,6 +457,19 @@ function pintarTabsBase(actual) {
     pestanaIngresos(actual), TABS_COBROS.filter(([id]) => puedeRuta(id)).map(([id, label]) => h('a', { class: 'tab', href: `#/${id}`, 'aria-current': subtabCobro(id, actual) ? 'page' : false }, label)),
     fact ? tab('balance', 'Balance') : null, fact ? tab('control', 'Control') : null, 
     ctx.esAdmin() ? tab('usuarios', 'Usuarios') : null, tab('ajustes', 'Configuración'));
+}
+
+// Autorizaciones (Academia): Recogidas, Extraescolares y Salida menores son sub-pestañas de una misma pestaña.
+const SUBTABS_AUTORIZ = [['ac_recogidas', 'Recogidas'], ['ac_extraescolares', 'Extraescolares'], ['ac_salidas', 'Salida menores']];
+const subAutoriz = (ruta) => (ruta === 'ac_recogidas_importar' ? 'ac_recogidas' : ruta);
+function pestanaAutorizaciones(actual, label) {
+  const subs = SUBTABS_AUTORIZ.filter(([id]) => puedeRuta(id));
+  const dentro = SUBTABS_AUTORIZ.some(([id]) => id === subAutoriz(actual));
+  if (dentro) {
+    subTabsEl.hidden = subs.length < 2; subTabsEl.setAttribute('aria-label', 'Autorizaciones');
+    clear(subTabsEl, subs.map(([id, l]) => h('a', { class: `subtab st-${id}`, href: `#/${id}`, 'aria-current': id === subAutoriz(actual) ? 'page' : false }, l)));
+  }
+  return h('a', { class: 'tab', href: `#/${subs[0]?.[0] || 'ac_recogidas'}`, 'aria-current': dentro ? 'page' : false }, label);
 }
 
 // La pestaña Ingresos abre su primera sub-pestaña accesible y, dentro de ellas, muestra la barra de sub-pestañas.

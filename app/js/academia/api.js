@@ -219,7 +219,7 @@ export const merchMovs = () => memo('merchmov', () => all('ac_merch_movimientos'
 export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio,nivel,fecha_nacimiento)', (q) => q.eq('curso_id', curso))));
 export const autorizacionesSalida = (curso) => memo('asal' + curso, async () => delCentro(await all('ac_autorizaciones_salida', '*, alumno:ac_alumnos(id,apellidos,nombre,colegio,nivel,fecha_nacimiento)', (q) => q.eq('curso_id', curso))));
 // enlaces a carpetas de OneDrive (clave → url): extraescolares por centro y autorizaciones de salida
-export const enlacesCarpeta = () => memo('enlcarp', async () => new Map((await all('ac_enlaces_carpeta')).map((x) => [x.clave, x.url])));
+export const enlacesCarpeta = () => memo('enlcarp', async () => new Map(chk(await supabase.from('ac_enlaces_carpeta').select('clave,url')).map((x) => [x.clave, x.url])));
 export async function guardarEnlaceCarpeta(clave, url) { chk(await supabase.from('ac_enlaces_carpeta').upsert({ clave, url: url || null }, { onConflict: 'clave' })); invalidarTabla('ac_enlaces_carpeta'); }
 export const recogidasPagos = (curso) => memo('rpag' + curso, async () => delCentro(await all('ac_recogidas_pagos', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('curso_id', curso))));
 export const autorizados = () => memo('autorizados', async () => (await delCentro(await all('ac_autorizados'))).sort((a, b) => a.orden - b.orden));
