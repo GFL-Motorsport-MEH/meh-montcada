@@ -31,7 +31,8 @@ export function pillProxima(s) {
   return pill(`${tocaRevisar(s) ? '⏰ Toca revisar · ' : ''}${fmtFecha(s.proxima)}`, tocaRevisar(s) ? 'warn' : 'ok');
 }
 
-export async function abrirSeguimiento(seg, { alumnos, ctx, recargar, alumno = null }) {
+// prefill (desde una tutoría): { titulo, primero, tipo, tutoria_id, fecha, profesora_id } — el primer comentario queda enlazado a la tutoría
+export async function abrirSeguimiento(seg, { alumnos, ctx, recargar, alumno = null, prefill = null }) {
   const editor = ctx.edita('ac_seguimiento') || ctx.edita('ac_alumnos');
   const yo = ctx.state?.perfil || {};
   const usuarios = await api.usuarios().catch(() => []);
@@ -42,14 +43,14 @@ export async function abrirSeguimiento(seg, { alumnos, ctx, recargar, alumno = n
   // ---------- alta ----------
   if (!seg) {
     const buscador = alumno ? null : buscadorAlumno(alumnos);
-    const titulo = txt('', { placeholder: 'Motivo del seguimiento (p. ej. Adaptación al grupo, Notas bajas…)' });
+    const titulo = txt(prefill?.titulo || '', { placeholder: 'Motivo del seguimiento (p. ej. Adaptación al grupo, Notas bajas…)' });
     const resp = sel(opcionesResp, yo.id || '');
     const n = numero('', { step: '1', min: '1', placeholder: 'sin repetir', style: 'width:110px' });
     const unidad = sel(UNIDADES, 'semanas');
     const prox = fecha('');
     const recalcular = () => { prox.value = sumarPeriodo(hoyISO(), n.value, unidad.value) || ''; };
     n.addEventListener('input', recalcular); unidad.addEventListener('change', recalcular);
-    const primero = area('', { rows: 3, placeholder: 'Primer comentario (opcional)' });
+    const primero = area(prefill?.primero || '', { rows: 3, placeholder: 'Primer comentario (opcional)' });
     d.cuerpo.append(h('div', { class: 'form-section' },
       campo('Alumno', alumno ? h('strong', {}, nombreAlumno(alumno)) : buscador, { full: true, req: true }),
       campo('Motivo', titulo, { full: true, req: true }), campo('Responsable del seguimiento', resp),
@@ -63,7 +64,7 @@ export async function abrirSeguimiento(seg, { alumnos, ctx, recargar, alumno = n
         const s = await api.ins('ac_seguimientos', { alumno_id: a.id, titulo: titulo.value.trim(), responsable_id: resp.value || null, periodo_valor: per ? Number(n.value) : null, periodo_unidad: per ? unidad.value : null,
           proxima: prox.value || null, ultima_revision: primero.value.trim() ? hoyISO() : null });
         if (primero.value.trim()) {
-          await api.ins('ac_anotaciones', { alumno_id: a.id, seguimiento_id: s.id, tipo: 'nota', texto: primero.value.trim(), fecha: hoyISO() });
+          await api.ins('ac_anotaciones', { alumno_id: a.id, seguimiento_id: s.id, tipo: prefill?.tipo || 'nota', texto: primero.value.trim(), fecha: prefill?.fecha || hoyISO(), ...(prefill?.tutoria_id ? { tutoria_id: prefill.tutoria_id, profesora_id: prefill.profesora_id || null } : {}) });
           if (per) await api.upd('ac_seguimientos', s.id, { proxima: sumarPeriodo(hoyISO(), Number(n.value), unidad.value) });
         }
         toast('Seguimiento abierto'); d.cerrar(); recargar();

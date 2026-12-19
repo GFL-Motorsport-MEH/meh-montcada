@@ -1084,9 +1084,16 @@ try:
         page.locator(".drawer label.field", has_text="Estado").locator("select").select_option("hecha")
         page.locator(".drawer label.field", has_text="Motivo").locator("textarea").fill("Revisar nivel")
         page.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(600)
-        check(len(db(page, "ac_tutorias")) == 1 and len(db(page, "ac_anotaciones")) == 1 and db(page, "ac_anotaciones")[0]["tipo"] == "tutoría", "tutoría hecha crea anotación enlazada")
-        _an = db(page, "ac_anotaciones")[0]; _hg = [x for x in db(page, "ac_seguimientos") if x["id"] == _an.get("seguimiento_id")]
-        check(len(_hg) == 1 and _hg[0]["titulo"] == "Seguimiento general", "la anotación de la tutoría cae en el «Seguimiento general» del alumno")
+        check(len(db(page, "ac_tutorias")) == 1 and not db(page, "ac_anotaciones") and not db(page, "ac_seguimientos"), "tutoría hecha: ya no abre seguimiento sola")
+        # «Añadir seguimiento» desde la tutoría: abre uno nuevo con la tutoría como primer comentario, enlazado
+        page.locator(".filters select").first.select_option(""); page.wait_for_timeout(300)
+        page.locator("table tbody tr", has_text="Alba").first.click(); page.wait_for_timeout(400)
+        page.locator(".drawer").get_by_role("button", name="Añadir seguimiento").click(); page.wait_for_timeout(700)
+        dr = page.locator(".drawer").last
+        check("Revisar nivel" in dr.get_by_placeholder("Motivo del seguimiento", exact=False).input_value(), "Añadir seguimiento: el motivo viene de la tutoría")
+        dr.get_by_role("button", name="Abrir seguimiento").click(); page.wait_for_timeout(700)
+        _an = db(page, "ac_anotaciones")
+        check(len(_an) == 1 and _an[0]["tipo"] == "tutoría" and _an[0].get("tutoria_id") == db(page, "ac_tutorias")[0]["id"] and _an[0].get("seguimiento_id"), "Añadir seguimiento: la tutoría queda enlazada como primer comentario")
         print("10b. formularios: crear uno, procesar una respuesta como tutoría")
         page.evaluate("""() => { const m = window.__mock.db; m.ac_formularios.push({ id: 'f-tut', slug: 'tutoria', titulo: 'Solicitud de tutoría', tipo: 'tutoria', activo: true, campos: [
           { id: 'alumno', tipo: 'texto', etiqueta: 'Nombre del alumno' }, { id: 'tema', tipo: 'textarea', etiqueta: 'Tema' }, { id: 'disponibilidad', tipo: 'rejilla', etiqueta: 'Día y hora', filas: ['12:00'], columnas: ['Lunes'] }] });
@@ -1676,7 +1683,7 @@ try:
         dr.locator("select").last.select_option("semanas")
         dr.get_by_placeholder("Primer comentario (opcional)").fill("Llega tímido")
         dr.get_by_role("button", name="Abrir seguimiento").click(); page.wait_for_timeout(600)
-        _sg = [x for x in db(page, "ac_seguimientos") if x["titulo"] != "Seguimiento general"]
+        _sg = [x for x in db(page, "ac_seguimientos") if not x["titulo"].startswith(("Seguimiento general", "Tutoría "))]
         check(len(_sg) == 1 and _sg[0]["alumno_id"] == _al["id"] and _sg[0]["periodo_valor"] == 2 and _sg[0]["periodo_unidad"] == "semanas" and _sg[0]["proxima"], "seguimiento abierto con periodicidad y próxima revisión")
         check(len([a for a in db(page, "ac_anotaciones") if a.get("seguimiento_id") == _sg[0]["id"]]) == 1, "el primer comentario cuelga del seguimiento")
         # añadir otro comentario en otra fecha
@@ -1689,7 +1696,7 @@ try:
         check(len(_cs) == 2 and {a["fecha"] for a in _cs} >= {"2026-11-20"}, "varios comentarios en fechas distintas en el mismo seguimiento")
         check("Ya habla con compañeros" in dr.inner_text() and "Llega tímido" in dr.inner_text(), "el panel muestra el hilo de comentarios")
         # forzar que toque revisar
-        page.evaluate("() => { window.__mock.db.ac_seguimientos.find((x) => x.titulo !== 'Seguimiento general').proxima = '2020-01-01'; }")
+        page.evaluate("() => { window.__mock.db.ac_seguimientos.find((x) => x.titulo !== 'Seguimiento general' && !x.titulo.startsWith('Tutoría ')).proxima = '2020-01-01'; }")
         page.keyboard.press("Escape"); page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_resumen"); ir(page, "ac_seguimiento")
         page.get_by_role("tab", name="Seguimiento de alumnos").click(); page.wait_for_timeout(400)
