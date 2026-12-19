@@ -216,7 +216,7 @@ export async function hiloGeneral(alumno_id) {
 export const prestamos = () => memo('prestamos', async () => delCentro(await all('ac_prestamos', '*, alumno:ac_alumnos(id,apellidos,nombre)')));
 export const bibItems = () => memo('bibitems', () => all('ac_biblioteca_items'));
 export const merchMovs = () => memo('merchmov', () => all('ac_merch_movimientos', '*, alumno:ac_alumnos(id,apellidos,nombre)'));
-export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio)', (q) => q.eq('curso_id', curso))));
+export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio,nivel)', (q) => q.eq('curso_id', curso))));
 export const recogidasPagos = (curso) => memo('rpag' + curso, async () => delCentro(await all('ac_recogidas_pagos', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('curso_id', curso))));
 export const autorizados = () => memo('autorizados', async () => (await delCentro(await all('ac_autorizados'))).sort((a, b) => a.orden - b.orden));
 export const autorizadosPriv = (ids) => (ids?.length ? supabase.from('ac_autorizados_priv').select('*').in('autorizado_id', ids).then(chk) : Promise.resolve([]));

@@ -4,6 +4,7 @@ import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO, normalizar, fmt
 import * as api from './api.js';
 import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, pill, nombreAlumno, hhmm, DIAS, DIAS_CORTO, guardarBoton, buscadorAlumno, refrescar, esVerdad } from './kit.js';
 import { parseFecha } from './importar.js';
+import { vistaAgendaRecogidas } from './recogidas_agenda.js';
 import { vista as vistaEstado, leerV, guardarV, vincular, crearAviso, busqueda } from '../vista.js';
 
 const SERVICIOS = [['tarde', 'Tarde (colegio → academia)'], ['extraescolar', 'Extraescolar'], ['otro', 'Otro']];
@@ -35,9 +36,9 @@ let vista = 'dia';
 export async function renderRecogidas(view, ctx) {
   clear(view, cargando());
   const curso = ctx.cursoActual(); const editor = ctx.edita('ac_recogidas');
-  f = vistaEstado('recogidas.f', { q: '', servicio: '', centro: '', dia: '', diaFecha: '', pq: '', pmes: '' });
+  f = vistaEstado('recogidas.f', { archivadas: false, q: '', servicio: '', centro: '', dia: '', diaFecha: '', pq: '', pmes: '' });
   vista = leerV('recogidas.vista', 'dia');
-  if (!['dia', 'todas', 'pagos'].includes(vista)) vista = 'dia';
+  if (!['dia', 'todas', 'agenda', 'pagos'].includes(vista)) vista = 'dia';
   const [recs, alumnos, auts, pagos] = await Promise.all([api.recogidas(curso.id), api.alumnos(), api.autorizados(), api.recogidasPagos(curso.id)]);
   const autDe = new Map(); for (const a of auts) (autDe.get(a.alumno_id) || autDe.set(a.alumno_id, []).get(a.alumno_id)).push(a);
   const recargar = () => { refrescar(); };
@@ -50,8 +51,9 @@ export async function renderRecogidas(view, ctx) {
   function pintar() {
     avisoF.actualizar();
     if (vista === 'pagos') { pintarPagos(); return; }
+    if (vista === 'agenda') { pintarAgenda(); return; }
     const q = normalizar(f.q);
-    let filas = recs.filter((r) => r.activa && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)));
+    let filas = recs.filter((r) => (f.archivadas ? !r.activa : r.activa) && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)));
     if (f.falta) filas = filas.filter(faltaDoc);
     if (vista === 'dia') filas = filas.filter((r) => (r.dias || []).includes(Number(f.dia))).sort((a, b) => (a.hora_recogida || '99').localeCompare(b.hora_recogida || '99') || (a.centro || '').localeCompare(b.centro || '') || nombreAlumno(a.alumno).localeCompare(nombreAlumno(b.alumno)));
     else filas = filas.sort((a, b) => nombreAlumno(a.alumno).localeCompare(nombreAlumno(b.alumno), 'es'));
@@ -70,14 +72,23 @@ export async function renderRecogidas(view, ctx) {
     ];
     clear(cont, tabla(cols, filas.slice(0, 3000), { onClick: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }), vacio: recs.length ? 'No hay recogidas con este filtro.' : 'Todavía no hay recogidas. Usa «Importar del Excel» o «+ Nueva recogida».' }));
   }
-  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['dia', 'Hoja del día'], ['todas', 'Todas'], ['pagos', 'Pagos']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('recogidas.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); selDia.hidden = k !== 'dia'; selServ.hidden = selCentro.hidden = k === 'pagos'; pintar(); } }, l)));
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['dia', 'Hoja del día'], ['todas', 'Todas'], ['agenda', 'Agenda'], ['pagos', 'Pagos']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('recogidas.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); selDia.hidden = k !== 'dia'; chkArch.hidden = k === 'pagos' || k === 'agenda'; selServ.hidden = selCentro.hidden = k === 'pagos'; pintar(); } }, l)));
+  // ---- agenda semanal / mensual (solo niño y curso), con los mismos filtros de servicio y centro ----
+  let pintandoAgenda = 0;
+  async function pintarAgenda() {
+    const q = normalizar(f.q); const marca = ++pintandoAgenda;
+    resumen.textContent = ''; clear(aviso);
+    const filas = recs.filter((r) => r.activa && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)));
+    const caja = await vistaAgendaRecogidas({ recs: filas, curso, nombre: nombreAlumno, abrir: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }) });
+    if (marca === pintandoAgenda && vista === 'agenda') clear(cont, caja);
+  }
   // ---- pagos de recogidas, como la hoja RECOGIDAS del Excel: una fila por alumno, una casilla por mes (sept-jun), cada pago = 10 € en efectivo ----
   function pintarPagos() {
     avisoF.actualizar(); clear(aviso); resumen.textContent = '';
     const q = normalizar(f.pq);
     const y1 = Number(String(curso.nombre).slice(0, 4));
     const fechaMes = (m) => { const i = MES_NAT.indexOf(m); return `${i + 1 >= 9 ? y1 : y1 + 1}-${String(i + 1).padStart(2, '0')}-01`; };
-    const filas = recs.filter((r) => r.activa && (!q || normalizar(nombreAlumno(r.alumno)).includes(q))).sort((a, b) => nombreAlumno(a.alumno).localeCompare(nombreAlumno(b.alumno), 'es'));
+    const filas = recs.filter((r) => (r.activa || pagos.some((p) => p.recogida_id === r.id)) && (!q || normalizar(nombreAlumno(r.alumno)).includes(q))).sort((a, b) => nombreAlumno(a.alumno).localeCompare(nombreAlumno(b.alumno), 'es'));
     const pagoDe = (r, m) => pagos.find((p) => p.recogida_id === r.id && p.mes === m);
     const visibles = new Set(filas.map((r) => r.id));
     const enVista = pagos.filter((p) => visibles.has(p.recogida_id));
@@ -105,6 +116,8 @@ export async function renderRecogidas(view, ctx) {
       h('div', { class: 'kpi-row kpi-2' }, kpi('Pagos', String(enVista.length), 'Cada pago: 10 € en efectivo'), kpi('Total cobrado', fmtEUR2(suma(enVista)), 'Va a Pagos → 0.7 Recogidas')), tabla2);
   }
   const selDia = sel(DIAS.slice(1, 6).map((n, i) => [String(i + 1), n]), f.dia, { onchange: (e) => { f.dia = e.target.value; pintar(); } }); selDia.hidden = vista !== 'dia';
+  const chkArch = h('label', { class: 'small ac-cum-adultos', style: 'margin-left:8px', title: 'Recogidas archivadas: no salen en las hojas ni en la agenda' }, h('input', { type: 'checkbox', checked: !!f.archivadas, onchange: (e) => { f.archivadas = e.target.checked; pintar(); } }), ' Archivadas');
+  chkArch.hidden = vista === 'pagos' || vista === 'agenda';
   const selServ = sel([['', 'Todos los servicios'], ...SERVICIOS], f.servicio, { onchange: (e) => { f.servicio = e.target.value; pintar(); } });
   const selCentro = sel([['', 'Todos los centros'], ...centros], f.centro, { onchange: (e) => { f.centro = e.target.value; pintar(); } });
   selServ.hidden = selCentro.hidden = vista === 'pagos';
@@ -119,7 +132,7 @@ export async function renderRecogidas(view, ctx) {
     h('a', { class: 'btn small', href: '#/ac_recogidas_importar' }, 'Importar del Excel'), h('button', { class: 'btn small', type: 'button', onclick: () => window.print() }, 'Imprimir'),
     editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrir(null, { alumnos, autDe, centros, curso, ctx, recargar }) }, '+ Nueva recogida') : null),
     h('div', { class: 'filters filters-4' }, vincular(f, 'q', h('input', { type: 'search', placeholder: 'Buscar alumno, centro o persona…', oninput: (e) => { f.q = e.target.value; pintar(); } })),
-      h('div', {}, seg, selDia), selServ, selCentro), avisoF, aviso, resumen, cont);
+      h('div', {}, seg, selDia, chkArch), selServ, selCentro), avisoF, aviso, resumen, cont);
   pintar();
 }
 
@@ -173,7 +186,11 @@ async function abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }) {
     try { r ? await api.upd('ac_recogidas', r.id, fila) : await api.ins('ac_recogidas', fila); toast('Recogida guardada'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
   });
   guardar.disabled = !editor;
-  const borrar = r && editor ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmar({ titulo: 'Quitar recogida', texto: nombreAlumno(r.alumno), ok: 'Quitar', peligro: true })) { try { await api.del('ac_recogidas', r.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } } }, 'Quitar') : h('span');
+  const quitarDef = async () => { if (await confirmar({ titulo: 'Eliminar definitivamente', texto: `${nombreAlumno(r.alumno)}: se borran también sus pagos de recogida y el total de cada mes en Pagos (0.7 Recogidas) se recalcula. No se puede deshacer. Para conservar el historial, mejor déjala archivada.`, ok: 'Eliminar', peligro: true })) { try { await api.del('ac_recogidas', r.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } };
+  const cambiarActiva = async (activa) => { try { await api.upd('ac_recogidas', r.id, { activa }); toast(activa ? 'Recogida reactivada' : 'Recogida archivada'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } };
+  const borrar = r && editor ? (r.activa
+    ? h('button', { class: 'btn', type: 'button', title: 'Deja de salir en las hojas y en la agenda; se conservan sus pagos y se puede reactivar', onclick: async () => { if (await confirmar({ titulo: 'Archivar recogida', texto: `${nombreAlumno(r.alumno)} dejará de salir en la hoja del día y en la agenda. Sus pagos se conservan y puedes reactivarla cuando quieras.`, ok: 'Archivar' })) await cambiarActiva(false); } }, 'Archivar')
+    : h('span', { class: 'ac-fila' }, h('button', { class: 'btn', type: 'button', onclick: () => cambiarActiva(true) }, 'Reactivar'), h('button', { class: 'btn danger', type: 'button', onclick: quitarDef }, 'Eliminar definitivamente'))) : h('span');
   d.pie.append(borrar, guardar);
 }
 
