@@ -1694,7 +1694,9 @@ try:
         # cerrar
         ir(page, "ac_seguimiento"); page.get_by_role("tab", name="Seguimiento de alumnos").click(); page.wait_for_timeout(300)
         page.locator("table.ac-tabla tbody tr", has_text="Adaptación al grupo").click(); page.wait_for_timeout(500)
-        page.locator(".drawer").get_by_role("button", name="Cerrar seguimiento").click(); page.wait_for_timeout(500)
+        page.locator(".drawer").get_by_role("button", name="Cerrar seguimiento").click(); page.wait_for_timeout(300)
+        check(page.locator(".dialog").count() == 1 and any(x["id"] == _sg[0]["id"] and x["estado"] == "abierto" for x in db(page, "ac_seguimientos")), "cerrar un seguimiento pide confirmación")
+        page.locator(".dialog-actions .btn.primary").click(); page.wait_for_timeout(500)
         check(_sg[0]["id"] in [x["id"] for x in db(page, "ac_seguimientos") if x["estado"] == "cerrado" and x["proxima"] is None], "al cerrar el seguimiento se quita la próxima revisión")
         page.keyboard.press("Escape")
 
