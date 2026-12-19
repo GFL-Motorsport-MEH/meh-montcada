@@ -816,6 +816,19 @@ try:
         check(h2 and h2[0]["taller"] == "arts" and h2[-1]["fecha"] <= (hal + _dt.timedelta(days=6)).isoformat() and len(h1) > len(h2), "cada nivel con sus fechas y su taller de inicio en Halloween")
         check(not [x for x in db(page, "ac_talleres_plan") if x["variante"] != "academia"], "Elvira no se genera si no se marca (se hace a mano)")
         check([c["edicion"] for c in db(page, "ac_talleres_config")] == [2], "se guarda la configuración con la edición")
+        # 19-dic: lecciones de Teens y Adultos + parrilla semanal Kids/Teens/Adultos
+        cid = db(page, "ac_talleres_plan")[0]["curso_id"]; f0 = db(page, "ac_talleres_plan")[0]["fecha"]
+        page.evaluate("([c, f]) => { window.__mock.db.ac_lecciones_plan = [{id:'l1',curso_id:c,libro:'ge_a2',fecha:f,leccion:'U1L1'},{id:'l2',curso_id:c,libro:'so_b1',fecha:f,leccion:'FUN DAY'}]; }", [cid, f0])
+        page.get_by_role("tab", name="Calendario del curso").click(); page.wait_for_timeout(300)
+        page.get_by_role("tab", name="🎨 Talleres").click(); page.wait_for_timeout(700)
+        page.locator(".seg-btn[data-k='teens']").click(); page.wait_for_timeout(400)
+        check(page.locator(".ac-lec-chip", has_text="U1L1").count() >= 1 and page.locator(".ac-lec-chip", has_text="FUN DAY").count() >= 1, "Teens/Adultos: las lecciones de cada libro salen en el calendario")
+        page.locator(".ac-tall-mes td.clic").first.click(); page.wait_for_timeout(300)
+        check(page.locator("input[aria-label='Lección']").count() == 1, "Teens/Adultos: clic en un día abre la lección para editarla")
+        page.keyboard.press("Escape"); page.wait_for_timeout(200)
+        page.locator(".seg-btn[data-k='parrilla']").click(); page.wait_for_timeout(400)
+        check(page.locator(".ac-par-tabla").count() == 1 and page.locator(".ac-par-tabla thead th", has_text="B1 SO").count() == 1, "Parrilla semanal: Kids y Teens/Adultos en una sola tabla")
+        page.locator(".seg-btn[data-k='todos']").click(); page.wait_for_timeout(300)
         page.get_by_role("tab", name="Level 1", exact=True).click(); page.wait_for_timeout(500)
         page.locator(".ac-tall-unidades button.ac-tall-chip").first.click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last

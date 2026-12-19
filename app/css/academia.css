@@ -1353,3 +1353,12 @@ table.data.fm-gtab tbody td { padding: 2px 4px; }
 .prog-vacia { text-align: center; padding: 34px; font-size: 15px; }
 .prog-conf-lista { margin: 6px 0; padding-left: 18px; max-height: 220px; overflow: auto; }
 @media (max-width: 640px) { .prog-buscar { min-width: 0; flex: 1; } .prog-herr { width: 100%; } .prog-rejilla.archivos, .prog-rejilla.carpetas, .prog-rejilla.carpetas.principales { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+/* Talleres: lecciones Teens/Adultos y parrilla semanal */
+.ac-lec-chip { white-space: nowrap; }
+.ac-par-scroll { overflow-x: auto; }
+.ac-par-tabla th, .ac-par-tabla td { text-align: center; padding: 4px 4px; min-width: 62px; }
+.ac-par-tabla td.fiesta { text-align: center; }
+.ac-par-tabla .ac-tall-f { text-align: left; white-space: nowrap; min-width: 70px; }
+.ac-par-tabla .ac-par-grupo.kids { background: color-mix(in srgb, #2e9d5b 14%, transparent); }
+.ac-par-tabla .ac-par-grupo.adul { background: color-mix(in srgb, #4c8bd9 14%, transparent); }
+.ac-par-tabla th:nth-child(6), .ac-par-tabla td:nth-child(6) { border-right: 2px solid var(--border); }

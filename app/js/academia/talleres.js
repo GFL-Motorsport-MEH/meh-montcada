@@ -11,6 +11,7 @@ import { h, clear, cargando, toast, confirmar, normalizar } from '../ui.js';
 import { supabase } from '../db.js';
 import * as api from './api.js';
 import { campo, sel, txt, fecha, drawer, guardarBoton } from './kit.js';
+import { vistaLecciones, parrillaSemanal, LIBROS } from './talleres_lecciones.js';
 import { ORDEN, clasificador, bloques, generarNivel, generarExtraescolar, recalcularDesde, diferencias, pausasDesdeMarcas, iniciosEspeciales, esEspecial, dsem, lunesDe, sumar } from './talleres_motor.js';
 
 export const TALLERES = [
@@ -45,10 +46,10 @@ export async function vistaTalleres(ctx, curso, rango) {
   const raiz = h('div', { class: 'ac-tall' });
   let vista = leerV('talleres.vista', 'todos'); // todos | 1..5 | elvira | reunion
   let plan = []; let marcas = []; let materiales = []; let notas = []; let compras = new Set(); let conf = null;
-  let fichas = []; let grupos = []; let alumnoPor = new Map();
+  let lecciones = []; let fichas = []; let grupos = []; let alumnoPor = new Map();
   const edicion = () => conf?.edicion || null;
   async function cargar() {
-    const [p, m, mat, no, co, cf, fi, gr, al] = await Promise.all([
+    const [p, m, mat, no, co, cf, fi, gr, al, le] = await Promise.all([
       supabase.from('ac_talleres_plan').select('*').eq('curso_id', curso.id).order('fecha'),
       api.calendarioDias(curso.id).catch(() => []),
       supabase.from('ac_taller_materiales').select('*').order('orden'),
@@ -57,7 +58,9 @@ export async function vistaTalleres(ctx, curso, rango) {
       supabase.from('ac_talleres_config').select('*').eq('curso_id', curso.id).maybeSingle(),
       supabase.from('ac_taller_fichas').select('*'),
       api.grupos(curso.id).catch(() => []), api.alumnos().catch(() => []),
+      supabase.from('ac_lecciones_plan').select('*').eq('curso_id', curso.id).order('fecha'),
     ]);
+    lecciones = le?.error ? [] : (le?.data || []);
     if (p.error) throw new Error(p.error.message);
     plan = p.data || []; marcas = m || []; materiales = mat.error ? [] : (mat.data || []); notas = no.error ? [] : (no.data || []);
     compras = new Set((co.error ? [] : (co.data || [])).map((x) => x.material_id)); conf = cf.error ? null : (cf.data || null);
@@ -538,12 +541,19 @@ export async function vistaTalleres(ctx, curso, rango) {
     }));
   }
 
+  const depLec = () => ({ lecciones, editor, curso, dsem, sumar, lunesDe, hoyISO, corto, sinClase, motivo, primerDia, finClases, lectivo, repintar });
   const cuerpoVista = h('div');
   function pintarCuerpo() {
     const elvNivel = Number(leerV('talleres.elvira', '1')) || 1;
     let cuerpo;
     if (vista === 'todos') cuerpo = vistaTodos('academia');
     else if (vista === 'reunion') cuerpo = vistaReunion();
+    else if (vista === 'parrilla') cuerpo = parrillaSemanal(depLec(), { de: (n, f) => de('academia', n, f), chip: (x) => chip(x, { compacto: true }) });
+    else if (vista === 'teens') {
+      const lib = leerV('talleres.libro', 'todos');
+      cuerpo = h('div', {}, h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, 'Lección de cada día de Teens y Adultos, por libro (Calendario_Lessons 2026-27). Clic en un día para cambiarlo.'),
+        sel([['todos', 'Todos los libros'], ...LIBROS.map(([k, n]) => [k, n])], lib, { onchange: (e) => { guardarV('talleres.libro', e.target.value); pintarCuerpo(); } })), vistaLecciones(depLec(), lib));
+    }
     else if (vista === 'elvira') cuerpo = h('div', {}, h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, 'Cada nivel va un día fijo a la escuela y hace el taller y la unidad del bloque lunes–martes de esa semana.'),
       sel(NIVELES.map((n) => [String(n), `Level ${n}`]), String(elvNivel), { onchange: (e) => { guardarV('talleres.elvira', e.target.value); pintarCuerpo(); } })), vistaNivel('elvira', elvNivel));
     else cuerpo = vistaNivel('academia', Number(vista));
@@ -553,7 +563,7 @@ export async function vistaTalleres(ctx, curso, rango) {
   async function repintar() {
     clear(raiz, cargando());
     try { await cargar(); } catch (ex) { clear(raiz, h('div', { class: 'banner error' }, 'No se ha podido cargar el calendario de talleres: ', ex.message)); return; }
-    const opciones = [['todos', 'Todos los niveles'], ...NIVELES.map((n) => [String(n), `Level ${n}`]), ['elvira', 'Elvira (extraescolar)'], ['reunion', '📋 Semana']];
+    const opciones = [['todos', 'Todos los niveles'], ...NIVELES.map((n) => [String(n), `Level ${n}`]), ['elvira', 'Elvira (extraescolar)'], ['reunion', '📋 Semana'], ['teens', '🧑‍🎓 Teens/Adultos'], ['parrilla', '🗓 Parrilla semanal']];
     if (!opciones.some(([k]) => k === vista)) vista = 'todos';
     const seg = h('div', { class: 'segmented', role: 'tablist' }, opciones.map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'data-k': k, 'aria-selected': String(vista === k), onclick: () => {
       vista = k; guardarV('talleres.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.k === k))); pintarCuerpo();
