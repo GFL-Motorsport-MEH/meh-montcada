@@ -1287,6 +1287,41 @@ try:
         check(page.locator(".ac-ag-ficha .ac-ag-rem", has_text=re.compile(r"Cambios por hacer: [1-9]")).count() == 1, "Agenda: la tarea de Remesas enseña la vista previa de los cambios")  # en la pasada completa quedan además los de la sección 8b
         check(page.locator(".ac-ag-ficha .ac-ag-mes1.on").count() == 2, "Agenda: la periódica marca los meses en los que no toca (julio y agosto)")
         page.keyboard.press("Escape"); page.wait_for_timeout(200)
+        # tarea rápida en el día, orden manual de generales, listas de curso, categoría y repetición personalizada
+        page.locator(".ac-ag-dia:not(.fuera)").nth(5).click(); page.wait_for_timeout(300)
+        page.locator("input[aria-label='Tarea rápida del día']").fill("Llamar al técnico"); page.keyboard.press("Enter"); page.wait_for_timeout(400)
+        rq = [t for t in db(page, "ac_tareas") if t["titulo"] == "Llamar al técnico"]
+        check(len(rq) == 1 and rq[0]["vence"] and page.locator(".ac-ag-ficha").count() == 0, "Agenda: tarea rápida en el día con Enter, sin abrir la ficha")
+        for tt in ["General A", "General B"]:
+            page.locator("input[aria-label='Nueva tarea general']").fill(tt); page.keyboard.press("Enter"); page.wait_for_timeout(300)
+        vp = page.viewport_size; page.set_viewport_size({"width": vp["width"], "height": 3200}); page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(300)
+        sb = page.locator(".ac-ag-abajo .ac-ag-li", has_text="General B").locator(".ac-ag-asa").bounding_box(); tb = page.locator(".ac-ag-abajo .ac-ag-li", has_text="General A").bounding_box()
+        page.mouse.move(sb["x"] + 3, sb["y"] + 5); page.mouse.down(); page.wait_for_timeout(80)
+        for k in range(1, 9): page.mouse.move(sb["x"] + 3 + (tb["x"] + 30 - sb["x"]) * k / 8, sb["y"] + 5 + (tb["y"] + 5 - sb["y"] - 5) * k / 8); page.wait_for_timeout(30)
+        page.mouse.up(); page.wait_for_timeout(300)
+        check(page.locator(".dialog", has_text="Cambiar el orden").count() == 1, "Agenda: ordenar las generales arrastrando pide confirmación")
+        page.locator(".dialog-actions .btn.primary").click(); page.wait_for_timeout(500); page.set_viewport_size(vp)
+        tA = [t for t in db(page, "ac_tareas") if t["titulo"] == "General A"][0]; tB = [t for t in db(page, "ac_tareas") if t["titulo"] == "General B"][0]
+        check((tB.get("orden") or 0) < (tA.get("orden") or 0), "Agenda: el orden manual se guarda")
+        page.locator(".ac-ag-ptab", has_text="Inicio de curso").click(); page.wait_for_timeout(200)
+        page.locator("input[aria-label='Nueva tarea de inicio de curso']").fill("Revisar listas de clase"); page.keyboard.press("Enter"); page.wait_for_timeout(400)
+        ci = [t for t in db(page, "ac_tareas") if t["titulo"] == "Revisar listas de clase"]
+        check(len(ci) == 1 and ci[0]["ciclo"] == "inicio" and not ci[0].get("vence"), "Agenda: lista de inicio de curso")
+        page.locator(".ac-ag-abajo .ac-ag-li", has_text="Revisar listas de clase").locator(".ac-ag-cat-in").fill("Secretaría"); page.locator(".ac-ag-abajo .ac-ag-li", has_text="Revisar listas de clase").locator(".ac-ag-cat-in").press("Enter"); page.wait_for_timeout(400)
+        check([t for t in db(page, "ac_tareas") if t["titulo"] == "Revisar listas de clase"][0].get("categoria") == "Secretaría", "Agenda: categoría en la fila de la tarea")
+        page.locator(".ac-ag-abajo .ac-ag-li", has_text="Revisar listas de clase").locator("input[type=checkbox]").check(); page.wait_for_timeout(400)
+        page.locator(".ac-ag-abajo button", has_text="Empezar de nuevo").click(); page.wait_for_timeout(200); page.locator(".dialog-actions .btn.primary").click(); page.wait_for_timeout(400)
+        check([t for t in db(page, "ac_tareas") if t["titulo"] == "Revisar listas de clase"][0]["estado"] == "pend", "Agenda: «Empezar de nuevo» deja la lista pendiente para el curso nuevo")
+        page.locator(".ac-ag-ptab", has_text="Periódicas").click(); page.wait_for_timeout(200)
+        page.locator(".ac-ag-abajo .ac-ag-lt", has_text="General A").click(); page.wait_for_timeout(300)
+        page.locator(".ac-ag-ficha select[aria-label='Repetición']").select_option("fechas"); page.wait_for_timeout(300)
+        page.locator(".ac-ag-ficha input[aria-label='Añadir fecha']").fill("2027-03-15"); page.locator(".ac-ag-ficha input[aria-label='Añadir fecha']").dispatch_event("change"); page.wait_for_timeout(400)
+        tA = [t for t in db(page, "ac_tareas") if t["titulo"] == "General A"][0]
+        check(tA["repite"] == "fechas" and tA["repite_fechas"] == ["2027-03-15"] and tA["vence"] == "2027-03-15", "Agenda: repetición en fechas puestas a mano")
+        page.locator(".ac-ag-ficha select[aria-label='Repetición']").select_option("semanal"); page.wait_for_timeout(300)
+        page.locator(".ac-ag-ficha input[aria-label='Cada cuántos']").fill("2"); page.locator(".ac-ag-ficha input[aria-label='Cada cuántos']").dispatch_event("change"); page.wait_for_timeout(400)
+        check([t for t in db(page, "ac_tareas") if t["titulo"] == "General A"][0]["repite_cada"] == 2 and "cada 2 semanas" in page.locator(".ac-ag-abajo").inner_text(), "Agenda: repetición personalizada (cada 2 semanas)")
+        page.keyboard.press("Escape"); page.wait_for_timeout(200)
         page.locator(".ac-ag-busca").fill("flashcards"); page.wait_for_timeout(300)
         check(page.locator(".ac-ag-res .ac-ag-it", has_text="Preparar flashcards L2").count() == 1, "Agenda: buscador de tareas (también hechas y sin fecha)")
         page.locator(".ac-ag-res button", has_text="Quitar búsqueda").click(); page.wait_for_timeout(200)

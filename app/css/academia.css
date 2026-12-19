@@ -1272,3 +1272,24 @@ table.data.fm-gtab tbody td { padding: 2px 4px; }
 .ac-extra-tabla tr.clic { cursor: pointer; }
 .ac-extra-calc { font-style: italic; color: var(--text-muted); }
 @media print { body.imprimir-extra .ac-extra-centro:not(.imprimir) { display: none; } body.imprimir-extra .ac-extra-botones { display: none; } }
+
+/* Agenda 19-dic: orden manual, categoría y personas en cada fila, pestañas de periódicas y listas de curso, tarea rápida del día */
+.ac-ag-li { gap: 5px; }
+.ac-ag-li.hecha .ac-ag-lt { text-decoration: line-through; opacity: .55; }
+.ac-ag-li.sobre-li { box-shadow: inset 0 2px 0 var(--accent, #4f7cff); }
+.ac-ag-asa { flex: none; cursor: grab; color: var(--text-muted); font-size: 12px; user-select: none; }
+.ac-ag-rtx { flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-ag-catw { flex: none; display: inline-flex; }
+.ac-ag-cat-in { width: 92px; font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid transparent; border-radius: 999px; background: color-mix(in oklab, var(--text-muted) 10%, transparent); color: var(--text-primary); }
+.ac-ag-cat-in:placeholder-shown { background: transparent; opacity: 0; }
+.ac-ag-li:hover .ac-ag-cat-in:placeholder-shown, .ac-ag-cat-in:focus { opacity: 1; border-color: var(--border); background: var(--bg); }
+.ac-ag-li .ac-ag-selb .ac-ag-av { min-width: 18px; height: 18px; font-size: 8.5px; }
+.ac-ag-ptabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; justify-content: center; }
+.ac-ag-ptab { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--text-muted); cursor: pointer; }
+.ac-ag-ptab.on { color: var(--text-primary); font-weight: 700; background: color-mix(in oklab, var(--accent, #4f7cff) 12%, var(--surface)); border-color: var(--accent, #4f7cff); }
+.ac-ag-ciclo-ayuda { margin: 2px 0 4px; text-align: center; }
+.ac-ag-cada { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ac-ag-cada input { width: 56px !important; }
+.ac-ag-gp.pas { opacity: .55; }
+.ac-ag-diap .ac-ag-punto { margin-left: 0; width: 100%; }
+.ac-ag-list .ac-ag-list { border: 0; padding: 0; background: none; }
