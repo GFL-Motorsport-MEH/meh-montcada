@@ -47,8 +47,21 @@ export async function renderBiblioteca(view, ctx) {
   const pestanas = h('div', { class: 'bib-tabs' },
     h('button', { type: 'button', class: 'btn small' + (vista === 'prestamos' ? ' primary' : ''), onclick: () => cambiar('prestamos') }, 'Préstamos'),
     h('button', { type: 'button', class: 'btn small' + (vista === 'stock' ? ' primary' : ''), onclick: () => cambiar('stock') }, `Libros y mascotas (${items.length})`),
-    h('button', { type: 'button', class: 'btn small' + (vista === 'merch' ? ' primary' : ''), onclick: () => cambiar('merch') }, `Merchandising (${merch.length})`));
+    h('button', { type: 'button', class: 'btn small' + (vista === 'merch' ? ' primary' : ''), onclick: () => cambiar('merch') }, `Merchandising (${merch.length})`),
+    h('button', { type: 'button', class: 'btn small' + (vista === 'wp' ? ' primary' : ''), onclick: () => cambiar('wp') }, '🎁 Welcome Packs'));
   const leyenda = h('div', { class: 'bib-leyenda small' }, pillTipo('libro'), pillTipo('mascota'));
+  if (vista === 'wp') {
+    // Welcome Packs (19-dic-2026): espacio creado a petición de Gustavo; el contenido se prepara más adelante.
+    clear(view, cabecera('Stocks', 'Welcome Packs: pedidos, facturas y entregas a alumnos'), pestanas,
+      h('div', { class: 'card bib-wp' },
+        h('h3', { class: 'sub-titulo' }, '🎁 Welcome Packs'),
+        h('p', { class: 'muted' }, 'Espacio en preparación. Aquí se llevará el recuento de los Welcome Packs:'),
+        h('ul', { class: 'small' },
+          h('li', {}, 'WP pedidos a la franquicia, enlazados con sus facturas de Gastos.'),
+          h('li', {}, 'WP entregados a cada alumno (y los que faltan por entregar).'),
+          h('li', {}, 'Unidades en stock por talla o modelo, y lo cobrado en Pagos.'))));
+    return;
+  }
   if (vista === 'merch') {
     const zona = h('div');
     clear(view, cabecera('Stocks', 'Merchandising de MEH: precio, puntos, coste, unidades, ventas y canjes de puntos'), pestanas, zona);
