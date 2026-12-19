@@ -549,11 +549,7 @@ export async function vistaTalleres(ctx, curso, rango) {
     if (vista === 'todos') cuerpo = vistaTodos('academia');
     else if (vista === 'reunion') cuerpo = vistaReunion();
     else if (vista === 'parrilla') cuerpo = parrillaSemanal(depLec(), { de: (n, f) => de('academia', n, f), chip: (x) => chip(x, { compacto: true }) });
-    else if (vista === 'teens') {
-      const lib = leerV('talleres.libro', 'todos');
-      cuerpo = h('div', {}, h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, 'Lección de cada día de Teens y Adultos, por libro (Calendario_Lessons 2026-27). Clic en un día para cambiarlo.'),
-        sel([['todos', 'Todos los libros'], ...LIBROS.map(([k, n]) => [k, n])], lib, { onchange: (e) => { guardarV('talleres.libro', e.target.value); pintarCuerpo(); } })), vistaLecciones(depLec(), lib));
-    }
+    else if (vista === 'teens') cuerpo = vistaLecciones(depLec(), leerV('talleres.libro', 'todos'));
     else if (vista === 'elvira') cuerpo = h('div', {}, h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, 'Cada nivel va un día fijo a la escuela y hace el taller y la unidad del bloque lunes–martes de esa semana.'),
       sel(NIVELES.map((n) => [String(n), `Level ${n}`]), String(elvNivel), { onchange: (e) => { guardarV('talleres.elvira', e.target.value); pintarCuerpo(); } })), vistaNivel('elvira', elvNivel));
     else cuerpo = vistaNivel('academia', Number(vista));
@@ -563,15 +559,32 @@ export async function vistaTalleres(ctx, curso, rango) {
   async function repintar() {
     clear(raiz, cargando());
     try { await cargar(); } catch (ex) { clear(raiz, h('div', { class: 'banner error' }, 'No se ha podido cargar el calendario de talleres: ', ex.message)); return; }
-    const opciones = [['todos', 'Todos los niveles'], ...NIVELES.map((n) => [String(n), `Level ${n}`]), ['elvira', 'Elvira (extraescolar)'], ['reunion', '📋 Semana'], ['teens', '🧑‍🎓 Teens/Adultos'], ['parrilla', '🗓 Parrilla semanal']];
-    if (!opciones.some(([k]) => k === vista)) vista = 'todos';
-    const seg = h('div', { class: 'segmented', role: 'tablist' }, opciones.map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'data-k': k, 'aria-selected': String(vista === k), onclick: () => {
-      vista = k; guardarV('talleres.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.k === k))); pintarCuerpo();
-    } }, l)));
+    const GRUPOS = [['kids', 'Kids'], ['teens', 'Teens + Adultos'], ['parrilla', 'Parrilla semanal'], ['reunion', 'Talleres']];
+    const subKids = [['todos', 'Todos los niveles'], ...NIVELES.map((n) => [String(n), `Level ${n}`]), ['elvira', 'Extraescolares (Elvira)']];
+    const subTeens = [['todos', 'Todos los libros'], ...LIBROS.map(([k, n]) => [k, n])];
+    const grupoDe = (v) => (v === 'teens' || v === 'parrilla' || v === 'reunion' ? v : 'kids');
+    if (!subKids.some(([k]) => k === vista) && !['teens', 'parrilla', 'reunion'].includes(vista)) vista = 'todos';
+    let libro = leerV('talleres.libro', 'todos'); if (!subTeens.some(([k]) => k === libro)) libro = 'todos';
+    const segG = h('div', { class: 'segmented', role: 'tablist', 'aria-label': 'Calendario de talleres' }); const segS = h('div', { class: 'segmented ac-tall-sub', role: 'tablist' });
+    const pintarSeg = () => {
+      const g = grupoDe(vista);
+      clear(segG, GRUPOS.map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'data-g': k, 'aria-selected': String(g === k), onclick: () => {
+        vista = k === 'kids' ? (subKids.some(([x]) => x === leerV('talleres.kids', 'todos')) ? leerV('talleres.kids', 'todos') : 'todos') : k;
+        guardarV('talleres.vista', vista); pintarSeg(); pintarCuerpo();
+      } }, l)));
+      const lista = g === 'kids' ? subKids : g === 'teens' ? subTeens : [];
+      clear(segS, lista.map(([k, l]) => { const act = g === 'kids' ? vista === k : libro === k;
+        return h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'data-k': k, 'aria-selected': String(act), onclick: () => {
+          if (g === 'kids') { vista = k; guardarV('talleres.vista', k); guardarV('talleres.kids', k); } else { libro = k; guardarV('talleres.libro', k); }
+          pintarSeg(); pintarCuerpo(); } }, l); }));
+      segS.hidden = !lista.length;
+    };
+    pintarSeg();
     const leyenda = h('div', { class: 'ac-leyenda small' }, TALLERES.map(([, n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), n)), h('span', { class: 'muted' }, '🎃 /H Halloween · 🎄 /C Christmas · • con notas o lista de la compra · ⚠ día de clase sin taller'));
-    clear(raiz, h('div', { class: 'section-actions' }, seg,
+    clear(raiz, h('div', { class: 'section-actions' }, segG,
       h('span', { class: `pill ${edicion() ? 'info' : 'warn'}`, title: 'Cada nivel dura 2 cursos: libros y materiales van por edición' }, edicion() ? `Edición ${edicion()}` : 'Edición sin indicar'),
       editor ? h('button', { class: 'btn small', type: 'button', onclick: generador }, '⚙️ Generar calendario de talleres') : null),
+    segS,
     h('div', { class: 'small muted' }, 'Kids: cada día cada nivel está en un aula distinta y rotan por bloques (lunes–martes / miércoles–viernes); una unidad = los 5 talleres. Un festivo da el taller por hecho. Clic en un taller para ver o editar su ficha: nombre, fotos, enlaces, receta, materiales y notas.'),
     !plan.length ? h('div', { class: 'banner warn' }, 'Este curso todavía no tiene calendario de talleres. ', editor ? h('button', { class: 'btn small primary', type: 'button', onclick: generador }, '⚙️ Generarlo') : null) : null,
     leyenda, cuerpoVista);

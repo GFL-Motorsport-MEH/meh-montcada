@@ -90,23 +90,23 @@ export function parrillaSemanal(d, k) {
   const pintar = () => {
     const dias = [0, 1, 2, 3, 4].map((i) => d.sumar(lunes, i));
     const kids = [1, 2, 3, 4, 5];
-    const celdaFest = (f, span) => h('td', { class: 'fiesta muted small', colspan: span }, d.motivo(f) || 'Sin clase');
-    const cab = h('tr', {}, h('th', {}, ''), h('th', { colspan: kids.length, class: 'ac-par-grupo kids' }, '🧒 Kids · talleres'), h('th', { colspan: LIBROS.length, class: 'ac-par-grupo adul' }, '🧑‍🎓 Teens y Adultos · lecciones'));
-    const cab2 = h('tr', {}, h('th', {}, ''), kids.map((n) => h('th', {}, `L${n}`)), LIBROS.map(([key, nom, c]) => h('th', { title: nom }, c)));
-    const filas = dias.map((f) => {
-      const fest = d.sinClase(f);
-      return h('tr', { class: (f === hoy ? 'hoy ' : '') + (fest ? 'fiesta' : '') },
-        h('td', { class: 'ac-tall-f' }, h('b', {}, DSEM[d.dsem(f)]), ` ${d.corto(f)}`),
-        fest ? celdaFest(f, kids.length + LIBROS.length)
-          : [...kids.map((n) => h('td', {}, k.chip(k.de(n, f)))), ...LIBROS.map(([key]) => { const x = mapa.get(`${key}|${f}`); return h('td', {}, x ? chipLeccion(x.leccion, key) : null); })]);
-    });
+    const cab = h('tr', {}, h('th', {}, ''), dias.map((f) => h('th', { class: f === hoy ? 'hoy' : '' }, h('b', {}, DSEM[d.dsem(f)]), ` ${d.corto(f)}`)));
+    const fest = (f) => d.sinClase(f);
+    const celda = (f, contenido) => fest(f) ? h('td', { class: 'fiesta muted small', title: d.motivo(f) }, d.motivo(f) || '—') : h('td', { class: f === hoy ? 'hoy' : '' }, contenido);
+    const sec = (t, cls) => h('tr', { class: 'ac-par-sec' }, h('th', { colspan: dias.length + 1, class: `ac-par-grupo ${cls}` }, t));
+    const filas = [
+      sec('🧒 Kids · talleres', 'kids'),
+      ...kids.map((n) => h('tr', {}, h('th', { class: 'ac-par-lat' }, `L${n}`), dias.map((f) => celda(f, k.chip(k.de(n, f)))))),
+      sec('🧑‍🎓 Teens y Adultos · lecciones', 'adul'),
+      ...LIBROS.map(([key, nom, c]) => h('tr', {}, h('th', { class: 'ac-par-lat', title: nom }, nom), dias.map((f) => { const x = mapa.get(`${key}|${f}`); return celda(f, x ? chipLeccion(x.leccion, key) : null); }))),
+    ];
     clear(caja,
       h('div', { class: 'section-actions' },
         h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.sumar(lunes, -7); guardarV('talleres.parrilla.f', lunes); pintar(); } }, '← Anterior'),
         h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.lunesDe(hoy); guardarV('talleres.parrilla.f', lunes); pintar(); } }, 'Esta semana'),
         h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.sumar(lunes, 7); guardarV('talleres.parrilla.f', lunes); pintar(); } }, 'Siguiente →'),
         h('b', { class: 'ac-tall-semana' }, `Semana del ${d.corto(lunes)} al ${d.corto(d.sumar(lunes, 4))}`)),
-      h('div', { class: 'ac-par-scroll' }, h('table', { class: 'ac-tall-tabla ac-par-tabla' }, h('thead', {}, cab, cab2), h('tbody', {}, filas))));
+      h('div', { class: 'ac-par-scroll' }, h('table', { class: 'ac-tall-tabla ac-par-tabla' }, h('thead', {}, cab), h('tbody', {}, filas))));
   };
   pintar();
   return h('div', { class: 'ac-tall-parrilla card' }, caja);
