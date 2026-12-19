@@ -361,5 +361,15 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
 
   const btnGuardar = guardarBoton(nuevo ? 'Crear alumno' : 'Guardar cambios', async () => { const r2 = await guardar(); if (r2) d.cerrar(); });
   const btnBaja = !nuevo && a.estado !== 'baja' && ctx.edita('ac_bajas') ? h('a', { class: 'btn danger', href: '#/ac_bajas', onclick: () => { try { sessionStorage.setItem('ac.baja.alumno', alumno.id); } catch { /* */ } d.cerrar(); } }, 'Dar de baja…') : h('span');
-  d.pie.append(btnBaja, h('div', { class: 'ac-fila' }, h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar'), editaAl ? btnGuardar : null));
+  // Eliminar del todo (alumnos de prueba): solo administración, discreto y con lo que se borrará a la vista antes de confirmar
+  const btnEliminar = !nuevo && ctx.esAdmin() ? h('button', { class: 'btn small ghost ac-eliminar-al', type: 'button', title: 'Eliminar del todo este alumno (por ejemplo, alumnos de prueba). No es una baja: no cuenta para nada.', onclick: async () => {
+    try {
+      const r = await api.eliminarAlumno(alumno.id, true);
+      const lineas = [['matrículas', r.matriculas], ['grupos', r.grupos], ['cuotas', r.cuotas], ['bajas', r.bajas], ['domiciliaciones', r.domiciliaciones], ['tutorías', r.tutorias]].filter(([, n]) => n).map(([t, n]) => `${n} ${t}`);
+      const aviso = [r.cuotas_pagadas ? `⚠ Tiene ${r.cuotas_pagadas} cuotas PAGADAS: los cobros dejarán de salir en Pagos e Ingresos.` : '', r.remesas_enviadas ? `⚠ Sale en ${r.remesas_enviadas} líneas de remesas ya enviadas (se quedan, sin alumno).` : ''].filter(Boolean).join(' ');
+      if (!await confirmar({ titulo: `Eliminar a ${r.alumno}`, texto: `Se borrará del todo, como si nunca hubiera existido (no es una baja y no contará en ningún resumen)${lineas.length ? `, junto con: ${lineas.join(', ')}` : ''}. No se puede deshacer. ${aviso}`, ok: 'Eliminar del todo', peligro: true })) return;
+      await api.eliminarAlumno(alumno.id, false); toast(`${r.alumno} eliminado`); d.cerrar(); onCambio?.(); refrescar();
+    } catch (ex) { toast(ex.message, 'error'); }
+  } }, 'Eliminar alumno') : null;
+  d.pie.append(h('div', { class: 'ac-fila' }, btnBaja, btnEliminar), h('div', { class: 'ac-fila' }, h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar'), editaAl ? btnGuardar : null));
 }

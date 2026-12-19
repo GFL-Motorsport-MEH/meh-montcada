@@ -207,6 +207,12 @@ export function createClient() {
         const row = { id: 'id-' + (nextId++), profile_id: session?.user?.id, fecha: args.p_fecha, hora_inicio: args.p_ini + ':00', hora_fin: args.p_fin + ':00', tipo: args.p_tipo, motivo: args.p_motivo, created_at: new Date().toISOString() };
         db.tr_fichajes.push(row); return { data: row, error: null };
       }
+      if (fn === 'ac_eliminar_alumno') {
+        const al = db.ac_alumnos.find((x) => x.id === args.p_alumno); if (!al) return { data: null, error: { message: 'Ese alumno no existe.' } };
+        const r = { alumno: `${al.nombre} ${al.apellidos || ''}`.trim(), matriculas: db.ac_inscripciones.filter((i) => i.alumno_id === al.id).length, grupos: 0, cuotas: db.ac_cuotas.filter((c) => c.alumno_id === al.id).length, cuotas_pagadas: 0, bajas: 0, domiciliaciones: 0, tutorias: 0, remesas_enviadas: 0 };
+        if (!args.p_ver) { db.ac_alumnos.splice(db.ac_alumnos.indexOf(al), 1); for (const t of ['ac_inscripciones', 'ac_cuotas', 'ac_alumno_grupo']) db[t] = db[t].filter((x) => x.alumno_id !== al.id); }
+        return { data: r, error: null };
+      }
       if (fn === 'ac_matriculas_curso') return { data: db.ac_inscripciones.filter((i) => i.curso_id === args.p_curso).map((i) => ({ alumno_id: i.alumno_id })), error: null };
       if (fn === 'ac_bajas_fechas') return { data: db.ac_bajas.map((b) => ({ alumno_id: b.alumno_id, fecha_baja: b.fecha_baja })), error: null };
       if (fn === 'equipo_tareas') return { data: db.profiles.map((x) => ({ id: x.id, nombre: x.nombre, email: x.email, rol: x.rol, siglas: x.siglas, centro_id: x.centro_id || null })), error: null };

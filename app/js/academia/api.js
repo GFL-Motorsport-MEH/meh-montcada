@@ -380,3 +380,6 @@ export async function buscarGastos(texto) {
 // en el curso y las fechas de baja (0185), para contar matriculados, matrículas, bajas y el cuadre.
 export const matriculasCurso = (curso) => memo('matr' + curso, async () => delCentro(chk(await supabase.rpc('ac_matriculas_curso', { p_curso: curso }))));
 export const bajasFechas = () => memo('bajasf', async () => delCentro(chk(await supabase.rpc('ac_bajas_fechas'))));
+
+// Eliminar un alumno del todo (0186, solo administración). ver = true: solo cuenta lo que se borraría.
+export async function eliminarAlumno(id, ver = true) { const r = chk(await supabase.rpc('ac_eliminar_alumno', { p_alumno: id, p_ver: ver })); if (!ver) invalidar(); return r; }
