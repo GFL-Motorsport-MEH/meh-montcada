@@ -109,7 +109,8 @@ class Q {
     if (this.op === 'upsert') {
       const cols = (this.up.onConflict || 'id').split(',').map((c) => c.trim()); const out = [];
       for (const p of [].concat(this.payload)) {
-        const ex = db[this.t].find((x) => cols.every((c) => x[c] !== undefined && x[c] !== null && x[c] === p[c]));
+        const nnd = cols.includes('centro_id'); // índices «nulls not distinct» (calendario por centro, 0188): null = null
+        const ex = db[this.t].find((x) => cols.every((c) => (nnd && c === 'centro_id' ? (x[c] ?? null) === (p[c] ?? null) : x[c] !== undefined && x[c] !== null && x[c] === p[c])));
         if (ex) { if (!this.up.ignoreDuplicates) { Object.assign(ex, p); if (this.t === 'ac_alumnos') ex.nombre_completo = `${ex.nombre} ${ex.apellidos}`.trim(); out.push(ex); } continue; }
         const r = this.aplicarDefaults(p); db[this.t].push(r); out.push(r);
       }

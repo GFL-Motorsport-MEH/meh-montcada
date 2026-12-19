@@ -1,7 +1,8 @@
 // Colegios de referencia por localidad y sus días sin cole. Capa informativa del calendario (no sale en los enlaces públicos).
 import { h, clear, toast, confirmar } from '../ui.js';
 import { supabase } from '../db.js';
-import { campo, sel, txt, fecha, drawer } from './kit.js';
+import { campo, sel, txt, fecha, drawer, selCentro, etiquetaCentro } from './kit.js';
+import * as api from './api.js';
 
 export const cortoCole = (n) => String(n || '').replace(/^(Escola|Col·legi|Colegio|CEIP|CEI)\s+/i, '').trim();
 const largoF = (s) => new Date(`${s}T00:00:00Z`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -9,11 +10,12 @@ const largoF = (s) => new Date(`${s}T00:00:00Z`).toLocaleDateString('es-ES', { w
 export async function cargarColegios(ini, fin) {
   try {
     const [c, d] = await Promise.all([
-      supabase.from('ac_colegios_ref').select('*').order('localidad').order('orden'),
+      (api.centroActual() ? supabase.from('ac_colegios_ref').select('*').or(`centro_id.is.null,centro_id.eq.${api.centroActual()}`) : supabase.from('ac_colegios_ref').select('*')).order('localidad').order('orden'),
       supabase.from('ac_colegio_dias').select('*').order('fecha'),
     ]);
     if (c.error || d.error) return { colegios: [], dias: [] }; // sin migración o sin permiso: el calendario sigue funcionando
-    return { colegios: c.data || [], dias: (d.data || []).filter((x) => x.fecha >= ini && x.fecha <= fin) };
+    const ids = new Set((c.data || []).map((x) => x.id)); // los días, solo de los colegios del centro elegido (0188)
+    return { colegios: c.data || [], dias: (d.data || []).filter((x) => x.fecha >= ini && x.fecha <= fin && ids.has(x.colegio_id)) };
   } catch { return { colegios: [], dias: [] }; }
 }
 
@@ -52,7 +54,7 @@ export function gestionarColegios({ colegios, ini, fin, alCerrar }) {
           t.estado === 'propuesto' ? h('button', { class: 'btn small', type: 'button', title: 'Confirmar que ese colegio no tiene clase', onclick: () => validar(t.ids) }, '✓ Validar') : h('span', { class: 'pill ok' }, 'validado'),
           h('button', { class: 'btn small ghost', type: 'button', title: t.estado === 'propuesto' ? 'Descartar la propuesta' : 'Quitar estos días', onclick: () => quitar(t.ids) }, '✕')));
       return h('div', { class: 'form-section' },
-        h('div', { class: 'ac-fila' }, h('strong', {}, c.nombre), h('span', { class: 'muted small' }, c.localidad),
+        h('div', { class: 'ac-fila' }, h('strong', {}, c.nombre), etiquetaCentro(c.centro_id), h('span', { class: 'muted small' }, c.localidad),
           c.web ? h('a', { class: 'small', href: c.web, target: '_blank', rel: 'noopener noreferrer' }, 'web del colegio ↗') : null,
           h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { if (!await confirmar({ titulo: 'Quitar colegio', texto: `Se quita «${c.nombre}» y sus días sin cole.`, ok: 'Quitar' })) return; if (!err(await supabase.from('ac_colegios_ref').delete().eq('id', c.id))) recarga(); } }, 'Quitar colegio')),
         prop.length ? h('div', { class: 'full' },
@@ -70,10 +72,11 @@ export function gestionarColegios({ colegios, ini, fin, alCerrar }) {
           } }, 'Añadir días')));
     }));
   }
+  const cenC = selCentro();
   const nombre = txt('', { placeholder: 'Nombre del colegio' }); const loc = txt('', { placeholder: 'Localidad' }); const web = txt('', { placeholder: 'https://… (calendario del colegio, opcional)' });
   dr.cuerpo.append(h('p', { class: 'small muted' }, 'Días sin cole de los colegios de referencia (festivos, vacaciones escolares, lliure disposició, festa local…). La app propone los del calendario escolar oficial: valídalos (o descártalos) y solo los validados salen marcados en el calendario. Es información interna: no sale en los enlaces para familias.'), caja,
-    h('div', { class: 'form-section' }, h('h3', {}, 'Añadir un colegio'), campo('Nombre', nombre, { full: true }), campo('Localidad', loc), campo('Web', web),
-      h('button', { class: 'btn primary small', type: 'button', onclick: async () => { if (!nombre.value.trim() || !loc.value.trim()) { toast('Pon el nombre y la localidad.', 'error'); return; } if (!err(await supabase.from('ac_colegios_ref').insert({ nombre: nombre.value.trim(), localidad: loc.value.trim(), web: web.value.trim() || null, orden: lista.length + 1 }))) { nombre.value = ''; recarga(); } } }, 'Añadir colegio')));
+    h('div', { class: 'form-section' }, h('h3', {}, 'Añadir un colegio'), campo('Nombre', nombre, { full: true }), campo('Localidad', loc), campo('Web', web), ...(api.centrosLista().length > 1 ? [campo('Centro', cenC)] : []),
+      h('button', { class: 'btn primary small', type: 'button', onclick: async () => { if (!nombre.value.trim() || !loc.value.trim()) { toast('Pon el nombre y la localidad.', 'error'); return; } if (!err(await supabase.from('ac_colegios_ref').insert({ nombre: nombre.value.trim(), localidad: loc.value.trim(), web: web.value.trim() || null, orden: lista.length + 1, centro_id: cenC.value || null }))) { nombre.value = ''; recarga(); } } }, 'Añadir colegio')));
   dr.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: () => { dr.cerrar(); alCerrar(); } }, 'Cerrar'));
   recarga();
 }

@@ -14,14 +14,20 @@ const PAGE = 1000;
 let centroActivo = '';
 let centroPrincipal = null;
 const RAIZ = new Set(['al_teens_grupos', 'al_teens_alumnos', 'al_teens_notas', 'al_teens_config', 'al_actividades', 'ac_alumnos', 'ac_grupos', 'ac_aulas', 'ac_profesoras', 'ac_tareas', 'ac_reuniones', 'ac_documentos', 'ac_biblioteca_items', 'ac_remesas', 'ac_responsables']);
-export function setCentro(id, principalId) {
+// calendario por centro (0188): marcas, eventos, colegios y enlaces son de un centro o comunes (centro_id vacío).
+// Con un centro elegido se ve lo suyo y lo común; lo nuevo se crea en el centro elegido (o común con «Todos los centros»), salvo que se diga otro.
+const COMUNES = new Set(['ac_calendario_marcas', 'ac_calendario_eventos', 'ac_colegios_ref', 'ac_calendario_feeds']);
+let listaCentros = [];
+export const centrosLista = () => listaCentros;
+export function setCentro(id, principalId, centros) {
+  if (centros) listaCentros = centros.filter((c) => c.activo !== false);
   const nuevo = id || '';
   const cambia = nuevo !== centroActivo;
   centroActivo = nuevo; centroPrincipal = principalId || null;
   if (cambia) invalidar();
 }
 const conCentro = (tabla, f) => conCentro0(tabla, limpiarNombres(tabla, f));
-const conCentro0 = (tabla, f) => (centroActivo && RAIZ.has(tabla) && f.centro_id === undefined ? { ...f, centro_id: centroActivo } : f);
+const conCentro0 = (tabla, f) => ((RAIZ.has(tabla) || COMUNES.has(tabla)) && centroActivo && f.centro_id === undefined ? { ...f, centro_id: centroActivo } : f);
 // filas que cuelgan de un alumno (campo alumno_id): solo las de los alumnos del centro activo; las sueltas (sin alumno) son del principal
 async function delCentro(filas, campo = 'alumno_id') {
   if (!centroActivo) return filas;
@@ -41,6 +47,7 @@ async function all(tabla, cols = '*', build) {
   const pag = async (from) => {
     let q = supabase.from(tabla).select(cols);
     if (centroActivo && RAIZ.has(tabla)) q = centroActivo === centroPrincipal ? q.or(`centro_id.is.null,centro_id.eq.${centroActivo}`) : q.eq('centro_id', centroActivo);
+    else if (centroActivo && COMUNES.has(tabla)) q = q.or(`centro_id.is.null,centro_id.eq.${centroActivo}`);
     if (build) q = build(q);
     return chk(await q.order('id').range(from, from + PAGE - 1));
   };

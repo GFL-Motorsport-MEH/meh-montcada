@@ -299,7 +299,7 @@ export async function vistaTalleres(ctx, curso, rango) {
     const cfg0 = structuredClone(conf?.config || {});
     const otros = await supabase.from('ac_talleres_config').select('*').order('updated_at', { ascending: false });
     const previo = (otros.data || []).find((c) => c.curso_id !== curso.id);
-    const refs = await supabase.from('ac_colegios_ref').select('*').order('orden');
+    const refs = await (api.centroActual() ? supabase.from('ac_colegios_ref').select('*').or(`centro_id.is.null,centro_id.eq.${api.centroActual()}`) : supabase.from('ac_colegios_ref').select('*')).order('orden');
     const colegios = refs.error ? [] : (refs.data || []);
     const d = drawer({ titulo: `⚙️ Generar el calendario de talleres · ${curso.nombre}`, ancho: 980 });
     const inicioM = marcas.filter((m) => m.tipo === 'inicio_clases').map((m) => m.fecha).sort()[0] || '';

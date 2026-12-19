@@ -299,7 +299,7 @@ ctx.irACurso = (cursoId, filtro) => {
 };
 
 // el centro activo condiciona las lecturas de Academia (y Trabajadores): hay que avisar a la capa de datos cada vez que cambie
-function aplicarCentro() { setCentro(state.centroId, ctx.centroPrincipal()?.id); }
+function aplicarCentro() { setCentro(state.centroId, ctx.centroPrincipal()?.id, state.centros); }
 function centroSelect() {
   if (state.perfil?.centro_id) {
     const c = state.centros.find((x) => x.id === state.perfil.centro_id);

@@ -8,7 +8,7 @@
 import { leerV, guardarV } from '../vista.js';
 import { h, clear, cargando, toast, confirmar } from '../ui.js';
 import * as api from './api.js';
-import { campo, sel, txt, fecha, drawer, guardarBoton } from './kit.js';
+import { campo, sel, txt, fecha, drawer, guardarBoton, selCentro, etiquetaCentro, nombreCentro } from './kit.js';
 import { supabase } from '../db.js';
 import { cargarColegios, gestionarColegios, cortoCole } from './colegios.js';
 import { SUPABASE_URL } from '../config.js';
@@ -25,7 +25,6 @@ export const TIPOS = [
   ['camp', 'Camp', '#1f9bb0'],
   ['tematica', 'Fecha temática', '#e0709a'],
   ['vacaciones', 'Vacaciones', '#3f7ad9'],
-  ['sin_clase', 'Sin clase (puente, jornada…)', '#e08a3c'],
   ['evento', 'Evento / reunión', '#8c6bc8'],
 ];
 // capas del calendario: quién ve cada marca. «Ver como» enseña el calendario tal y como lo verá esa capa.
@@ -180,8 +179,8 @@ async function calendarioCurso(ctx, curso, repintar) {
   const tramos = [];
   for (const d of marcados) {
     const t = tramos[tramos.length - 1];
-    if (t && t.tipo === d.tipo && (t.nombre || '') === (d.nombre || '') && t.audiencia === d.audiencia && t.ev?.id === d._ev?.id && (sumar(t.hasta, 1) === d.fecha || (d.tipo !== 'festivo' && siguiente(t.hasta) === d.fecha && d.fecha > t.hasta))) t.hasta = d.fecha;
-    else tramos.push({ desde: d.fecha, hasta: d.fecha, tipo: d.tipo, nombre: d.nombre, audiencia: d.audiencia, ev: d._ev });
+    if (t && t.tipo === d.tipo && (t.nombre || '') === (d.nombre || '') && t.audiencia === d.audiencia && t.ev?.id === d._ev?.id && (t.centro || null) === ((d._ev ? d._ev.centro_id : d.centro_id) || null) && (sumar(t.hasta, 1) === d.fecha || (d.tipo !== 'festivo' && siguiente(t.hasta) === d.fecha && d.fecha > t.hasta))) t.hasta = d.fecha;
+    else tramos.push({ desde: d.fecha, hasta: d.fecha, tipo: d.tipo, nombre: d.nombre, audiencia: d.audiencia, ev: d._ev, centro: (d._ev ? d._ev.centro_id : d.centro_id) || null });
   }
   tramos.sort((a, b) => a.desde.localeCompare(b.desde) || (prioridad[a.tipo] ?? 99) - (prioridad[b.tipo] ?? 99));
 
@@ -190,20 +189,21 @@ async function calendarioCurso(ctx, curso, repintar) {
     const d = drawer({ titulo: desde === hasta ? largo(desde) : `${corto(desde)} → ${corto(hasta)}`, ancho: 460 });
     const existentes = desde === hasta ? marcas.get(desde) || [] : [];
     const marcasDia = existentes.filter((m) => !m._ev); // las de eventos se editan con su propio formulario
+    const centroIni = marcasDia.length ? (marcasDia[0].centro_id || '') : undefined;
     const F = { tipo: sel([['', 'Quitar todas las marcas de estos días'], ...TIPOS.map(([k, n]) => [k, n])], marcasDia[0]?.tipo || 'festivo', {}), nombre: txt(marcasDia[0]?.nombre || '', { placeholder: 'Navidad, puente, Open day…' }), desde: fecha(desde), hasta: fecha(hasta), aud: sel(AUDIENCIAS, marcasDia[0]?.audiencia || 'familias', {}),
-      lv: h('input', { type: 'checkbox', checked: desde !== hasta }) };
+      lv: h('input', { type: 'checkbox', checked: desde !== hasta }), centro: selCentro(centroIni) };
     const cajaEx = h('div');
     const quitarEvento = async (ev) => {
       if (!await confirmar({ titulo: 'Borrar evento', texto: `Se borrará «${ev.titulo}»${ev.fecha_fin ? ' (todos sus días)' : ''}.`, ok: 'Borrar', peligro: true })) return;
       try { await api.del('ac_calendario_eventos', ev.id); toast('Evento borrado'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); }
     };
     const pintarEx = () => clear(cajaEx, existentes.length ? h('div', { class: 'form-section' }, h('h3', {}, 'Marcas y eventos de este día'), h('div', { class: 'full' }, existentes.map((m) => h('div', { class: 'ac-fila' },
-      h('span', { class: 'ac-punto', style: `background:${COLOR[m.tipo] || '#888'}` }), h('strong', {}, NOMBRE[m.tipo] || m.tipo), h('span', { class: 'muted small' }, m._ev ? [m.nombre, horaEvento(m._ev)].filter(Boolean).join(' · ') : (m.nombre || '')),
+      h('span', { class: 'ac-punto', style: `background:${COLOR[m.tipo] || '#888'}` }), h('strong', {}, NOMBRE[m.tipo] || m.tipo), etiquetaCentro(m._ev ? m._ev.centro_id : m.centro_id), h('span', { class: 'muted small' }, m._ev ? [m.nombre, horaEvento(m._ev)].filter(Boolean).join(' · ') : (m.nombre || '')),
       m._ev ? h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); editarEvento(m._ev); } }, 'Editar') : null,
       h('button', { class: 'btn small ghost', type: 'button', onclick: m._ev ? () => quitarEvento(m._ev) : async () => { try { await api.delMany('ac_calendario_marcas', [m.id]); toast('Marca quitada'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Quitar')))))
       : null);
     pintarEx();
-    d.cuerpo.append(cajaEx, h('div', { class: 'form-section' }, h('h3', {}, marcasDia.length ? 'Añadir o cambiar una marca' : 'Marcar'), campo('Qué es', F.tipo, { full: true }), campo('Nombre', F.nombre, { full: true }), campo('Quién lo ve', F.aud, { full: true }), campo('Desde', F.desde), campo('Hasta', F.hasta),
+    d.cuerpo.append(cajaEx, h('div', { class: 'form-section' }, h('h3', {}, marcasDia.length ? 'Añadir o cambiar una marca' : 'Marcar'), campo('Qué es', F.tipo, { full: true }), campo('Nombre', F.nombre, { full: true }), ...(api.centrosLista().length > 1 ? [campo('Calendario', F.centro, { full: true })] : []), campo('Quién lo ve', F.aud, { full: true }), campo('Desde', F.desde), campo('Hasta', F.hasta),
       h('label', { class: 'check full' }, F.lv, ' Solo de lunes a viernes (para camps y semanas temáticas)')),
       h('div', { class: 'small muted' }, 'Si ya hay una marca del mismo tipo ese día se actualiza. Para varios días seguidos cambia «Hasta» o usa Mayús + clic en el calendario.'),
       h('div', { class: 'form-section' }, h('h3', {}, 'Formación, evento o hito'), h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); nuevoEvento(desde); } }, desde === hasta ? '＋ Crear un evento este día' : '＋ Crear un evento desde el ' + corto(desde))));
@@ -213,8 +213,9 @@ async function calendarioCurso(ctx, curso, repintar) {
       let fs = rango(a, b); if (fs.length > 400) { toast('Demasiados días de golpe.', 'error'); return; }
       if (F.lv.checked && a !== b) fs = fs.filter((f) => ((aFecha(f).getUTCDay() + 6) % 7) < 5);
       try {
-        if (!F.tipo.value) { const ids = fs.flatMap((f) => (marcas.get(f) || []).filter((m) => !m._ev).map((m) => m.id)); if (ids.length) await api.delMany('ac_calendario_marcas', ids); }
-        else await api.insMany('ac_calendario_marcas', fs.map((f) => ({ curso_id: curso.id, fecha: f, tipo: F.tipo.value, nombre: F.nombre.value.trim() || null, audiencia: F.aud.value })), { onConflict: 'curso_id,fecha,tipo' });
+        const cen = F.centro.value || null; // el calendario elegido (vacío = común a todos los centros)
+        if (!F.tipo.value) { const ids = fs.flatMap((f) => (marcas.get(f) || []).filter((m) => !m._ev && (m.centro_id || null) === cen).map((m) => m.id)); if (ids.length) await api.delMany('ac_calendario_marcas', ids); }
+        else await api.insMany('ac_calendario_marcas', fs.map((f) => ({ curso_id: curso.id, fecha: f, tipo: F.tipo.value, nombre: F.nombre.value.trim() || null, audiencia: F.aud.value, centro_id: cen })), { onConflict: 'curso_id,fecha,tipo,centro_id' });
         toast('Calendario guardado'); d.cerrar(); recargar();
       } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
     });
@@ -227,18 +228,21 @@ async function calendarioCurso(ctx, curso, repintar) {
     const caja = h('div');
     const nombre = txt('', { placeholder: 'p. ej. Familias 2026-27' });
     const tipo = sel([['familias', 'Familias (solo marcas «Equipo y familias»)'], ['equipo', 'Equipo (marcas del equipo y de familias)']], 'familias', {});
+    const cenF = selCentro(); // el enlace enseña el calendario de ese centro y lo común (vacío = los dos centros)
+    const nomCen = (id) => (id ? nombreCentro(api.centrosLista().find((c) => c.id === id)) : 'los dos centros');
     async function pintarLista() {
-      const { data, error } = await supabase.from('ac_calendario_feeds').select('*').order('created_at');
+      let qf = supabase.from('ac_calendario_feeds').select('*').order('created_at'); if (api.centroActual()) qf = qf.or(`centro_id.is.null,centro_id.eq.${api.centroActual()}`);
+      const { data, error } = await qf;
       if (error) { clear(caja, h('div', { class: 'banner error' }, error.message)); return; }
-      clear(caja, (data || []).length ? data.map((f) => h('div', { class: 'form-section' }, h('strong', {}, f.nombre), h('span', { class: 'small muted' }, ` · ${f.audiencia === 'equipo' ? 'Equipo' : 'Familias'}`),
+      clear(caja, (data || []).length ? data.map((f) => h('div', { class: 'form-section' }, h('strong', {}, f.nombre), h('span', { class: 'small muted' }, ` · ${f.audiencia === 'equipo' ? 'Equipo' : 'Familias'} · ${nomCen(f.centro_id)}`),
         h('input', { type: 'text', readonly: true, value: urlIcs(f.token), style: 'width:100%', onfocus: (e) => e.target.select() }),
         h('div', { class: 'section-actions' },
           h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(urlIcs(f.token)); toast('Enlace copiado'); } catch { window.prompt('Copia el enlace:', urlIcs(f.token)); } } }, 'Copiar'),
           h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { if (!await confirmar({ titulo: 'Quitar enlace', texto: 'Quien lo tenga dejará de recibir el calendario. Los calendarios ya suscritos se quedan sin actualizar.', ok: 'Quitar' })) return; const r = await supabase.from('ac_calendario_feeds').delete().eq('id', f.id); if (r.error) toast(r.error.message, 'error'); else pintarLista(); } }, 'Quitar enlace')))) : h('p', { class: 'muted small' }, 'Todavía no hay enlaces.'));
     }
     d.cuerpo.append(h('p', { class: 'small muted' }, 'Crea un enlace por capa y compártelo (con las familias o el equipo). Se añade una sola vez a Google Calendar, Apple Calendar u Outlook y se actualiza solo. Lo que marques como «Solo yo» nunca sale en estos enlaces.'),
-      h('div', { class: 'form-section' }, campo('Nombre del enlace', nombre, { full: true }), campo('Qué enseña', tipo, { full: true }),
-        h('button', { class: 'btn primary small', type: 'button', onclick: async () => { const n = nombre.value.trim(); if (!n) { toast('Ponle un nombre al enlace.', 'error'); return; } const r = await supabase.from('ac_calendario_feeds').insert({ nombre: n, audiencia: tipo.value }); if (r.error) toast(r.error.message, 'error'); else { nombre.value = ''; pintarLista(); } } }, 'Crear enlace')), caja);
+      h('div', { class: 'form-section' }, campo('Nombre del enlace', nombre, { full: true }), campo('Qué enseña', tipo, { full: true }), ...(api.centrosLista().length > 1 ? [campo('De qué centro', cenF, { full: true })] : []),
+        h('button', { class: 'btn primary small', type: 'button', onclick: async () => { const n = nombre.value.trim(); if (!n) { toast('Ponle un nombre al enlace.', 'error'); return; } const r = await supabase.from('ac_calendario_feeds').insert({ nombre: n, audiencia: tipo.value, centro_id: cenF.value || null }); if (r.error) toast(r.error.message, 'error'); else { nombre.value = ''; pintarLista(); } } }, 'Crear enlace')), caja);
     d.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar'));
     pintarLista();
   }
@@ -247,7 +251,9 @@ async function calendarioCurso(ctx, curso, repintar) {
     const nuevos = festivosHabituales(ini, fin).filter(([f]) => !(marcas.get(f) || []).some((m) => m.tipo === 'festivo'));
     if (!nuevos.length) { toast('Los festivos habituales ya están marcados.'); return; }
     if (!await confirmar({ titulo: 'Añadir festivos habituales', texto: `Se marcarán ${nuevos.length} festivos de Cataluña (${nuevos.map(([f]) => corto(f)).join(', ')}). No se tocan las marcas que ya tienes. Los festivos locales de tu municipio añádelos a mano. Revisa las fechas del curso.`, ok: 'Añadir' })) return;
-    try { await api.insMany('ac_calendario_marcas', nuevos.map(([f, n]) => ({ curso_id: curso.id, fecha: f, tipo: 'festivo', nombre: n })), { onConflict: 'curso_id,fecha,tipo', ignorar: true }); toast('Festivos añadidos'); recargar(); } catch (ex) { toast(ex.message, 'error'); }
+    // son los de Cataluña: van al calendario de Montcada (nunca comunes ni a Alcantarilla)
+    const cat = api.centrosLista().find((c) => /montcada/i.test(c.nombre || ''));
+    try { await api.insMany('ac_calendario_marcas', nuevos.map(([f, n]) => ({ curso_id: curso.id, fecha: f, tipo: 'festivo', nombre: n, centro_id: cat ? cat.id : (api.centroActual() || null) })), { onConflict: 'curso_id,fecha,tipo,centro_id', ignorar: true }); toast('Festivos añadidos'); recargar(); } catch (ex) { toast(ex.message, 'error'); }
   }
 
   const leyenda = h('div', { class: 'ac-leyenda small' }, [...TIPOS, ...TIPOS_EVENTO.map(([k, n, c]) => [claveMarca(k), n, c])].map(([k, n, c]) => h('span', {}, h('span', { class: 'ac-punto', style: `background:${c}` }), `${n} (${cuentaTipo(k)})`)), h('span', { class: 'muted' }, `Días con clase (L–V): ${todos.filter(conClase).length}`));
@@ -262,7 +268,7 @@ async function calendarioCurso(ctx, curso, repintar) {
   const etiquetaTramo = (t) => {
     const dia = t.desde === t.hasta ? String(Number(t.desde.slice(8))) : (t.desde.slice(0, 7) === t.hasta.slice(0, 7) ? `${Number(t.desde.slice(8))}–${Number(t.hasta.slice(8))}` : `${Number(t.desde.slice(8))}/${Number(t.desde.slice(5, 7))}–${Number(t.hasta.slice(8))}/${Number(t.hasta.slice(5, 7))}`);
     return h('span', { class: 'ac-chip' + (editor ? ' clic' : ''), title: `${NOMBRE[t.tipo] || t.tipo}${t.desde === t.hasta ? '' : ' · ' + corto(t.desde) + ' → ' + corto(t.hasta)}`, onclick: editor ? () => (t.ev ? editarEvento(t.ev) : abrirDia(t.desde, t.hasta)) : null },
-      h('span', { class: 'ac-punto', style: `background:${COLOR[t.tipo] || '#888'}` }), h('b', {}, dia), ' ', t.nombre || NOMBRE[t.tipo] || t.tipo, t.ev && horaEvento(t.ev) ? h('small', { class: 'muted' }, ` ${horaEvento(t.ev)}`) : null, t.audiencia && t.audiencia !== 'familias' ? h('span', { class: 'muted', title: t.audiencia === 'interno' ? 'Solo administración' : 'Solo el equipo' }, t.audiencia === 'interno' ? ' 🔒' : ' 👥') : null);
+      h('span', { class: 'ac-punto', style: `background:${COLOR[t.tipo] || '#888'}` }), h('b', {}, dia), ' ', t.nombre || NOMBRE[t.tipo] || t.tipo, etiquetaCentro(t.centro), t.ev && horaEvento(t.ev) ? h('small', { class: 'muted' }, ` ${horaEvento(t.ev)}`) : null, t.audiencia && t.audiencia !== 'familias' ? h('span', { class: 'muted', title: t.audiencia === 'interno' ? 'Solo administración' : 'Solo el equipo' }, t.audiencia === 'interno' ? ' 🔒' : ' 👥') : null);
   };
   // separada en Festivos / Eventos / Formaciones: cada grupo con una línea por mes
   const grupoDe = (tipo) => GRUPOS_LISTA.findIndex(([, ts]) => ts.includes(tipo));

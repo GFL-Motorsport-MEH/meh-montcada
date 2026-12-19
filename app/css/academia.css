@@ -1223,3 +1223,6 @@ table.data.fm-gtab tbody td { padding: 2px 4px; }
 .ac-ag-punto-f .ac-ag-punto, .ac-ag-punto-f .ac-tarea-nueva { flex: 1 1 auto; min-width: 0; }
 .ac-ag-punto-b { flex: 0 0 auto; padding: 2px 10px; }
 .ac-eliminar-al { color: var(--text-muted); font-size: 12px; opacity: .7; } .ac-eliminar-al:hover { opacity: 1; color: var(--bad, #c0392b); }
+/* calendario por centro: etiqueta del centro cuando se ven los dos a la vez */
+.ac-tag-centro { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; background: #e6eefc; color: #2c4f8f; vertical-align: middle; }
+.ac-tag-centro.comun { background: #ece8f6; color: #5a3f8f; }

@@ -3,7 +3,7 @@
 // Este módulo guarda el formulario de alta/edición y convierte los eventos en marcas por día para que se pinten junto a las demás.
 import { h, clear, toast, confirmar, hoyISO } from '../ui.js';
 import * as api from './api.js';
-import { campo, sel, txt, area, fecha, drawer, guardarBoton, hhmm } from './kit.js';
+import { campo, sel, txt, area, fecha, drawer, guardarBoton, hhmm, selCentro } from './kit.js';
 
 // [clave en la tabla, nombre, color]. En el calendario se pintan con el prefijo «ev_» para no chocar con la marca antigua «evento».
 export const TIPOS_EVENTO = [
@@ -48,6 +48,7 @@ export function formularioEvento({ curso, ev = null, f0 = '', tipo0 = 'evento', 
     aud: sel(AUDIENCIAS_EVENTO, ev?.audiencia || 'equipo'),
     pide: h('input', { type: 'checkbox', checked: ev ? !!ev.pide_asistencia : false }),
     tareas: h('input', { type: 'checkbox', checked: ev ? ev.en_tareas !== false : true }),
+    centro: selCentro(ev ? (ev.centro_id || '') : undefined),
   };
   // a quién se asigna (cada trabajador lo ve en su calendario y, si se pide, marca que ha asistido)
   const cajaAsig = h('div', { class: 'full ac-ev-asig' }, h('span', { class: 'muted small' }, 'Cargando el equipo…'));
@@ -62,7 +63,7 @@ export function formularioEvento({ curso, ev = null, f0 = '', tipo0 = 'evento', 
     campo('Qué es', F.tipo, { full: true }), campo('Título', F.titulo, { full: true, req: true }),
     campo('Desde', F.desde, { req: true }), campo('Hasta (si dura varios días)', F.hasta),
     campo('Hora de inicio', F.ini), campo('Hora de fin', F.fin),
-    campo('Lugar', F.lugar, { full: true }), campo('Descripción', F.nota, { full: true }), campo('Quién lo ve', F.aud, { full: true }),
+    campo('Lugar', F.lugar, { full: true }), campo('Descripción', F.nota, { full: true }), ...(api.centrosLista().length > 1 ? [campo('Calendario', F.centro, { full: true })] : []), campo('Quién lo ve', F.aud, { full: true }),
     h('label', { class: 'check full' }, F.tareas, ' Mostrarlo también en el calendario de Reuniones y Tareas'),
     h('h3', { class: 'full' }, 'Asignar a trabajadores'), cajaAsig,
     h('label', { class: 'check full' }, F.pide, ' Pedir que confirmen asistencia (cada persona asignada marca «He asistido» en su calendario)')),
@@ -73,7 +74,7 @@ export function formularioEvento({ curso, ev = null, f0 = '', tipo0 = 'evento', 
     if (!a) { toast('Falta la fecha de inicio.', 'error'); return; }
     if (b && b < a) { toast('«Hasta» no puede ser anterior a «Desde».', 'error'); return; }
     if (F.ini.value && F.fin.value && F.fin.value < F.ini.value) { toast('La hora de fin no puede ser anterior a la de inicio.', 'error'); return; }
-    const fila = { tipo: F.tipo.value, titulo, fecha: a, fecha_fin: b && b !== a ? b : null, hora_inicio: F.ini.value || null, hora_fin: F.fin.value || null, lugar: F.lugar.value.trim() || null, descripcion: F.nota.value.trim() || null, audiencia: F.aud.value, pide_asistencia: F.pide.checked, en_tareas: F.tareas.checked };
+    const fila = { tipo: F.tipo.value, titulo, fecha: a, fecha_fin: b && b !== a ? b : null, hora_inicio: F.ini.value || null, hora_fin: F.fin.value || null, lugar: F.lugar.value.trim() || null, descripcion: F.nota.value.trim() || null, audiencia: F.aud.value, pide_asistencia: F.pide.checked, en_tareas: F.tareas.checked , centro_id: F.centro.value || null };
     try {
       const guardado = ev ? await api.upd('ac_calendario_eventos', ev.id, fila) : await api.ins('ac_calendario_eventos', { curso_id: curso.id, ...fila });
       const id = ev?.id || guardado?.id;

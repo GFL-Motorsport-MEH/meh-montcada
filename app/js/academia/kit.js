@@ -4,6 +4,7 @@ import { colorPersona } from '../personas.js';
 import { leerV, guardarV, filtroFecha, pasaFecha, aISO, fechaActiva, describirFecha, crearAviso, FECHA_VACIA } from '../vista.js';
 import { ordenGuardado, guardarOrden } from '../orden-compartido.js';
 import * as om from '../orden-multi.js';
+import * as api from './api.js';
 
 export const DIAS = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 export const DIAS_CORTO = ['', 'L', 'M', 'X', 'J', 'V', 'S', 'D'];
@@ -274,3 +275,18 @@ export function guardarBoton(texto, fn) {
 // vuelve a pintar la pantalla actual (las vistas se montan fuera del DOM y luego se mueven, así que no pueden repintarse solas)
 export const refrescar = () => { window.dispatchEvent(new Event('hashchange')); };
 export { h, clear };
+
+// Calendario por centro (0188): desplegable «Común a todos los centros / Montcada / Alcantarilla». Por defecto, el centro elegido arriba
+// (o «Común» con «Todos los centros»). Solo sale si hay más de un centro.
+export function selCentro(valor) {
+  const cs = api.centrosLista();
+  const v = valor === undefined ? (api.centroActual() || '') : (valor || '');
+  return sel([['', 'Común a todos los centros'], ...cs.map((c) => [c.id, nombreCentro(c)])], v);
+}
+export const nombreCentro = (c) => (c ? String(c.nombre || '').toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase()) : 'Común');
+// etiqueta pequeña con el centro (solo cuando se ven todos los centros a la vez)
+export function etiquetaCentro(centroId) {
+  if (api.centroActual() || api.centrosLista().length < 2) return null;
+  const c = api.centrosLista().find((x) => x.id === centroId);
+  return h('span', { class: 'ac-tag-centro' + (c ? '' : ' comun'), title: c ? `Calendario de ${nombreCentro(c)}` : 'Común a todos los centros' }, c ? nombreCentro(c).slice(0, 3) : 'Común');
+}

@@ -1059,6 +1059,20 @@ try:
         check(page.locator(".ac-mis-ev", has_text="Formación Jolly Phonics").count() == 1, "la persona asignada la ve en «Mis formaciones y eventos» del calendario")
         page.locator(".ac-mis-ev li", has_text="Formación Jolly Phonics").get_by_role("button", name="He asistido").click(); page.wait_for_timeout(600)
         check(any(a["asistio"] for a in db(page, "ac_evento_asignados") if a["evento_id"] == evj[0]["id"]), "«He asistido» marca la asistencia")
+        # calendario por centro (0188): cada centro ve lo suyo y lo común; «Todos» ve los dos
+        r = page.evaluate("""async () => { const api = await import('/js/academia/api.js'); const cs = window.__mock.db.centros; const cur = window.__mock.db.cursos[0].id;
+          api.setCentro('ce2', 'ce1', cs); await api.insMany('ac_calendario_marcas', [{ curso_id: cur, fecha: '2027-04-30', tipo: 'festivo', nombre: 'Solo Alcantarilla', audiencia: 'familias' }], { onConflict: 'curso_id,fecha,tipo,centro_id' });
+          await api.insMany('ac_calendario_marcas', [{ curso_id: cur, fecha: '2027-05-01', tipo: 'festivo', nombre: 'Común', audiencia: 'familias', centro_id: null }], { onConflict: 'curso_id,fecha,tipo,centro_id' });
+          await api.insMany('ac_calendario_marcas', [{ curso_id: cur, fecha: '2027-05-01', tipo: 'festivo', nombre: 'Común bis', audiencia: 'familias', centro_id: null }], { onConflict: 'curso_id,fecha,tipo,centro_id' });
+          const nom = async () => (await api.calendarioDias(cur)).filter((m) => m.fecha >= '2027-04-30' && m.fecha <= '2027-05-01').map((m) => m.nombre).sort();
+          const alc = await nom(); api.setCentro('ce1', 'ce1', cs); const mon = await nom(); api.setCentro('', 'ce1', cs); const tod = await nom();
+          const fila = window.__mock.db.ac_calendario_marcas.find((m) => m.nombre === 'Solo Alcantarilla');
+          return { alc, mon, tod, cen: fila && fila.centro_id }; }""")
+        check(r["cen"] == "ce2", "una marca creada con Alcantarilla elegido va a su calendario")
+        check(r["alc"] == ["Común bis", "Solo Alcantarilla"] and r["mon"] == ["Común bis"], "cada centro ve lo suyo y lo común; lo común no se duplica")
+        check(r["tod"] == ["Común bis", "Solo Alcantarilla"], "con «Todos los centros» se ven los dos calendarios a la vez")
+        ir(page, "ac_calendario"); page.wait_for_timeout(400)
+        check(page.locator(".ac-tag-centro").count() >= 1, "con «Todos los centros» cada marca lleva la etiqueta de su centro")
         print("9d. pestañas: arrastrar para cambiar el orden, se recuerda y se puede restablecer")
         ir(page, "ac_alumnos")
         nombres = lambda: [t.strip() for t in page.locator(".tabs .tab:not(.disabled)").all_inner_texts()]

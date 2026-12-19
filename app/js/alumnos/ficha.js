@@ -131,7 +131,8 @@ export async function renderFicha(view, ctx) {
     }
     // --- calendario escolar ---
     const hoy = hoyISO();
-    const prox = marcas.filter((x) => x.fecha >= hoy).sort((x, y) => x.fecha.localeCompare(y.fecha)).slice(0, 6);
+    // solo el calendario de su centro y lo común (0188); alumnos sin centro = principal (Montcada)
+    const prox = marcas.filter((x) => x.fecha >= hoy && (!x.centro_id || !a || x.centro_id === (a.centro_id || x.centro_id))).sort((x, y) => x.fecha.localeCompare(y.fecha)).slice(0, 6);
     cards.push(card('Próximas fechas del calendario', prox.length ? lista(prox.map((x) => [h('strong', {}, fmtFecha(x.fecha)), ` · ${x.tipo}${x.nombre ? ' · ' + x.nombre : ''}`])) : vacio('No hay fechas marcadas por delante.'), ve('ac_calendario') ? { ruta: 'ac_calendario', txt: 'Ver calendario →' } : {}));
 
     clear(cont, familia ? h('div', { class: 'banner' }, 'Estás viendo solo lo que la familia verá en el portal: notas, tareas, informes publicados y notas marcadas como visibles.') : null, h('div', { class: 'al-grid' }, cards));
