@@ -194,7 +194,7 @@ function pintarShell() {
   tabsEl = h('nav', { class: 'tabs', 'aria-label': 'Secciones' });
   subTabsEl = h('nav', { class: 'subtabs', 'aria-label': 'Ingresos', hidden: true });
   modulosEl = h('nav', { class: 'modulos', 'aria-label': 'Módulos' });
-  viewEl = h('main', { id: 'view', style: 'display:flex; flex-direction:column; gap:12px' });
+  viewEl = h('main', { id: 'view', style: 'display:flex; flex-direction:column; gap:12px' }); obsCabV?.disconnect(); obsCabV = null;
   const inicial = (p.nombre || p.email || '?').trim().charAt(0).toUpperCase();
   const cabecera = h('div', { class: 'cabecera-fija' });
   avisoFormEl = h('div', { class: 'banner aviso-form', role: 'status', hidden: true });
@@ -517,6 +517,7 @@ async function pintarVista() {
       if (foto) viewEl.style.minHeight = `${viewEl.offsetHeight}px`; // que la página no encoja (y salte arriba) al cambiar el contenido
       clear(viewEl, ...tmp.childNodes); rutaPintada = r;
       if (ctx.soloLectura() && RUTAS[r].modulo === 'facturacion' && !r.startsWith('ac_')) bloquearEdicion(viewEl);
+      fijarCabeceraVista(); vigilarCabeceraVista();
       recuperarVista(foto); setTimeout(() => { viewEl.style.minHeight = ''; }, 400);
       refrescarResumen();
     }
@@ -528,6 +529,36 @@ async function pintarVista() {
   }
 }
 window.addEventListener('hashchange', () => { if (state.arrancado) pintarVista(); });
+
+// ---------- cabecera de cada pantalla fija arriba (título, botones y filtros), en todas las vistas ----------
+// Al pintar (o repintar) una pantalla, su primera cabecera (.section-head) y los controles que la siguen (filtros, conmutadores,
+// aviso de filtros) se agrupan en un bloque que se queda fijo debajo de la cabecera de la app al bajar. Solo en escritorio (CSS).
+const CONTROLES_CAB = '.filters, .filtros, .aviso-filtros, .segmented, .seg, [role="tablist"], .tr-docs-barra';
+let obsCabV = null; let roCabV = null;
+function fijarCabeceraVista() {
+  if (!viewEl || viewEl.querySelector('.cab-vista')) return;
+  const head = viewEl.querySelector('.section-head'); if (!head) { document.documentElement.style.setProperty('--cabv', '0px'); return; }
+  // solo si es lo primero de la pantalla (no una cabecera de una sección de más abajo)
+  for (let n = head; n !== viewEl; n = n.parentElement) { if (!n.parentElement || n.parentElement.firstElementChild !== n) return; }
+  // los controles que siguen al título; si entre medias hay un resumen (tarjetas de cifras) o una línea corta, se dejan donde están
+  // y los controles suben junto al título (p. ej. Alumnos: título y filtros arriba, las cifras debajo)
+  const grupo = [head];
+  for (let s = head.nextElementSibling, saltos = 0; s && grupo.length < 5; s = s.nextElementSibling) {
+    if (s.matches(CONTROLES_CAB) && s.offsetHeight < 160) grupo.push(s);
+    else if (saltos < 2 && (s.matches('.kpi-row, .banner') || (s.offsetHeight < 60 && !s.matches('table, .card, .table-wrap')))) saltos++;
+    else break;
+  }
+  const caja = h('div', { class: 'cab-vista' });
+  head.before(caja); caja.append(...grupo);
+  roCabV?.disconnect();
+  if (typeof ResizeObserver !== 'undefined') { roCabV = new ResizeObserver(() => document.documentElement.style.setProperty('--cabv', `${caja.isConnected ? caja.offsetHeight : 0}px`)); roCabV.observe(caja); }
+}
+function vigilarCabeceraVista() {
+  if (obsCabV || !viewEl || typeof MutationObserver === 'undefined') return;
+  let pendiente = false;
+  obsCabV = new MutationObserver(() => { if (pendiente) return; pendiente = true; requestAnimationFrame(() => { pendiente = false; fijarCabeceraVista(); }); });
+  obsCabV.observe(viewEl, { childList: true, subtree: true });
+}
 
 function guardarCurso() { try { localStorage.setItem(LS_CURSO, state.cursoId); } catch { /* sin almacenamiento */ } }
 function leerCurso() { try { return localStorage.getItem(LS_CURSO); } catch { return null; } }

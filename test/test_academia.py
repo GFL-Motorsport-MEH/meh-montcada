@@ -201,6 +201,14 @@ try:
         page.locator(".drawer input[type=file]").first.set_input_files({"name": "f.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4"}); page.wait_for_timeout(700)
         check("aún no está activada" in page.locator(".drawer").inner_text(), "sin clave del servicio: mensaje claro")
         page.keyboard.press("Escape"); page.evaluate("window.__SIN_CLAVE = false")
+        # la cabecera de la pantalla (título, botones y filtros) se queda fija arriba al bajar
+        ir(page, "ac_remesas"); ir(page, "ac_alumnos"); page.wait_for_timeout(500)
+        page.evaluate("() => { document.querySelector('#view').append(Object.assign(document.createElement('div'), { id: 'relleno', style: 'height:3000px' })); window.scrollTo(0, 1500); }"); page.wait_for_timeout(300)
+        cv = page.locator(".cab-vista").first
+        caja = cv.bounding_box(); cab = page.evaluate("document.querySelector('.cabecera-fija').offsetHeight")
+        check(cv.count() == 1 and caja and abs(caja["y"] - cab) < 4 and cv.locator(".section-head").count() == 1 and cv.locator(".filters").count() >= 1, f"cabecera de la pantalla fija arriba al bajar ({caja}, {cab})")
+        page.screenshot(path=str(SHOTS / "cabecera_fija.png"))
+        page.evaluate("() => { document.getElementById('relleno')?.remove(); window.scrollTo(0, 0); }")
         # eliminar del todo un alumno de prueba (solo administración)
         page.evaluate("() => { const d = window.__mock.db; d.ac_alumnos.push({ id: 'al-paco', num: 9999, nombre: 'Paco', apellidos: 'Pepe', estado: 'inscrito', centro_id: null }); }")
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
