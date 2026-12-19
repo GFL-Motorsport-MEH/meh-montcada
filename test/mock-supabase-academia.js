@@ -169,6 +169,18 @@ export function createClient() {
     },
     async rpc(fn, args) {
       window.__mock.calls.push({ rpc: fn, args });
+      if (fn === 'ac_cambiar_iban') {
+        const al = db.ac_alumnos.find((x) => x.id === args.p_alumno); if (!al) return { data: null, error: null };
+        const T = (t) => (db[t] = db[t] || []);
+        const viejo = al.responsable_id ? (T('ac_responsables_priv').find((x) => x.responsable_id === al.responsable_id) || {}).iban : null;
+        if (al.responsable_id) { const f = T('ac_responsables_priv').find((x) => x.responsable_id === al.responsable_id); if (f) f.iban = args.p_iban; else T('ac_responsables_priv').push({ responsable_id: al.responsable_id, iban: args.p_iban }); }
+        for (const d of T('ac_domiciliaciones')) {
+          const dueno = db.ac_alumnos.find((x) => x.id === d.alumno_id); if (!dueno) continue;
+          const p = T('ac_domiciliaciones_priv').find((x) => x.domiciliacion_id === d.id);
+          if (d.alumno_id === al.id || (al.responsable_id && dueno.responsable_id === al.responsable_id && (!p || !p.iban || p.iban === viejo))) { if (p) p.iban = args.p_iban; else T('ac_domiciliaciones_priv').push({ domiciliacion_id: d.id, iban: args.p_iban }); }
+        }
+        return { data: null, error: null };
+      }
       if (fn === 'ac_generar_cuotas') {
         let n = 0;
         for (const i of db.ac_inscripciones.filter((x) => x.curso_id === args.p_curso && x.activa && Number(x.cuota_mensual) > 0)) {

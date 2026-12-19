@@ -249,7 +249,7 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
       if (rd.apellidos || rd.nombre || rd.telefono || rd.email || (editaPagos && (F.rDni.value.trim() || F.rIban.value.trim()))) {
         respId = respId ? (await api.upd('ac_responsables', respId, rd)).id : (await api.ins('ac_responsables', rd)).id;
         if (editaPagos && (F.rDni.value.trim() || F.rIban.value.trim() || priv)) {
-          await api.guardarPrivados(respId, { dni: F.rDni.value.trim() || null, iban: F.rIban.value.replace(/\s+/g, '').toUpperCase() || null });
+          await api.guardarPrivados(respId, { dni: F.rDni.value.trim() || null }); // el IBAN se guarda abajo, con el alumno ya creado, en la ficha y en sus domiciliaciones
         }
       }
       const numTxt = F.num.value.trim().replace(',', '.');
@@ -271,6 +271,10 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
       if (editaPagos && (miInsc || cuota || wp)) {
         const base = { cuota_mensual: cuota, welcome_pack: wp, descuento: F.desc.value || null };
         if (miInsc) await api.upd('ac_inscripciones', miInsc.id, base); else await api.ins('ac_inscripciones', { alumno_id: guardado.id, curso_id: curso.id, ...base });
+      }
+      if (editaPagos && respId) {
+        const nuevoIban = F.rIban.value.replace(/\s+/g, '').toUpperCase();
+        if ((!alumno && nuevoIban) || nuevoIban !== String(priv?.iban || '').replace(/\s+/g, '').toUpperCase()) { await api.cambiarIban(guardado.id, nuevoIban || null); priv = { ...(priv || {}), iban: nuevoIban || null }; }
       }
       toast('Alumno guardado');
       cambio();

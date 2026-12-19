@@ -234,6 +234,9 @@ export const usuarios = () => memo('usuarios', async () => {
 // DNI / IBAN: solo los devuelve la base de datos a quien tiene el permiso de Pagos
 export const privadosDomi = (ids) => (ids?.length ? supabase.from('ac_domiciliaciones_priv').select('*').in('domiciliacion_id', ids).then(chk) : Promise.resolve([]));
 export async function guardarIbanDomi(domiciliacion_id, iban) { chk(await supabase.from('ac_domiciliaciones_priv').upsert({ domiciliacion_id, iban }, { onConflict: 'domiciliacion_id' })); }
+// cambia el IBAN en la ficha del responsable y en las domiciliaciones del alumno (y hermanos con el anterior); queda en ac_iban_historial
+export async function cambiarIban(alumno_id, iban) { chk(await supabase.rpc('ac_cambiar_iban', { p_alumno: alumno_id, p_iban: iban })); }
+export const historialIban = (alumno_id) => supabase.from('ac_iban_historial').select('*, quien:profiles(nombre)').eq('alumno_id', alumno_id).order('at', { ascending: false }).then(chk);
 export const privados = (ids) => (ids?.length ? supabase.from('ac_responsables_priv').select('*').in('responsable_id', ids).then(chk) : Promise.resolve([]));
 
 // ---------- escrituras ----------

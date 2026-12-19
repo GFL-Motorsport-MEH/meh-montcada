@@ -382,7 +382,7 @@ export async function renderRemesas(view, ctx) {
     const det = h('details', { class: 'card ac-rresumen', open: (() => { try { return localStorage.getItem('remesas_cambios') !== '0'; } catch { return true; } })() },
       h('summary', {}, h('strong', {}, 'Cambios del mes'), h('span', { class: 'muted small' }, ` · ${capitalizar(mes)} · ${filas.length} ${filas.length === 1 ? 'cambio' : 'cambios'}${filas.length ? ` (${filas.filter((r) => !r.hecho_at).length} por hacer)` : ''}`)),
       dl, tipos,
-      h('div', { class: 'table-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info', 'Añadido', 'Hecho'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
+      h('div', { class: 'table-wrap ac-rcam-wrap' }, h('table', { class: 'ac-compacta' }, h('thead', {}, h('tr', {}, ['ID alumno', 'Nombre', 'Cambio', 'Info', 'Añadido', 'Hecho'].map((t) => h('th', {}, t)), h('th'))), cuerpo)),
       h('div', { style: 'margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, mas, h('span', { class: 'muted small' }, 'Tipos de cambio:'), nuevoTipo, btnTipo));
     det.addEventListener('toggle', () => { try { localStorage.setItem('remesas_cambios', det.open ? '1' : '0'); } catch { /* sin almacenamiento */ } });
     clear(cambiosEl, det);
@@ -404,7 +404,7 @@ export async function renderRemesas(view, ctx) {
       try {
         let dom = x.dom;
         if (!dom) { dom = await api.ins('ac_domiciliaciones', { alumno_id: x.a.id }); doms.push(dom); x.dom = dom; }
-        await api.guardarIbanDomi(dom.id, nuevo); privDomi.set(dom.id, { domiciliacion_id: dom.id, iban: nuevo }); toast('IBAN de la domiciliación actualizado'); v.cerrar(); pintarTodo(); } catch (ex) { toast(ex.message, 'error'); }
+        await api.cambiarIban(x.a.id, nuevo); privDomi.set(dom.id, { domiciliacion_id: dom.id, iban: nuevo }); if (x.a.responsable_id && priv.get(x.a.responsable_id)) priv.get(x.a.responsable_id).iban = nuevo; toast('IBAN de la domiciliación actualizado'); v.cerrar(); pintarTodo(); } catch (ex) { toast(ex.message, 'error'); }
     } }, 'Guardar');
     cont.append(h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', type: 'button', onclick: v.cerrar }, 'Cancelar'), guardar));
     setTimeout(() => inp.focus(), 60);

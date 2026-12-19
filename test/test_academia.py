@@ -517,7 +517,7 @@ try:
         page.locator(".ac-rventana input").fill("ES9121000418450200051332")
         page.locator(".ac-rventana").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(400)
         check(any(p.get("iban") == "ES9121000418450200051332" for p in db(page, "ac_domiciliaciones_priv")), "el IBAN editado se guarda en la domiciliación")
-        check(not any(p.get("iban") == "ES9121000418450200051332" for p in db(page, "ac_responsables_priv")), "el IBAN del responsable no cambia")
+        check(any(p.get("iban") == "ES9121000418450200051332" for p in db(page, "ac_responsables_priv")), "el IBAN de la ficha cambia a la vez que el de la domiciliación")
         page.get_by_role("button", name="REMESAS ENVIADAS").click(); page.wait_for_timeout(300)
         page.locator(".dialog-actions .btn.primary").click(); page.wait_for_timeout(700)
         ev = db(page, "ac_remesa_envios"); rs = db(page, "ac_remesa_envio_resumen"); ln = db(page, "ac_remesa_envio_lineas")
