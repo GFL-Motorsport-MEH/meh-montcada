@@ -369,7 +369,7 @@ export async function renderRemesas(view, ctx) {
       if (tiposTodos().some((t) => normalizar(t) === normalizar(v))) { toast('Ese tipo ya está en la lista'); nuevoTipo.value = ''; return; }
       try { await api.ins('ac_listas', { lista: 'remesa_cambio_tipos', valor: v, orden: tiposPropios.length + 1 }); tiposPropios.push(v); toast(`Tipo «${v}» añadido a la lista`); pintarCambios(); } catch (ex) { toast(ex.message, 'error'); }
     };
-    nuevoTipo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTipo(); } });
+    nuevoTipo.setAttribute('enterkeyhint', 'done'); nuevoTipo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTipo(); } });
     const btnTipo = h('button', { class: 'btn ghost small', type: 'button', disabled: !editor, onclick: addTipo, title: 'Añade este tipo a la lista de «Cambio» (se guarda para todos)' }, '＋ Añadir tipo');
     const det = h('details', { class: 'card ac-rresumen', open: (() => { try { return localStorage.getItem('remesas_cambios') !== '0'; } catch { return true; } })() },
       h('summary', {}, h('strong', {}, 'Cambios del mes'), h('span', { class: 'muted small' }, ` · ${capitalizar(mes)} · ${filas.length} ${filas.length === 1 ? 'cambio' : 'cambios'}${filas.length ? ` (${filas.filter((r) => !r.hecho_at).length} por hacer)` : ''}`)),

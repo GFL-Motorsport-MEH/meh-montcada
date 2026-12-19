@@ -191,7 +191,7 @@ async function renderGestoria(cont, ctx) {
       const texto = nueva.value.trim(); if (!texto) return;
       try { notas.push(await db.crearGestoriaNota({ periodo: claveNota(), texto })); pintar(); } catch (ex) { toast(ex.message, 'error'); }
     };
-    nueva.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
+    nueva.setAttribute('enterkeyhint', 'done'); nueva.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
     const otros = [...new Set(notas.filter((n) => !ps.includes(n.periodo) && !n.hecho).map((n) => n.periodo))];
     return h('section', { class: 'card' },
       h('h3', {}, `Notas de ${nombreSeleccion(ps)}`),

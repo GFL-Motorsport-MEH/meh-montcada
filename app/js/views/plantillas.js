@@ -47,7 +47,7 @@ async function renderPlantillas(cont, ctx) {
   function fila(p) {
     const txt = (campo, label, attrs = {}) => {
       const i = h('input', { type: 'text', class: 'gc', value: campo === 'cantidad' ? (p[campo] == null ? '' : fmtEUR2(p[campo]).replace(/\s?€/, '')) : (p[campo] ?? ''), 'aria-label': `${label} · ${p.empresa}`, spellcheck: 'false', ...attrs });
-      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
+      i.setAttribute('enterkeyhint', 'done'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
       i.addEventListener('blur', () => {
         let v = i.value.trim();
         if (campo === 'cantidad') { v = leerImporte(v); if (Number.isNaN(v)) { i.classList.add('invalid'); toast('Importe no válido', 'error'); return; } i.classList.remove('invalid'); i.value = v == null ? '' : fmtEUR2(v).replace(/\s?€/, ''); }

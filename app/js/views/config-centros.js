@@ -32,7 +32,7 @@ async function renderCentros(cont, ctx) {
       let nombre;
       if (admin) {
         nombre = h('input', { type: 'text', class: 'cell cell-text', value: c.nombre, 'aria-label': `Nombre del centro ${c.nombre}` });
-        nombre.addEventListener('keydown', (e) => { if (e.key === 'Enter') nombre.blur(); });
+        nombre.setAttribute('enterkeyhint', 'done'); nombre.addEventListener('keydown', (e) => { if (e.key === 'Enter') nombre.blur(); });
         nombre.addEventListener('blur', () => {
           const v = nombre.value.trim().toUpperCase();
           if (!v || v === c.nombre) { nombre.value = c.nombre; return; }
@@ -57,7 +57,7 @@ async function renderCentros(cont, ctx) {
     try { centros.push(await db.crearCentro(v, centros.length)); nuevo.value = ''; pintar(); toast('Centro creado'); ctx.repintarCabecera(); }
     catch (ex) { toast('No se ha creado: ' + ex.message, 'error'); }
   }
-  nuevo.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
+  nuevo.setAttribute('enterkeyhint', 'done'); nuevo.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
   clear(cont,
     h('div', { class: 'section-head' }, h('div', {}, h('h2', {}, 'Centros'),
       h('div', { class: 'count' }, 'Elige el centro arriba (junto al curso) para ver gastos, Panel y Balance de un solo centro. En Gastos puedes seleccionar varios y moverlos a otro centro.'))),

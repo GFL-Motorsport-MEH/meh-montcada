@@ -232,7 +232,7 @@ function abrirListas({ recargar }) {
         if (items.some((x) => normalizar(x.valor) === normalizar(v))) { toast('Ya existe ese valor.', 'error'); return; }
         try { await api.ins('ac_listas', { lista, valor: v, color: nuevoColor.value, orden: items.length + 1 }); hecho = true; pintar(); } catch (ex) { err(ex); }
       };
-      nuevoNombre.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
+      nuevoNombre.setAttribute('enterkeyhint', 'done'); nuevoNombre.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
       // devuelve los valores de partida que se hayan quitado (nunca borra nada)
       const faltan = DEFECTO[lista].filter((v) => !items.some((x) => normalizar(x.valor) === normalizar(v)));
       const restaurar = faltan.length ? h('button', { class: 'btn ghost small', type: 'button', onclick: async () => {

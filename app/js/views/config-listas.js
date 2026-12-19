@@ -13,7 +13,7 @@ function editable({ valor, label, puede, bloqueado, onGuardar }) {
     return h('span', { class: 'valor-lista' }, valor, bloqueado ? h('span', { class: 'pill off', title: 'La usa el cálculo del Balance' }, 'balance') : null);
   }
   const input = h('input', { type: 'text', class: 'cell cell-text', value: valor, 'aria-label': `${label}: ${valor}` });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = valor; input.blur(); } });
+  input.setAttribute('enterkeyhint', 'done'); input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = valor; input.blur(); } });
   input.addEventListener('blur', async () => {
     const nuevo = input.value.trim();
     if (!nuevo || nuevo === valor) { input.value = valor; return; }
@@ -28,7 +28,7 @@ function editable({ valor, label, puede, bloqueado, onGuardar }) {
 function anadir(placeholder, onAnadir) {
   const input = h('input', { type: 'text', placeholder, 'aria-label': placeholder, class: 'input-anadir' });
   const enviar = async () => { const v = input.value.trim(); if (!v) return; if (await onAnadir(v).catch((ex) => { toast('No se ha añadido: ' + ex.message, 'error'); return false; }) !== false) input.value = ''; };
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') enviar(); });
+  input.setAttribute('enterkeyhint', 'done'); input.addEventListener('keydown', (e) => { if (e.key === 'Enter') enviar(); });
   return h('div', { class: 'fila-anadir' }, input, h('button', { class: 'btn small', onclick: enviar }, 'Añadir'));
 }
 

@@ -227,9 +227,10 @@ export async function renderReuniones(view, ctx, { conmutador, verTarea } = {}) 
         formTarea, formVincular);
     };
 
-    const nuevo = h('input', { type: 'text', placeholder: 'Añadir un tema a tratar… (Enter)', class: 'ac-tarea-nueva', disabled: !editor || (R.tipo === 'otra' && !fila), 'aria-label': 'Nuevo tema' });
+    const nuevo = h('input', { type: 'text', placeholder: 'Añadir un tema a tratar…', class: 'ac-tarea-nueva', disabled: !editor || (R.tipo === 'otra' && !fila), 'aria-label': 'Nuevo tema' });
     const nuevoQ = quienSel('', () => {}, 'Asignar el tema a'); nuevoQ.disabled = !editor || (R.tipo === 'otra' && !fila);
-    nuevo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const v = nuevo.value; nuevo.value = ''; nuevoTema(v, null, nuevoQ.value); } });
+    nuevo.setAttribute('enterkeyhint', 'done'); const anadirTema = () => { const v = nuevo.value; if (!v.trim()) { nuevo.focus(); return; } nuevo.value = ''; nuevoTema(v, null, nuevoQ.value); };
+    nuevo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadirTema(); } });
     const notas = h('textarea', { class: 'ac-reu-notas', rows: 3, placeholder: 'Acta / acuerdos de la reunión…', disabled: !editor || (R.tipo === 'otra' && !fila), 'aria-label': 'Acuerdos de la reunión' }, fila?.notas || '');
     notas.addEventListener('change', async () => {
       try { const r = await asegurar(R.tipo, R.fecha, fila?.titulo); Object.assign(r, await api.upd('ac_reuniones', r.id, { notas: notas.value.trim() || null })); } catch (ex) { toast(ex.message, 'error'); }
@@ -249,7 +250,7 @@ export async function renderReuniones(view, ctx, { conmutador, verTarea } = {}) 
               } catch (ex) { e.target.checked = !si; toast('No se ha podido: ' + ex.message, 'error'); }
             } }), ' Mostrar esta reunión en el calendario global');
           })() : null,
-          editor ? h('div', { class: 'ac-tema-nuevo' }, nuevo, nuevoQ) : null,
+          editor ? h('div', { class: 'ac-tema-nuevo' }, nuevo, nuevoQ, h('button', { class: 'btn small primary', type: 'button', disabled: nuevo.disabled, onclick: anadirTema }, 'Añadir')) : null,
           lista.length ? lista.map(tema) : h('p', { class: 'muted small' }, R.tipo === 'otra' && !fila ? 'Crea una reunión para apuntar temas.' : esFutura ? 'Todavía no hay temas. Apunta aquí lo que hay que hablar y saldrá en la reunión.' : 'No se apuntó ningún tema.'),
           h('label', { class: 'field full' }, h('span', {}, 'Acuerdos'), notas))),
       pendientes.length ? h('div', { class: 'card ac-reu-card' },

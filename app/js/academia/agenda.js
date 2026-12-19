@@ -268,7 +268,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         tareas.push(n); tarPor.set(n.id, n); S.crear = null; S.ficha = n.id; toast('Tarea creada'); pintar();
       } catch (ex) { err(ex); }
     }
-    tit.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); crear(); } });
+    tit.setAttribute('enterkeyhint', 'done'); tit.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); crear(); } });
     setTimeout(() => tit.focus(), 0);
     return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Nueva tarea', style: '--c:#3b82f6' }, cabLat('📌 Nueva tarea', 'Nueva tarea'), tit,
       h('div', { class: 'ac-ag-df' },
@@ -280,7 +280,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   // grupos para asignar tareas (los crea Administración / Dirección)
   function panelGrupos() {
     const nuevoG = h('input', { type: 'text', placeholder: 'Nombre del grupo nuevo… (Enter)', 'aria-label': 'Nombre del grupo nuevo' });
-    nuevoG.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !nuevoG.value.trim()) return; try { grupos.push(await api.ins('ac_tareas_grupos', { nombre: nuevoG.value.trim(), miembros: [], orden: grupos.length + 1 })); pintar(); } catch (ex) { err(ex); } });
+    nuevoG.setAttribute('enterkeyhint', 'done'); nuevoG.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !nuevoG.value.trim()) return; try { grupos.push(await api.ins('ac_tareas_grupos', { nombre: nuevoG.value.trim(), miembros: [], orden: grupos.length + 1 })); pintar(); } catch (ex) { err(ex); } });
     const guardarG = async (g, parche) => { try { Object.assign(g, await api.upd('ac_tareas_grupos', g.id, parche)); } catch (ex) { err(ex); } pintar(); };
     setTimeout(() => nuevoG.focus(), 0);
     return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Grupos para asignar tareas', style: '--c:#475569' }, cabLat('👥 Grupos', 'Grupos para asignar tareas'),
@@ -301,7 +301,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       const i = h('input', { type: 'text', value: valor, placeholder: 'Tema a tratar…', 'aria-label': 'Tema a tratar' });
       const f = h('div', { class: 'ac-ag-tli' }, h('span', { class: 'ac-ag-tbul' }, '•'), i,
         h('button', { class: 'ac-x', type: 'button', title: 'Quitar este tema', 'aria-label': 'Quitar este tema', onclick: () => { f.remove(); if (!tms.children.length) filaTema(); } }, '✕'));
-      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (i.value.trim()) { const sig = f.nextElementSibling?.querySelector('input'); if (sig) sig.focus(); else filaTema().focus(); } } });
+      i.setAttribute('enterkeyhint', 'enter'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (i.value.trim()) { const sig = f.nextElementSibling?.querySelector('input'); if (sig) sig.focus(); else filaTema().focus(); } } });
       tms.append(f); return i;
     };
     filaTema();
@@ -314,7 +314,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
         S.crear = null; S.ref = fe.value; elegir({ k: 'reu', tipo: 'otra', fecha: r0.fecha, id: r0.id });
       } catch (ex) { err(ex); }
     };
-    ti.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
+    ti.setAttribute('enterkeyhint', 'done'); ti.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
     setTimeout(() => ti.focus(), 0);
     return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Nueva reunión', style: `--c:${REU.otra.c}` }, cabLat('🤝 Nueva reunión', 'Nueva reunión'),
       h('label', { class: 'ac-ag-fc' }, h('small', {}, 'Título'), ti), h('label', { class: 'ac-ag-fc' }, h('small', {}, 'Fecha'), fe),
@@ -410,9 +410,11 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   }
   function rapida() {
     if (!editor) return null;
-    const i = h('input', { type: 'text', class: 'ac-tarea-nueva', placeholder: 'Nueva tarea general… (Enter)', 'aria-label': 'Nueva tarea general' });
-    i.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !i.value.trim()) return; try { const n = await api.ins('ac_tareas', { titulo: i.value.trim(), area: areasPropias[0], ...parcheAsig([yo.id]) }); tareas.push(n); tarPor.set(n.id, n); pintar(); } catch (ex) { err(ex); } });
-    return i;
+    const i = h('input', { type: 'text', class: 'ac-tarea-nueva', placeholder: 'Nueva tarea general…', 'aria-label': 'Nueva tarea general' });
+    let enviando = false;
+    const anadir = async () => { if (!i.value.trim()) { i.focus(); return; } if (enviando) return; enviando = true; try { const n = await api.ins('ac_tareas', { titulo: i.value.trim(), area: areasPropias[0], ...parcheAsig([yo.id]) }); tareas.push(n); tarPor.set(n.id, n); pintar(); } catch (ex) { err(ex); } finally { enviando = false; } };
+    i.setAttribute('enterkeyhint', 'done'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadir(); } });
+    return h('div', { class: 'ac-ag-punto-f' }, i, h('button', { class: 'btn small primary ac-ag-punto-b', type: 'button', title: 'Añadir', 'aria-label': 'Añadir tarea general', onclick: anadir }, '＋'));
   }
 
   // ---- detalle dentro de la Agenda: tarea o reunión ----
@@ -462,9 +464,9 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function detTarea(t) {
     const dis = !puede(t); const items = Array.isArray(t.items) ? t.items : (t.items = []);
     const com = h('input', { type: 'text', placeholder: 'Añadir un comentario de seguimiento… (Enter)', 'aria-label': 'Comentario', disabled: dis });
-    com.addEventListener('keydown', (e) => { if (e.key === 'Enter' && com.value.trim()) guardarT(t, { comentarios: [...(t.comentarios || []), { by: yo.id, n: miNombre, t: com.value.trim(), at: ahora() }] }); });
+    com.setAttribute('enterkeyhint', 'done'); com.addEventListener('keydown', (e) => { if (e.key === 'Enter' && com.value.trim()) guardarT(t, { comentarios: [...(t.comentarios || []), { by: yo.id, n: miNombre, t: com.value.trim(), at: ahora() }] }); });
     const nuevoIt = h('input', { type: 'text', placeholder: '+ Elemento de la lista (Enter)', disabled: dis, 'aria-label': 'Nuevo elemento' });
-    nuevoIt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && nuevoIt.value.trim()) guardarT(t, { items: [...items, { t: nuevoIt.value.trim(), ok: false }] }); });
+    nuevoIt.setAttribute('enterkeyhint', 'done'); nuevoIt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && nuevoIt.value.trim()) guardarT(t, { items: [...items, { t: nuevoIt.value.trim(), ok: false }] }); });
     const campo = (et, el) => h('label', { class: 'ac-ag-fc' }, h('small', {}, et), el);
     return h('aside', { class: 'ac-ag-ficha', role: 'dialog', 'aria-label': 'Ficha de la tarea', style: `--c:${colorQuien(t)}` },
       h('div', { class: 'ac-ag-dh' },
@@ -541,11 +543,16 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     const nombreR = sel.tipo === 'otra' ? (fila?.titulo || 'Reunión') : `Reunión ${REU[sel.tipo].n}`;
     // campo para añadir un punto a un apartado (o a «Otros temas»)
     const entrada = (ap) => {
-      const i = h('input', { type: 'text', class: 'ac-ag-punto', placeholder: ap ? `＋ Punto a tratar en ${ap.texto}… (Enter)` : 'Añadir un tema a tratar… (Enter)', disabled: !editor, 'aria-label': ap ? `Nuevo punto en ${ap.texto}` : 'Nuevo tema' });
-      i.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !i.value.trim()) return;
-        try { const r = await asegurarReunion(sel); temas.push(await api.ins('ac_reunion_temas', { reunion_id: r.id, texto: i.value.trim(), apartado_id: ap ? ap.id : null, orden: todos.length + 1 })); pintar();
-          setTimeout(() => cuerpo.querySelector(`input[aria-label="${i.getAttribute('aria-label')}"]`)?.focus(), 0); } catch (ex) { err(ex); } });
-      return i;
+      const i = h('input', { type: 'text', class: 'ac-ag-punto', placeholder: ap ? `Punto a tratar en ${ap.texto}…` : 'Añadir un tema a tratar…', disabled: !editor, 'aria-label': ap ? `Nuevo punto en ${ap.texto}` : 'Nuevo tema' });
+      // en el móvil el teclado no siempre manda «Enter»: la tecla de acción dice «Hecho» (enterkeyhint) y hay botón ＋
+      let enviando = false;
+      const anadir = async () => {
+        const texto = i.value.trim(); if (!texto) { i.focus(); return; } if (enviando) return; enviando = true;
+        try { const r = await asegurarReunion(sel); temas.push(await api.ins('ac_reunion_temas', { reunion_id: r.id, texto, apartado_id: ap ? ap.id : null, orden: todos.length + 1 })); pintar();
+          setTimeout(() => cuerpo.querySelector(`input[aria-label="${i.getAttribute('aria-label')}"]`)?.focus(), 0); } catch (ex) { err(ex); } finally { enviando = false; }
+      };
+      i.setAttribute('enterkeyhint', 'done'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadir(); } });
+      return h('div', { class: 'ac-ag-punto-f' }, i, editor ? h('button', { class: 'btn small primary ac-ag-punto-b', type: 'button', title: 'Añadir', 'aria-label': ap ? `Añadir punto en ${ap.texto}` : 'Añadir tema', onclick: anadir }, '＋') : null);
     };
     const asigT = (t) => (Array.isArray(t.asignados) && t.asignados.length ? t.asignados : t.asignado_a ? [t.asignado_a] : []);
     const tema = (t) => {

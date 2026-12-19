@@ -346,7 +346,7 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
     lista,
     editor ? h('div', { class: 'fm-gnuevo' }, h('h3', { class: 'sub-titulo' }, '＋ Añadir gasto'), fBus, resBus, chipEnlace,
       h('div', { class: 'fm-gform' }, fConcepto, fProv, fFecha, fImp), h('button', { class: 'btn primary', type: 'button', onclick: anadir }, 'Añadir gasto')) : null);
-  fImp.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
+  fImp.setAttribute('enterkeyhint', 'done'); fImp.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
 }
 
 function elegirVisibles(form, { editor, alCambiar }) {

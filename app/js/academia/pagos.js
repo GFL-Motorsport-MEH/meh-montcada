@@ -173,7 +173,7 @@ export async function renderPagos(view, ctx) {
       if (guardar && inp.value !== '' && !Number.isNaN(v) && v !== Number(c.importe)) { try { await ponImporte([c], v); return; } catch (ex) { toast(ex.message, 'error'); } }
       pintaCelda(a, ci);
     };
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') fin(true); else if (e.key === 'Escape') { e.stopPropagation(); fin(false); } });
+    inp.setAttribute('enterkeyhint', 'done'); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') fin(true); else if (e.key === 'Escape') { e.stopPropagation(); fin(false); } });
     inp.addEventListener('blur', () => fin(true)); inp.addEventListener('mousedown', (e) => e.stopPropagation());
     span.replaceWith(inp); inp.focus(); inp.select();
   }

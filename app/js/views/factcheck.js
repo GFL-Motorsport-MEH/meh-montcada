@@ -94,7 +94,7 @@ async function renderFactcheck(cont, ctx) {
   function celdaManual(periodo, campo, auto) {
     const v = valManual(periodo, campo);
     const input = h('input', { type: 'text', class: 'cell', inputmode: 'decimal', placeholder: auto ? fmtEUR2(auto).replace(/\s?€/, '') : '', value: v == null ? '' : String(v).replace('.', ','), 'aria-label': `${campo} ${periodo}` });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+    input.setAttribute('enterkeyhint', 'done'); input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
     input.addEventListener('blur', async () => {
       const t = input.value.trim();
       const nuevo = t === '' ? null : aNumero(t);

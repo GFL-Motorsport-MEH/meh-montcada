@@ -421,7 +421,7 @@ export async function renderHorarios(view, ctx) {
       const txt = inp.value.trim(); inp.remove();
       if (seguir && txt) nuevoAlumno({ g: hueco ? null : dameGrupo, hueco, d, texto: txt, soloDia: unDia });
     };
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') fin(false); });
+    inp.setAttribute('enterkeyhint', 'done'); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') fin(false); });
     inp.addEventListener('blur', () => fin(true));
     inp.addEventListener('click', (e) => e.stopPropagation());
     li.append(inp); inp.focus();

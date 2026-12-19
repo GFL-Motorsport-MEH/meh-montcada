@@ -439,7 +439,7 @@ async function renderConciliacion(cont, ctx) {
       const campo = (k, label, attrs = {}) => {
         if (!admin) return h('div', { class: 'small' }, `${label}: ${c[k] || '—'}`);
         const i = h('input', { type: 'text', value: c[k] || '', placeholder: label, 'aria-label': `${label} · ${c.nombre}`, class: 'input-cuenta', ...attrs });
-        i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
+        i.setAttribute('enterkeyhint', 'done'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
         i.addEventListener('blur', async () => {
           let v = i.value.trim();
           if (k === 'iban') { if (v && !ibanValido(v)) { toast('El IBAN no es válido.', 'error'); i.value = c.iban || ''; return; } v = v ? formatoIBAN(v) : ''; }

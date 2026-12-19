@@ -76,7 +76,7 @@ async function renderEmpresas(cont, ctx) {
   const campo = (e, c, label, attrs = {}) => {
     const input = h('input', { type: 'text', class: 'cell cell-text', value: e[c] || '', 'aria-label': `${label} · ${e.nombre_comercial}`, ...attrs });
     input.addEventListener('blur', () => guardarCampo(e, c, input));
-    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') input.blur(); if (ev.key === 'Escape') { input.value = e[c] || ''; input.blur(); } });
+    input.setAttribute('enterkeyhint', 'done'); input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') input.blur(); if (ev.key === 'Escape') { input.value = e[c] || ''; input.blur(); } });
     return h('td', { class: 'cell-td' }, input);
   };
 

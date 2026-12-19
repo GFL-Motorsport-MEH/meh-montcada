@@ -127,7 +127,7 @@ async function renderFaltaFact(cont, ctx) {
         h('button', { class: 'btn small', onclick: () => { const v = link.value.trim(); if (v) guardar(x, { link_factura: v }, tr); else link.focus(); } }, 'Guardar'),
         botonSubirFactura({ carpeta: () => curso.nombre, destino: () => carpetaFacturaOD(g, ctx.state.centros.find((c) => c.id === g.centro_id)?.nombre), onSubido: (l) => guardar(x, { link_factura: l }, tr) }),
         h('button', { class: 'btn small', onclick: () => guardar(x, { sin_factura: true }, tr) }, 'Sin factura')));
-    link.addEventListener('keydown', (e) => { if (e.key === 'Enter' && link.value.trim()) guardar(x, { link_factura: link.value.trim() }, tr); });
+    link.setAttribute('enterkeyhint', 'done'); link.addEventListener('keydown', (e) => { if (e.key === 'Enter' && link.value.trim()) guardar(x, { link_factura: link.value.trim() }, tr); });
     return tr;
   }
 

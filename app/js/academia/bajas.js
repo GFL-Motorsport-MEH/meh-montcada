@@ -154,7 +154,7 @@ function abrirMotivos({ recargar }) {
       if (items.some((x) => normalizar(x.valor) === normalizar(v))) { toast('Ya existe ese motivo.', 'error'); return; }
       try { await api.ins('ac_listas', { lista: 'motivo_baja', valor: v, color: nuevoColor.value, orden: items.length + 1 }); hecho = true; pintar(); } catch (ex) { err(ex); }
     };
-    nuevoNombre.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
+    nuevoNombre.setAttribute('enterkeyhint', 'done'); nuevoNombre.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
     clear(cont, h('div', { class: 'lista-ed' }, filas, h('div', { class: 'lista-ed-nueva' }, nuevoColor, nuevoNombre, h('button', { class: 'btn small', type: 'button', onclick: anadir }, 'Añadir'))));
   }
   pintar();

@@ -178,7 +178,7 @@ async function renderLista(view, ctx, conmutador) {
     if (!nueva.value.trim()) return;
     try { await api.ins('ac_tareas', { titulo: nueva.value.trim(), area: nuevaArea.value, vence: nuevaFecha.value || null, ...parcheResp(nuevaResp.value, personas.get(nuevaResp.value.replace(/^u:/, ''))) }); nueva.value = ''; recargar(); } catch (ex) { toast(ex.message, 'error'); }
   }
-  nueva.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
+  nueva.setAttribute('enterkeyhint', 'done'); nueva.addEventListener('keydown', (e) => { if (e.key === 'Enter') crear(); });
 
   // ---- filtros ----
   function filas() {
@@ -213,7 +213,7 @@ async function renderLista(view, ctx, conmutador) {
     const coms = t.comentarios || [];
     const visibles = comTodos.has(t.id) ? coms : coms.slice(-3);
     const caja = h('input', { type: 'text', placeholder: 'Escribe un comentario y pulsa Intro', 'aria-label': 'Comentario' });
-    caja.addEventListener('keydown', (e) => { if (e.key === 'Enter') comentar(t, caja.value); if (e.key === 'Escape') { comAbierto.delete(t.id); pintar(); } });
+    caja.setAttribute('enterkeyhint', 'done'); caja.addEventListener('keydown', (e) => { if (e.key === 'Enter') comentar(t, caja.value); if (e.key === 'Escape') { comAbierto.delete(t.id); pintar(); } });
     const lineasNotas = Math.min(6, Math.max(1, (t.notas || '').split('\n').length));
     return h('div', { class: `ac-tarea${enTablero ? ' ac-tarjeta' : ' ac-trow'} prio${t.prioridad}${t.estado === 'hecha' ? ' hecha' : ''}`, dataset: { id: t.id } },
       h('div', { class: 'ac-t-l1' },

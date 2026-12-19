@@ -387,7 +387,7 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
 
   function celdaTexto(g, campo, { cls = '', lista, formato = (v) => v ?? '', leer = (v) => v.trim() || null, label = campo } = {}) {
     const inp = h('input', { type: 'text', class: 'gc ' + cls, value: formato(g[campo]), 'aria-label': etq(label, g), list: lista, title: formato(g[campo]) || null, spellcheck: 'false' });
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = formato(g[campo]); inp.blur(); } });
+    inp.setAttribute('enterkeyhint', 'done'); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = formato(g[campo]); inp.blur(); } });
     inp.addEventListener('change', async () => {
       const v = leer(inp.value);
       if (v === undefined) { inp.value = formato(g[campo]); return; }

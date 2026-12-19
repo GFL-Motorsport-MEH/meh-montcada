@@ -82,7 +82,7 @@ export async function vistaDatosInteres(ctx, curso, gastos, ingresos) {
   const editNum = (valor, label, onSave, attrs = {}) => {
     if (!admin) return h('span', {}, valor == null ? '—' : String(valor).replace('.', ','));
     const i = h('input', { type: 'text', class: 'cell', inputmode: 'decimal', value: valor == null ? '' : String(valor).replace('.', ','), 'aria-label': label, ...attrs });
-    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
+    i.setAttribute('enterkeyhint', 'done'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
     i.addEventListener('blur', async () => {
       const v = i.value.trim() === '' ? null : aNumero(i.value);
       if (Number.isNaN(v)) { i.classList.add('invalid'); return; }

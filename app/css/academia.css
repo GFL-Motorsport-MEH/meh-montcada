@@ -1217,3 +1217,7 @@ table.data.fm-gtab { min-width: 0; }
 table.data.fm-gtab tbody td { padding: 2px 4px; }
 .merch-coste { color: var(--danger, #dc2626); font-weight: 600; }
 .merch-card .merch-precio { gap: 8px; }
+/* campos «añadir punto / tarea» con botón ＋ (en el móvil el Enter del teclado no siempre llega) */
+.ac-ag-punto-f { display: flex; gap: 6px; align-items: center; }
+.ac-ag-punto-f .ac-ag-punto, .ac-ag-punto-f .ac-tarea-nueva { flex: 1 1 auto; min-width: 0; }
+.ac-ag-punto-b { flex: 0 0 auto; padding: 2px 10px; }

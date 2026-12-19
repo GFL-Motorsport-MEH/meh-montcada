@@ -67,6 +67,21 @@ async function recortarPdf(file, paginas, nombre) {
   } catch { return file; }
 }
 
+// Varias fotos (páginas de una misma factura hechas con la cámara) en un solo PDF, una página por foto
+async function fotosAPdf(canvases, nombre) {
+  const { PDFDocument } = await import(PDFLIB);
+  const doc = await PDFDocument.create();
+  for (const c of canvases) {
+    const k = Math.min(1, 2000 / Math.max(c.width, c.height)); const r = document.createElement('canvas');
+    r.width = Math.round(c.width * k); r.height = Math.round(c.height * k);
+    const x = r.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height); x.drawImage(c, 0, 0, r.width, r.height);
+    const jpg = await new Promise((ok) => r.toBlob(ok, 'image/jpeg', 0.82));
+    const img = await doc.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
+    doc.addPage([img.width, img.height]).drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+  }
+  return new File([await doc.save()], nombre, { type: 'application/pdf' });
+}
+
 async function canvasDePdf(pdf, escala = 2, pagina = 1) {
   const page = await pdf.getPage(pagina);
   const vp = page.getViewport({ scale: escala });
@@ -166,7 +181,7 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
   function inicio() {
     cola = null; lote = null;
     const inputArchivo = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: !!onVarios, hidden: true, 'aria-label': 'Archivos de las facturas', onchange: () => procesarArchivos([...inputArchivo.files]) });
-    const inputFoto = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-label': 'Foto de la factura', onchange: () => procesarArchivos([...inputFoto.files]) });
+    const inputFoto = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-label': 'Foto de la factura', onchange: () => { const f = inputFoto.files[0]; inputFoto.value = ''; if (f) paginasFoto([f]); } });
     const zona = h('div', { class: 'zona-escaner', tabindex: '0', role: 'button', 'aria-label': 'Elegir o arrastrar las facturas', onclick: () => inputArchivo.click(),
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputArchivo.click(); } },
       ondragover: (e) => { e.preventDefault(); zona.classList.add('encima'); }, ondragleave: () => zona.classList.remove('encima'),
@@ -175,6 +190,49 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     clear(cuerpo, zona, h('div', { class: 'escaner-acciones' }, inputArchivo, inputFoto,
       h('button', { class: 'btn', type: 'button', onclick: () => inputArchivo.click() }, 'Elegir archivo'),
       h('button', { class: 'btn solo-movil primary', type: 'button', onclick: () => inputFoto.click() }, 'Hacer foto')));
+  }
+
+  // Fotos con la cámara del móvil: se pueden hacer varias (una por página de la misma factura) antes de leerla.
+  // Con una sola foto se lee como siempre; con varias se juntan en un PDF (una página por foto) y se lee el texto de todas.
+  function paginasFoto(fotos) {
+    const camara = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'aria-label': 'Foto de otra página',
+      onchange: () => { const f = camara.files[0]; camara.value = ''; if (f) paginasFoto([...fotos, f]); } });
+    const urls = fotos.map((f) => URL.createObjectURL(f));
+    const quitar = (i) => { urls.forEach((u) => URL.revokeObjectURL(u)); const r = fotos.filter((_, j) => j !== i); r.length ? paginasFoto(r) : inicio(); };
+    clear(cuerpo, h('div', { class: 'escaner-paginas' },
+      h('strong', {}, fotos.length === 1 ? '1 página' : `${fotos.length} páginas`),
+      h('span', { class: 'muted small' }, ' · si la factura tiene más páginas, haz una foto de cada una'),
+      h('div', { class: 'escaner-pags' }, fotos.map((f, i) => h('figure', { class: 'escaner-pag' }, h('img', { src: urls[i], alt: `Página ${i + 1}` }),
+        h('figcaption', {}, `Pág. ${i + 1}`, h('button', { class: 'ac-x', type: 'button', title: 'Quitar esta página', 'aria-label': `Quitar la página ${i + 1}`, onclick: () => quitar(i) }, '✕'))))),
+      h('div', { class: 'escaner-acciones' }, camara,
+        h('button', { class: 'btn', type: 'button', onclick: () => camara.click() }, '📷 Añadir otra página'),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => { urls.forEach((u) => URL.revokeObjectURL(u)); procesarFotos(fotos); } }, fotos.length === 1 ? 'Leer la factura' : `Leer la factura (${fotos.length} páginas)`),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => { urls.forEach((u) => URL.revokeObjectURL(u)); inicio(); } }, 'Cancelar'))));
+  }
+  async function procesarFotos(fotos) {
+    if (fotos.length === 1) return procesar(fotos[0]);
+    const estado = h('div', { class: 'escaner-estado' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', {}, 'Leyendo las fotos…'));
+    const ponEstado = (t) => { estado.lastChild.textContent = t; };
+    clear(cuerpo, estado);
+    try {
+      const canvases = []; const textos = []; const confs = [];
+      for (const [i, f] of fotos.entries()) {
+        const c = await canvasDeImagen(f); canvases.push(c);
+        const r = await ocr(c, (p) => ponEstado(`Página ${i + 1} de ${fotos.length}: reconociendo el texto (OCR) ${p}%…`));
+        textos.push(r.text); confs.push(r.confidence);
+        if (cerrado) return;
+      }
+      ponEstado('Juntando las páginas en un PDF…');
+      const nombre = `Factura ${hoyISO().slice(2).replace(/-/g, '')} (${fotos.length} págs).pdf`;
+      const pdf = await fotosAPdf(canvases, nombre);
+      await cargaConocidas;
+      if (cerrado) return;
+      await mostrar(pdf, textos.join('\n'), canvases[0], 'ocr', Math.min(...confs));
+    } catch (ex) {
+      if (cerrado) return;
+      clear(cuerpo, h('div', { class: 'banner error' }, 'No se han podido leer las fotos: ', ex.message),
+        h('div', { class: 'escaner-acciones' }, h('button', { class: 'btn', onclick: () => paginasFoto(fotos) }, 'Volver a las fotos'), h('button', { class: 'btn', onclick: inicio }, 'Empezar de nuevo')));
+    }
   }
 
   // varios archivos a la vez: se leen y se revisan de uno en uno, y los gastos se guardan todos al terminar
