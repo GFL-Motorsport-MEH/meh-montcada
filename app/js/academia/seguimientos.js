@@ -130,12 +130,12 @@ export async function abrirSeguimiento(seg, { alumnos, ctx, recargar, alumno = n
       } }, 'Borrar') : h('span'),
       h('div', { class: 'ac-fila' },
         editor ? h('button', { class: 'btn', type: 'button', onclick: async () => {
-          if (!cerrado && !await confirmar({ titulo: 'Cerrar seguimiento', texto: `Se cierra el seguimiento${seg.titulo ? ` «${seg.titulo}»` : ''}${al.id ? ` de ${nombreAlumno(al)}` : ''} y deja de avisar. Se puede reabrir después.`, ok: 'Cerrar seguimiento' })) return;
+          if (!cerrado && !await confirmar({ titulo: 'Archivar seguimiento', texto: `Se archiva el seguimiento${seg.titulo ? ` «${seg.titulo}»` : ''}${al.id ? ` de ${nombreAlumno(al)}` : ''} y deja de avisar. Se puede reabrir después.`, ok: 'Archivar seguimiento' })) return;
           const ok = cerrado
             ? await guardar({ estado: 'abierto', cerrado_at: null, proxima: seg.periodo_valor ? sumarPeriodo(hoyISO(), seg.periodo_valor, seg.periodo_unidad) : null })
             : await guardar({ estado: 'cerrado', cerrado_at: new Date().toISOString(), proxima: null });
           if (ok) pintar();
-        } }, cerrado ? 'Reabrir seguimiento' : 'Cerrar seguimiento') : null,
+        } }, cerrado ? 'Reabrir seguimiento' : 'Archivar seguimiento') : null,
         h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar panel')));
   }
   pintar();
