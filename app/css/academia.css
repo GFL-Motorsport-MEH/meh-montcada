@@ -975,7 +975,7 @@ table.ac-tabla-bajas select.sel-color { max-width: 100%; }
 .ac-tall-chip.boton { cursor: pointer; border-top: 0; border-right: 0; border-bottom: 0; font: inherit; font-size: 12px; }
 .ac-tall-chip.boton:hover { filter: brightness(.95); }
 .ac-tall-modo { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
-.ac-tall-grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
+.ac-tall-grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 10px; }
 .ac-tall-grupo { border-left: 5px solid var(--c); }
 .ac-tall-compra h4 { margin: 8px 0 2px; font-size: 13px; }
 .ac-tall-semana { margin-left: auto; }
@@ -1226,3 +1226,27 @@ table.data.fm-gtab tbody td { padding: 2px 4px; }
 /* calendario por centro: etiqueta del centro cuando se ven los dos a la vez */
 .ac-tag-centro { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; background: #e6eefc; color: #2c4f8f; vertical-align: middle; }
 .ac-tag-centro.comun { background: #ece8f6; color: #5a3f8f; }
+/* Talleres: ficha completa (nombre, fotos, receta, materiales en lista, notas) */
+.ac-tall-nombre { width: 100%; font-size: 15px; font-weight: 600; }
+.ac-tall-fotos { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.ac-tall-foto { position: relative; margin: 0; width: 96px; height: 96px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: var(--surface); }
+.ac-tall-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ac-tall-foto .ac-x { position: absolute; top: 2px; right: 2px; background: rgba(255,255,255,.85); border-radius: 50%; }
+.ac-tall-foto.nueva { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 22px; cursor: pointer; border-style: dashed; color: var(--muted); }
+.ac-tall-foto.nueva small { font-size: 11px; }
+.ac-tall-receta { width: 100%; font: inherit; font-size: 13px; }
+.ac-tall-mats { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ac-tall-mats th { text-align: left; font-size: 11.5px; color: var(--muted); font-weight: 600; padding: 2px 4px; }
+.ac-tall-mats td { padding: 2px 3px; vertical-align: middle; }
+.ac-tall-mats input[type=text], .ac-tall-mats select { width: 100%; font: inherit; font-size: 12.5px; padding: 3px 5px; box-sizing: border-box; }
+.ac-tall-mats tr.comprado input[type=text] { text-decoration: line-through; color: var(--muted); }
+.ac-tall-mats tr.nueva td { padding-top: 6px; }
+.ac-tall-notas li.ac-tall-nota { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px; align-items: start; }
+.ac-tall-notas textarea { width: 100%; font: inherit; font-size: 13px; }
+.ac-tall-notas select { font-size: 12px; max-width: 150px; }
+.ac-tall-alerg ul { margin: 4px 0 0; padding-left: 18px; }
+.ac-tall-al { color: #b45309; font-weight: 700; }
+.ac-tall-alerg-sem { border-left: 5px solid #e08a3c; }
+@media (max-width: 700px) { .ac-tall-mats thead { display: none; } .ac-tall-mats tr { display: grid; grid-template-columns: 24px 80px 1fr; gap: 3px; padding: 4px 0; border-bottom: 1px solid var(--border); } .ac-tall-notas li.ac-tall-nota { grid-template-columns: 1fr auto; } }
+.ac-tall-mats { table-layout: fixed; }
+.ac-tall-mats th:nth-child(1) { width: 24px; } .ac-tall-mats th:nth-child(2) { width: 18%; } .ac-tall-mats th:nth-child(4) { width: 22%; } .ac-tall-mats th:nth-child(5) { width: 21%; } .ac-tall-mats th:nth-child(6) { width: 30px; }

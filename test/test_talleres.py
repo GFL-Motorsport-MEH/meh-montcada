@@ -86,16 +86,62 @@ try:
         page.get_by_role("tab", name="Level 1", exact=True).click(); page.wait_for_timeout(500)
         page.locator(".ac-tall-unidades button.ac-tall-chip").first.click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last
+        # ficha del taller: nombre, nota, materiales en lista (cantidad, material, dónde, tipo, comprado), enlace y foto; todo editable
+        dr.locator("input[aria-label='Nombre del taller']").fill("Finger Paint"); dr.locator("input[aria-label='Nombre del taller']").dispatch_event("change"); page.wait_for_timeout(400)
+        check(any(f["nombre"] == "Finger Paint" and f["edicion"] == 2 and f["nivel"] == 1 and f["unidad"] == "1" for f in db(page, "ac_taller_fichas")), "ficha: nombre del taller guardado (edición + nivel + unidad + taller)")
         dr.locator("summary", has_text="Añadir nota").click(); dr.locator(".ac-tall-add select").first.select_option("cuidado"); dr.locator(".ac-tall-add textarea").fill("Cuidado con la pintura de dedos")
         dr.get_by_role("button", name="Añadir nota").click(); page.wait_for_timeout(400)
-        dr.locator("summary", has_text="Añadir a la lista").click(); dr.locator(".ac-tall-add.fila input[type=text]").first.fill("Cartulinas"); dr.get_by_role("button", name="Añadir", exact=True).click(); page.wait_for_timeout(400)
-        dr.locator(".ac-tall-mat-l input[type=checkbox]").first.check(); page.wait_for_timeout(400)
+        dr.locator("input[aria-label='Cantidad nueva']").fill("10"); dr.locator("input[aria-label='Material nuevo']").fill("Cartulinas"); dr.locator("input[aria-label='Lugar nuevo']").fill("Papelería")
+        dr.locator("button[aria-label='Añadir material']").click(); page.wait_for_timeout(400)
+        fila = dr.locator(".ac-tall-mats tbody tr:not(.nueva)").first
+        fila.locator("input[type=checkbox]").check(); page.wait_for_timeout(400)
+        dr.locator(".ac-tall-mats tbody tr:not(.nueva)").first.locator("input[aria-label='Dónde se compra']").fill("Amazon"); dr.locator(".ac-tall-mats tbody tr:not(.nueva)").first.locator("input[aria-label='Dónde se compra']").dispatch_event("change"); page.wait_for_timeout(400)
         check(any(n["tipo"] == "cuidado" and n["edicion"] == 2 and n["nivel"] == 1 and n["unidad"] == "1" for n in db(page, "ac_taller_notas")), "notas de un taller (unidad + taller + nivel + edición)")
-        check(any(m["material"] == "Cartulinas" and m["edicion"] == 2 for m in db(page, "ac_taller_materiales")) and len(db(page, "ac_taller_compras")) == 1, "lista de la compra del taller y marcar comprado")
+        check(any(m["material"] == "Cartulinas" and m["cantidad"] == "10" and m["lugar"] == "Amazon" and m["edicion"] == 2 for m in db(page, "ac_taller_materiales")) and len(db(page, "ac_taller_compras")) == 1, "materiales en lista con cantidad y lugar (editable) y marcar comprado")
+        dr.locator(".ac-tall-notas textarea").first.fill("Cuidado con la pintura de dedos (bata)"); dr.locator(".ac-tall-notas textarea").first.dispatch_event("change"); page.wait_for_timeout(400)
+        check(any(n["texto"] == "Cuidado con la pintura de dedos (bata)" for n in db(page, "ac_taller_notas")), "las notas se editan")
+        dr.locator("summary", has_text="Añadir enlace").click(); dr.locator("input[aria-label='Enlace']").fill("youtube.com/watch?v=abc"); dr.locator("input[aria-label='Texto del enlace']").fill("Vídeo")
+        dr.locator(".ac-tall-add.fila").get_by_role("button", name="Añadir").click(); page.wait_for_timeout(400)
+        import zlib, struct
+        def _png(w=30, h=20):
+            ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+            raw = b"".join(b"\x00" + b"\xe0\x70\x9a" * w for _ in range(h))
+            return b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
+        fpng = SHOTS.parent / "taller.png"; fpng.write_bytes(_png())
+        dr.locator("input[aria-label='Añadir fotos del taller']").set_input_files(str(fpng)); page.wait_for_timeout(900)
+        fi = next(f for f in db(page, "ac_taller_fichas") if f["nombre"] == "Finger Paint")
+        check(fi["enlaces"] == [{"url": "https://youtube.com/watch?v=abc", "texto": "Vídeo"}] and len(fi["fotos"]) == 1 and dr.locator(".ac-tall-foto img").count() == 1, "enlace y foto (con miniatura)")
+        page.screenshot(path=str(SHOTS / "ac_talleres_ficha.png"), full_page=True)
         dr.get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(400)
-        page.get_by_role("tab", name="📋 Reunión").click(); page.wait_for_timeout(400)
+        # alergias en Cooking: un alumno de Level 3 con alergia, en un grupo Kids que tiene clase el día del taller de cooking
+        coc = sorted([x for x in db(page, "ac_talleres_plan") if x["variante"] == "academia" and x["nivel"] == 3 and x["taller"] == "cooking"], key=lambda x: x["fecha"])[0]
+        dia = _dt.date.fromisoformat(coc["fecha"]).weekday() + 1
+        page.evaluate("""([dia, cid]) => { const d = window.__mock.db;
+          d.ac_alumnos.push({ id: 'alg1', nombre: 'Lucía', apellidos: 'Prueba', estado: 'inscrito', intolerancias: 'Gluten' }, { id: 'alg2', nombre: 'Pau', apellidos: 'Sano', estado: 'inscrito', intolerancias: 'No tiene' });
+          d.ac_grupos.push({ id: 'gk3', curso_id: cid, nombre: 'KIDS L3', modalidad: 'Kids', nivel: 'Level 3', activo: true });
+          d.ac_sesiones.push({ id: 'sk3', grupo_id: 'gk3', dia, hora_inicio: '17:00', hora_fin: '18:00' });
+          d.ac_alumno_grupo.push({ id: 'ag1', grupo_id: 'gk3', alumno_id: 'alg1', fecha_alta: '2020-01-01', fecha_baja: null, dias: null }, { id: 'ag2', grupo_id: 'gk3', alumno_id: 'alg2', fecha_alta: '2020-01-01', fecha_baja: null, dias: null }); }""", [dia, coc["curso_id"]])
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        page.get_by_role("tab", name="Calendario", exact=True).click() if page.get_by_role("tab", name="Calendario", exact=True).count() else None
+        page.get_by_role("tab", name="🎨 Talleres").click(); page.wait_for_timeout(800)
+        page.get_by_role("tab", name="Level 3", exact=True).click(); page.wait_for_timeout(500)
+        cel = page.locator(f".ac-tall-d[data-fecha='{coc['fecha']}']")
+        check(cel.locator(".ac-tall-al").count() == 1, "el día de Cooking con alergias se marca con ⚠")
+        cel.click(); page.wait_for_timeout(500)
+        dr = page.locator(".drawer").last
+        txt = dr.locator(".ac-tall-alerg").inner_text()
+        check("Lucía Prueba (Gluten)" in txt and "Pau" not in txt and dr.locator(".ac-tall-receta").count() == 1, "ficha de Cooking: alergias de los alumnos de ese día (sin «No tiene») y receta")
+        dr.locator(".ac-tall-receta").fill("Ingredientes:\n- 2 huevos"); dr.locator(".ac-tall-receta").dispatch_event("change"); page.wait_for_timeout(400)
+        check(any(f.get("receta") == "Ingredientes:\n- 2 huevos" and f["taller"] == "cooking" for f in db(page, "ac_taller_fichas")), "la receta se guarda")
+        dr.get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(400)
+        lunC = _dt.date.fromisoformat(coc["fecha"]) - _dt.timedelta(days=_dt.date.fromisoformat(coc["fecha"]).weekday())
+        page.get_by_role("tab", name="📋 Semana").click(); page.wait_for_timeout(400)
+        page.locator(".ac-tall-reunion input[type=date]").fill(lunC.isoformat()); page.locator(".ac-tall-reunion input[type=date]").dispatch_event("change"); page.wait_for_timeout(500)
+        check("Lucía Prueba (Gluten)" in page.locator(".ac-tall-alerg-sem").inner_text(), "vista semanal: alergias de Cooking de la semana")
+        page.screenshot(path=str(SHOTS / "ac_talleres_semana.png"), full_page=True)
+        page.get_by_role("tab", name="📋 Semana").click(); page.wait_for_timeout(400)
         page.locator(".ac-tall-reunion input[type=date]").fill(lun.isoformat()); page.locator(".ac-tall-reunion input[type=date]").dispatch_event("change"); page.wait_for_timeout(500)
-        check(page.locator(".ac-tall-grupo").count() == 10 and "Cartulinas" in page.locator(".ac-tall-compra").inner_text(), "reunión: los talleres de la semana elegida con notas y lista de la compra")
+        check(page.locator(".ac-tall-grupo").count() == 10 and "Cartulinas" in page.locator(".ac-tall-compra").inner_text(), "semana: los talleres de la semana elegida con su ficha y la lista de la compra")
         page.screenshot(path=str(SHOTS / "ac_talleres_reunion.png"), full_page=True)
         page.get_by_role("tab", name="Level 2", exact=True).click(); page.wait_for_timeout(500)
         f2 = (lun + _dt.timedelta(days=21)).isoformat()
