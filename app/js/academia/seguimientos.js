@@ -26,7 +26,7 @@ export const tocaRevisar = (s, hoy = hoyISO()) => s.estado === 'abierto' && !!s.
 
 // pastilla de la próxima revisión
 export function pillProxima(s) {
-  if (s.estado === 'cerrado') return pill('Cerrado', 'off');
+  if (s.estado === 'cerrado') return pill('Archivado', 'off');
   if (!s.proxima) return h('span', { class: 'muted' }, '—');
   return pill(`${tocaRevisar(s) ? '⏰ Toca revisar · ' : ''}${fmtFecha(s.proxima)}`, tocaRevisar(s) ? 'warn' : 'ok');
 }
@@ -113,7 +113,7 @@ export async function abrirSeguimiento(seg, { alumnos, ctx, recargar, alumno = n
     clear(cuerpo,
       h('div', { class: 'form-section' },
         campo('Motivo', titulo, { full: true }), campo('Responsable del seguimiento', resp),
-        campo('Estado', h('div', {}, pill(cerrado ? 'Cerrado' : 'Abierto', cerrado ? 'off' : 'ok'), ' ', seg.ultima_revision ? h('span', { class: 'muted small' }, `última revisión ${fmtFecha(seg.ultima_revision)}`) : null)),
+        campo('Estado', h('div', {}, pill(cerrado ? 'Archivado' : 'Abierto', cerrado ? 'off' : 'ok'), ' ', seg.ultima_revision ? h('span', { class: 'muted small' }, `última revisión ${fmtFecha(seg.ultima_revision)}`) : null)),
         campo('Repetir cada', h('span', { class: 'ac-fila' }, n, unidad)), campo('Próxima revisión', prox),
         h('div', { class: 'full' }, aviso)),
       h('div', { class: 'form-section' }, h('h3', {}, `Comentarios (${coment.length})`),
@@ -131,12 +131,12 @@ export async function abrirSeguimiento(seg, { alumnos, ctx, recargar, alumno = n
       } }, 'Borrar') : h('span'),
       h('div', { class: 'ac-fila' },
         editor ? h('button', { class: 'btn', type: 'button', onclick: async () => {
-          if (!cerrado && !await confirmar({ titulo: 'Archivar seguimiento', texto: `Se archiva el seguimiento${seg.titulo ? ` «${seg.titulo}»` : ''}${al.id ? ` de ${nombreAlumno(al)}` : ''} y deja de avisar. Se puede reabrir después.`, ok: 'Archivar seguimiento' })) return;
+          if (!cerrado && !await confirmar({ titulo: 'Archivar seguimiento', texto: `Se archiva el seguimiento${seg.titulo ? ` «${seg.titulo}»` : ''}${al.id ? ` de ${nombreAlumno(al)}` : ''} y deja de avisar. Se puede desarchivar después.`, ok: 'Archivar seguimiento' })) return;
           const ok = cerrado
             ? await guardar({ estado: 'abierto', cerrado_at: null, proxima: seg.periodo_valor ? sumarPeriodo(hoyISO(), seg.periodo_valor, seg.periodo_unidad) : null })
             : await guardar({ estado: 'cerrado', cerrado_at: new Date().toISOString(), proxima: null });
           if (ok) pintar();
-        } }, cerrado ? 'Reabrir seguimiento' : 'Archivar seguimiento') : null,
+        } }, cerrado ? 'Desarchivar seguimiento' : 'Archivar seguimiento') : null,
         h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cerrar panel')));
   }
   pintar();

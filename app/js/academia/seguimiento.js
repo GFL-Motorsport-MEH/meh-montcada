@@ -25,7 +25,7 @@ export async function renderSeguimiento(view, ctx) {
     h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(vista === k), onclick: () => { vista = k; guardarV('seguimiento.vista', k); seg.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-selected', String(b.textContent === l))); f.q = ''; f.arch = ''; pintar(); } }, l)));
   const buscar = vincular(f, 'q', h('input', { type: 'search', placeholder: 'Buscar…', oninput: (e) => { f.q = e.target.value; pintarLista(); } }));
   const aviso = crearAviso({
-    obtener: () => (vista === 'contactos' ? [['Búsqueda', busqueda(f.q)], ['Situación', f.sit.split('|').filter(Boolean).join(', ')], ['Cómo nos conoció', f.con.split('|').filter(Boolean).map((v) => (v === '∅' ? 'sin indicar' : v)).join(', ')], ['Archivados', f.arch === 'si' ? 'solo archivados' : f.arch === 'todos' ? 'activos y archivados' : '']] : [['Búsqueda', busqueda(f.q)], ['Estado', f.arch === 'si' ? 'solo cerrados' : f.arch === 'todos' ? 'abiertos y cerrados' : '']]),
+    obtener: () => (vista === 'contactos' ? [['Búsqueda', busqueda(f.q)], ['Situación', f.sit.split('|').filter(Boolean).join(', ')], ['Cómo nos conoció', f.con.split('|').filter(Boolean).map((v) => (v === '∅' ? 'sin indicar' : v)).join(', ')], ['Archivados', f.arch === 'si' ? 'solo archivados' : f.arch === 'todos' ? 'activos y archivados' : '']] : [['Búsqueda', busqueda(f.q)], ['Estado', f.arch === 'si' ? 'solo archivados' : f.arch === 'todos' ? 'abiertos y archivados' : '']]),
     limpiar: () => { f.q = ''; f.sit = ''; f.con = ''; f.tipo = ''; f.arch = ''; pintar(); },
   });
   escuchar(f, () => aviso.actualizar());
@@ -102,7 +102,7 @@ export async function renderSeguimiento(view, ctx) {
       multiColor(ls.situacion_contacto, f.sit, { etiqueta: 'Situación', onchange: (v) => { f.sit = v; pintarLista(); } }),
       multiColor(ls.como_conocio, f.con, { etiqueta: 'Cómo nos conoció', sinIndicar: '— sin indicar —', onchange: (v) => { f.con = v; pintarLista(); } }),
       sel([['', 'Contactos activos'], ['si', 'Solo archivados'], ['todos', 'Activos y archivados']], f.arch, { onchange: (e) => { f.arch = e.target.value; pintarLista(); } }),
-    ] : [sel([['', 'Seguimientos abiertos'], ['si', 'Solo cerrados'], ['todos', 'Abiertos y cerrados']], f.arch, { onchange: (e) => { f.arch = e.target.value; pintarLista(); } })]);
+    ] : [sel([['', 'Seguimientos abiertos'], ['si', 'Solo archivados'], ['todos', 'Abiertos y archivados']], f.arch, { onchange: (e) => { f.arch = e.target.value; pintarLista(); } })]);
     pintarLista();
   }
   const nuevo = editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => (vista === 'contactos' ? abrirContacto(null, { ls, alumnos, ctx, recargar }) : abrirSeguimiento(null, { alumnos, ctx, recargar })) }, '+ Nuevo') : null;
