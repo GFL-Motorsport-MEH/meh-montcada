@@ -155,11 +155,14 @@ export async function renderAlumnos(view, ctx) {
   const hayHermanos = alumnos.some((a) => esActivo(a) && fam.resumen(a.id, descPor).activos >= 2);
   const btnEditar = editaAl ? h('button', { class: 'btn small', type: 'button', 'aria-pressed': 'false', title: 'Cambiar los datos directamente en la tabla', onclick: (ev) => { f.editar = !f.editar; ev.currentTarget.setAttribute('aria-pressed', String(f.editar)); ev.currentTarget.classList.toggle('primary', f.editar); ev.currentTarget.textContent = f.editar ? '✓ Terminar edición' : '✎ Editar en tabla'; pintar(); } }, '✎ Editar en tabla') : null;
   // Resumen del curso: matriculados hoy frente a las matrículas del curso y sus bajas
+  // sin permiso para leer las inscripciones (llevan cuotas) o las bajas, los números salen de 0185 (solo alumno y fecha, sin importes)
+  const leeInsc = ctx.ve('ac_pagos') || ctx.ve('ac_remesas'); const leeBajas = ctx.ve('ac_bajas') || ctx.ve('ac_resumen');
+  const [matrR, bajasR] = await Promise.all([leeInsc ? insc : api.matriculasCurso(curso.id).catch(() => insc), leeBajas ? bajasTodas : api.bajasFechas().catch(() => bajasTodas)]);
   const alPor = new Map(alumnos.map((x) => [x.id, x]));
-  const delCurso = insc.map((i) => alPor.get(i.alumno_id)).filter(Boolean);
+  const delCurso = matrR.map((i) => alPor.get(i.alumno_id)).filter(Boolean);
   const nEstado = (e) => delCurso.filter((x) => x.estado === e).length;
   const matriculados = nEstado('inscrito'), prematr = nEstado('prematricula'), bajasEstado = nEstado('baja'), antiguos = nEstado('antiguo');
-  const bajasCurso = bajasTodas.filter((b) => (!curso.fecha_inicio || b.fecha_baja >= curso.fecha_inicio) && (!curso.fecha_fin || b.fecha_baja <= curso.fecha_fin));
+  const bajasCurso = bajasR.filter((b) => (!curso.fecha_inicio || b.fecha_baja >= curso.fecha_inicio) && (!curso.fecha_fin || b.fecha_baja <= curso.fecha_fin));
   const matriculas = delCurso.length;
   const sinRegistro = bajasEstado - bajasCurso.length; // alumnos en estado «baja» sin su baja registrada (o al revés)
   const kpi = (l, v, sub, cls = '') => h('div', { class: `card kpi ${cls}` }, h('div', { class: 'label' }, l), h('div', { class: 'value' }, v), sub ? h('div', { class: 'sub' }, sub) : null);

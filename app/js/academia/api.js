@@ -375,3 +375,8 @@ export async function buscarGastos(texto) {
   if (error) throw new Error(traducirError(error));
   return data || [];
 }
+
+// Resumen de Alumnos para quien no puede leer ac_inscripciones (cuotas) ni ac_bajas: solo qué alumnos están matriculados
+// en el curso y las fechas de baja (0185), para contar matriculados, matrículas, bajas y el cuadre.
+export const matriculasCurso = (curso) => memo('matr' + curso, async () => delCentro(chk(await supabase.rpc('ac_matriculas_curso', { p_curso: curso }))));
+export const bajasFechas = () => memo('bajasf', async () => delCentro(chk(await supabase.rpc('ac_bajas_fechas'))));

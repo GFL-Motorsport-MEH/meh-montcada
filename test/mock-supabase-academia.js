@@ -207,6 +207,8 @@ export function createClient() {
         const row = { id: 'id-' + (nextId++), profile_id: session?.user?.id, fecha: args.p_fecha, hora_inicio: args.p_ini + ':00', hora_fin: args.p_fin + ':00', tipo: args.p_tipo, motivo: args.p_motivo, created_at: new Date().toISOString() };
         db.tr_fichajes.push(row); return { data: row, error: null };
       }
+      if (fn === 'ac_matriculas_curso') return { data: db.ac_inscripciones.filter((i) => i.curso_id === args.p_curso).map((i) => ({ alumno_id: i.alumno_id })), error: null };
+      if (fn === 'ac_bajas_fechas') return { data: db.ac_bajas.map((b) => ({ alumno_id: b.alumno_id, fecha_baja: b.fecha_baja })), error: null };
       if (fn === 'equipo_tareas') return { data: db.profiles.map((x) => ({ id: x.id, nombre: x.nombre, email: x.email, rol: x.rol, siglas: x.siglas, centro_id: x.centro_id || null })), error: null };
       return { data: null, error: { message: 'función desconocida' } };
     },
