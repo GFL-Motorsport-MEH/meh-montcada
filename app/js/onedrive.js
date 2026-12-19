@@ -90,3 +90,19 @@ export async function mapear(reiniciar, progreso) {
   }
   throw new Error('El recorrido es muy largo; vuelve a pulsar para continuar donde se quedó.');
 }
+
+// Programaciones y recursos (OneDrive\MEH\1. Gestion Academica\1. Programaciones & recursos). Se navega por identificador de carpeta ('' = raíz).
+export const progListar = (carpeta) => invocar({ accion: 'prog_listar', carpeta: carpeta || '' });
+export const progBuscar = (carpeta, q) => invocar({ accion: 'prog_buscar', carpeta: carpeta || '', q }).then((r) => r.items || []);
+export const progRuta = (carpeta) => invocar({ accion: 'prog_ruta', carpeta }).then((r) => r.migas || []);
+export const progEnlace = (item) => invocar({ accion: 'prog_enlace', item });
+export const progCarpeta = (carpeta, nombre) => invocar({ accion: 'prog_carpeta', carpeta: carpeta || '', nombre });
+export async function progSubir(carpeta, file) {
+  const f = new FormData();
+  f.append('accion', 'prog_subir'); f.append('carpeta', carpeta || ''); f.append('file', file, file.name);
+  const { data, error } = await supabase.functions.invoke('onedrive', { body: f });
+  let det = data;
+  if (error) { try { det = await error.context.json(); } catch { det = { error: error.message }; } }
+  if (!det || det.error) throw new Error(det?.error || 'No se ha podido subir a OneDrive.');
+  return det;
+}

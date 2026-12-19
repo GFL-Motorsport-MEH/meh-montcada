@@ -1293,3 +1293,63 @@ table.data.fm-gtab tbody td { padding: 2px 4px; }
 .ac-ag-gp.pas { opacity: .55; }
 .ac-ag-diap .ac-ag-punto { margin-left: 0; width: 100%; }
 .ac-ag-list .ac-ag-list { border: 0; padding: 0; background: none; }
+
+/* ---- Programaciones y recursos (carpetas de OneDrive) ---- */
+.prog-barra { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 4px 0 6px; }
+.prog-migas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.prog-miga { border: 1px solid var(--border); background: color-mix(in oklab, var(--c, #cfd7e0) 35%, var(--surface)); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13.5px; cursor: pointer; color: inherit; }
+.prog-miga:hover { background: color-mix(in oklab, var(--c, #cfd7e0) 60%, var(--surface)); }
+.prog-miga.actual { font-weight: 700; cursor: default; background: color-mix(in oklab, var(--c, #cfd7e0) 70%, var(--surface)); }
+.prog-sep { color: var(--muted, #888); }
+.prog-herr { display: flex; gap: 6px; align-items: center; }
+.prog-buscar { min-width: 230px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
+.prog-estado { min-height: 18px; margin-bottom: 4px; }
+.prog-zona { min-height: 240px; border-radius: 12px; transition: background .15s, outline-color .15s; outline: 2px dashed transparent; outline-offset: 4px; }
+.prog-zona.soltar { outline-color: var(--accent, #2563eb); background: color-mix(in oklab, var(--accent, #2563eb) 6%, transparent); }
+.prog-cargando { display: flex; gap: 8px; align-items: center; padding: 30px; color: var(--muted, #888); }
+.prog-sec { font-size: 14px; margin: 16px 0 8px; font-weight: 700; }
+.prog-rejilla { display: grid; gap: 12px; }
+.prog-rejilla.carpetas { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.prog-rejilla.carpetas.principales { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; margin-top: 8px; }
+.prog-rejilla.archivos { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.prog-carpeta { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: 1px solid color-mix(in oklab, var(--c) 70%, var(--border)); border-radius: 12px; padding: 12px 14px; cursor: pointer; font: inherit; color: inherit;
+  background: color-mix(in oklab, var(--c) 30%, var(--surface)); transition: transform .12s, box-shadow .12s, background .12s; position: relative; overflow: hidden; }
+.prog-carpeta:hover, .prog-carpeta:focus-visible { transform: translateY(-2px); box-shadow: 0 6px 16px rgb(0 0 0 / .1); background: color-mix(in oklab, var(--c) 50%, var(--surface)); }
+.prog-carpeta .prog-c-ico { font-size: 22px; line-height: 1; }
+.prog-carpeta .prog-c-nombre { font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
+.prog-carpeta .prog-c-sub { font-size: 12px; opacity: .7; }
+.prog-carpeta.grande { min-height: 130px; padding: 18px; justify-content: flex-end; border-width: 0; background: linear-gradient(150deg, color-mix(in oklab, var(--c) 85%, var(--surface)), color-mix(in oklab, var(--c) 45%, var(--surface))); }
+.prog-carpeta.grande .prog-c-ico { font-size: 42px; position: absolute; top: 14px; right: 16px; opacity: .95; }
+.prog-carpeta.grande .prog-c-nombre { font-size: 17px; font-weight: 750; letter-spacing: .2px; }
+.prog-archivo { display: grid; grid-template-rows: auto 1fr auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; transition: box-shadow .12s, transform .12s; }
+.prog-archivo:hover { box-shadow: 0 6px 16px rgb(0 0 0 / .08); transform: translateY(-1px); }
+.prog-a-vista { position: relative; height: 108px; display: grid; place-items: center; background: color-mix(in oklab, var(--t) 12%, var(--surface-2)); border-bottom: 3px solid var(--t); }
+.prog-a-vista img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.prog-a-ico { font-size: 40px; }
+.prog-a-info { padding: 9px 11px 4px; min-width: 0; }
+.prog-a-nombre { font-weight: 600; font-size: 13.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.prog-a-meta { font-size: 12px; color: var(--muted, #777); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.prog-tipo { color: var(--t); font-weight: 700; }
+.prog-subido { background: color-mix(in oklab, #16a34a 14%, var(--surface)); color: #15803d; border-radius: 999px; padding: 0 7px; font-size: 11.5px; font-weight: 600; }
+.prog-a-acc { display: flex; justify-content: flex-end; gap: 6px; padding: 6px 10px 10px; }
+.prog-a-audio:empty { display: none; }
+.prog-a-audio { padding: 0 10px 10px; }
+.prog-audio { width: 100%; height: 34px; }
+.prog-lista { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.prog-lista th { text-align: left; font-size: 12px; color: var(--muted, #777); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.prog-lista td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.prog-lista .num { text-align: right; }
+.prog-lista tr.prog-fila-c { cursor: pointer; }
+.prog-lista tr.prog-fila-c:hover { background: var(--surface-2); }
+.prog-l-ico { width: 28px; font-size: 18px; text-align: center; }
+.prog-l-nombre { font-weight: 550; margin-right: 6px; }
+.prog-recientes { margin-top: 22px; }
+.prog-recientes ul { list-style: none; margin: 0; padding: 0; }
+.prog-recientes li { padding: 5px 0; border-bottom: 1px dashed var(--border); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.prog-recientes li:last-child { border-bottom: 0; }
+.prog-r-nombre { font-weight: 600; }
+.prog-res-tit { display: flex; gap: 10px; align-items: center; justify-content: space-between; font-weight: 600; margin: 6px 0; }
+.prog-error { border-left: 4px solid #d64541; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.prog-vacia { text-align: center; padding: 34px; font-size: 15px; }
+.prog-conf-lista { margin: 6px 0; padding-left: 18px; max-height: 220px; overflow: auto; }
+@media (max-width: 640px) { .prog-buscar { min-width: 0; flex: 1; } .prog-herr { width: 100%; } .prog-rejilla.archivos, .prog-rejilla.carpetas, .prog-rejilla.carpetas.principales { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }

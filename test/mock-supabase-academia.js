@@ -66,6 +66,7 @@ class Q {
   }
   in(c, vs) { this.f.push((r) => vs.includes(r[c])); return this; }
   order(c, o = {}) { this.orders.push([c, o.ascending !== false]); return this; }
+  limit(n) { this.rng = [0, n - 1]; return this; }
   range(a, b) { this.rng = [a, b]; return this; }
   maybeSingle() { this.single_ = 'maybe'; return this; }
   single() { this.single_ = 'one'; return this; }
@@ -142,6 +143,20 @@ export function createClient() {
         const ps = db.profiles;
         if (fn === 'onedrive') {
           if (body?.accion === 'estado') return { data: { conectado: true, cuenta: 'prueba@example.com', carpeta: 'MEH Web' }, error: null };
+          // Programaciones: árbol de prueba (carpeta '' = raíz)
+          const PT = window.__PROG || (window.__PROG = {
+            '': [{ id: 'c-kids', nombre: 'KIDS', carpeta: true, hijos: 2 }, { id: 'c-babies', nombre: 'BABIES', carpeta: true, hijos: 0 }, { id: 'c-songs', nombre: 'SONGS MEH', carpeta: true, hijos: 1 }],
+            'c-kids': [{ id: 'c-2627', nombre: '26-27', carpeta: true, hijos: 1 }, { id: 'f-rut', nombre: 'Rutinas Kids.pdf', carpeta: false, tamano: 2048000, modificado: '2026-10-01T10:00:00Z' }],
+            'c-2627': [{ id: 'f-l1', nombre: 'L1 Unit 1.pptx', carpeta: false, tamano: 5242880, modificado: '2026-11-02T10:00:00Z' }],
+            'c-babies': [], 'c-songs': [{ id: 'f-song', nombre: 'Hello song.mp3', carpeta: false, tamano: 3145728, modificado: '2026-09-15T10:00:00Z' }],
+          });
+          const padres = { 'c-kids': [], 'c-babies': [], 'c-songs': [], 'c-2627': [{ id: 'c-kids', nombre: 'KIDS' }] };
+          if (body?.accion === 'prog_listar') return { data: { carpeta: body.carpeta, items: PT[body.carpeta || ''] || [] }, error: null };
+          if (body?.accion === 'prog_buscar') { const q = String(body.q).toLowerCase(); const out = []; for (const [k, v] of Object.entries(PT)) for (const x of v) if (x.nombre.toLowerCase().includes(q)) out.push({ ...x, en: k === '' ? '' : k === 'c-2627' ? 'KIDS/26-27' : (PT[''].find((c) => c.id === k) || {}).nombre }); return { data: { items: out }, error: null }; }
+          if (body?.accion === 'prog_ruta') { const n = Object.values(PT).flat().find((x) => x.id === body.carpeta); return { data: { migas: [...(padres[body.carpeta] || []), { id: body.carpeta, nombre: n?.nombre || '?' }] }, error: null }; }
+          if (body?.accion === 'prog_enlace') { (window.__mock.progDescargas = window.__mock.progDescargas || []).push(body.item); return { data: { url: 'about:blank#prog', nombre: 'x' }, error: null }; }
+          if (body?.accion === 'prog_carpeta') { const k = body.carpeta || ''; PT[k] = PT[k] || []; const id = 'c-n' + Date.now(); PT[k].push({ id, nombre: body.nombre, carpeta: true, hijos: 0 }); PT[id] = []; return { data: { id, nombre: body.nombre }, error: null }; }
+          if (typeof FormData !== 'undefined' && body instanceof FormData && body.get('accion') === 'prog_subir') { const k = body.get('carpeta') || ''; const f = body.get('file'); PT[k] = PT[k] || []; const id = 'f-n' + Date.now(); PT[k].push({ id, nombre: f.name, carpeta: false, tamano: f.size, modificado: new Date().toISOString() }); (db.ac_prog_subidas = db.ac_prog_subidas || []).push({ id: 's' + id, od_id: id, nombre: f.name, carpeta: k, carpeta_od: k, tamano: f.size, subido_por: (db.profiles[0] || {}).id, created_at: new Date().toISOString() }); return { data: { id, nombre: f.name }, error: null }; }
           if (body?.accion === 'fichas_listar') return { data: { carpetas: window.__FICHAS || [] }, error: null };
           if (body?.accion === 'enlace') return { data: { url: 'about:blank#od', nombre: 'ficha.pdf' }, error: null };
           if (typeof FormData !== 'undefined' && body instanceof FormData && body.get('accion') === 'subir') { window.__mock.odSubidas = (window.__mock.odSubidas || []).concat([body.get('carpeta')]); return { data: { id: 'od-sub-' + Date.now(), nombre: 'x.pdf' }, error: null }; }

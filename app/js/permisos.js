@@ -23,7 +23,7 @@ export const GRUPOS_PERMISOS = [
     { k: 'ac_reuniones', t: 'Reuniones de Coordinación y otras (en la Agenda)', tipo: 'todo' },
     { k: 'ac_biblioteca', t: 'Stocks (biblioteca, mascotas y merchandising)', tipo: 'todo' },
     { k: 'ac_documentos', t: 'Protocolos', tipo: 'todo' },
-    { k: 'ac_programaciones', t: 'Programaciones (talleres, intensivos y cursos)', tipo: 'todo' },
+    { k: 'ac_programaciones', t: 'Programaciones y recursos (carpetas de OneDrive: ver, descargar y subir archivos; editar = crear carpetas)', tipo: 'todo' },
     { k: 'ac_formularios', t: 'Formularios (respuestas de las familias y su procesado)', tipo: 'todo' },
   ] },
   { grupo: 'Teachers (portal de las profesoras y el equipo)', items: [

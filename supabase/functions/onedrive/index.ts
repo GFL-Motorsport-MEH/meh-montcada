@@ -12,6 +12,9 @@
 //   renombrar_factura (item, nombre) -> renombra un archivo de Facturas & Nominas
 //   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
 //   fichas_listar (carpeta:'1. MEH Montcada') -> archivos de «MEH\1. Gestion Academica\<carpeta>\Fichas de Inscripcion\<AAAA-AA>» (solo lectura; el enlace se pide con «enlace» sobre ac_alumno_docs)
+//   prog_listar (carpeta id) / prog_buscar (carpeta, q) / prog_ruta (carpeta) / prog_enlace (item) -> carpeta «MEH/1. Gestion Academica/1. Programaciones & recursos» (permiso ac_programaciones: ver)
+//   prog_subir (multipart: carpeta, file) -> sube SIN sobrescribir (si el nombre existe, OneDrive lo renombra) y apunta la subida en ac_prog_subidas (basta con ver)
+//   prog_carpeta (carpeta, nombre) -> crea una carpeta (permiso ac_programaciones: editar). Nada se borra ni se renombra desde la web.
 //   explorar (solo desde el servidor, cabecera x-avisos-secreto; ruta dentro de «MEH/», profundidad 1-4) -> { lista } solo lectura
 // GET ?code&state: vuelta de Microsoft tras autorizar (sin sesión; el «state» va firmado y caduca a los 10 min).
 // Secretos: MS_CLIENT_ID, MS_CLIENT_SECRET. Opcional: ONEDRIVE_CARPETA (por defecto «MEH Web»), ONEDRIVE_FACTURAS (por defecto «MEH/0. Gestoria/Facturas & Nominas»).
@@ -38,6 +41,9 @@ const TABLAS: Record<string, string> = { ac_portal_docs: 'ruta', gastos: 'link_f
 // fichas de inscripción de los alumnos: carpeta que ya existe en el OneDrive de la persona (solo se lista)
 const GESTION = 'MEH/1. Gestion Academica';
 const FICHAS = 'Fichas de Inscripcion';
+// programaciones y recursos de las profesoras: carpeta que ya existe en el OneDrive de la persona
+const PROG = Deno.env.get('ONEDRIVE_PROGRAMACIONES') || 'MEH/1. Gestion Academica/1. Programaciones & recursos';
+const PROG_MAX = 50 * 1024 * 1024;
 
 const cors = (req: Request) => {
   const o = req.headers.get('origin') || '';
@@ -298,6 +304,90 @@ Deno.serve(async (req) => {
         } catch (e) { resultados.push({ id, ok: false, error: (e as Error).message }); }
       }
       return json({ resultados });
+    }
+    // ---- programaciones y recursos (solo dentro de PROG; se navega por identificador de carpeta) ----
+    if (String(accion || '').startsWith('prog_')) {
+      const { data: ve } = await usuario.rpc('perm_ve', { p: 'ac_programaciones' });
+      if (ve !== true) return json({ error: 'No tienes permiso para ver Programaciones.' }, 403);
+      const RAIZ_PROG = '/drive/root:/' + PROG;
+      // ruta de la carpeta padre relativa a PROG ('' = la raíz), o null si está fuera
+      const rel = (pr: any) => { let p = String(pr?.path || ''); try { p = decodeURIComponent(p); } catch { /* sin codificar */ } if (p === RAIZ_PROG) return ''; if (p.startsWith(RAIZ_PROG + '/')) return p.slice(RAIZ_PROG.length + 1); return null; };
+      const forma = (x: any) => ({ id: x.id, nombre: x.name, carpeta: !!x.folder, hijos: x.folder?.childCount ?? null, tamano: x.size ?? null, modificado: x.lastModifiedDateTime || null, mime: x.file?.mimeType || null, miniatura: x.thumbnails?.[0]?.medium?.url || null });
+      const oculto = (n: string) => /^(\.ds_store|thumbs\.db|desktop\.ini|icon\r?)$/i.test(n) || n.startsWith('~$') || n.startsWith('._');
+      const hijos = async (dir: string, conMini: boolean) => {
+        const sel = '$top=200&$select=id,name,size,folder,file,lastModifiedDateTime' + (conMini ? '&$expand=thumbnails' : '');
+        const out: any[] = []; let url: string | null = `/me/drive/${dir}/children?${sel}`;
+        for (let i = 0; i < 10 && url; i++) { const j = await (await graph(url)).json(); out.push(...(j.value || [])); url = j['@odata.nextLink'] ? String(j['@odata.nextLink']).replace(GRAPH, '') : null; }
+        return out;
+      };
+      let raizId = '';
+      const idRaiz = async () => raizId || (raizId = (await (await graph(`/me/drive/root:/${ruta(...PROG.split('/'))}?select=id`)).json()).id);
+      // comprueba que un elemento (archivo o carpeta) está dentro de PROG; devuelve el elemento y la ruta de su carpeta
+      const dentro = async (id: string) => {
+        if (!/^[\w!\-]+$/.test(id)) throw new Error('Identificador no válido.');
+        const f = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=id,name,size,file,folder,parentReference`)).json();
+        if (f.id === await idRaiz()) return { f, ruta: '', raiz: true };
+        const r = rel(f.parentReference); if (r === null) throw new Error('Eso no está en Programaciones.');
+        return { f, ruta: r ? r + '/' + f.name : f.name, raiz: false };
+      };
+      const carpetaDe = async (id: unknown) => { const v = String(id || ''); if (!v) return { id: await idRaiz(), ruta: '' }; const d = await dentro(v); if (!d.f.folder) throw new Error('No es una carpeta.'); return { id: d.f.id, ruta: d.ruta }; };
+      const nombreSeguro = (n: string, max: number) => String(n || '').replace(/[\\/:*?"<>|#%]+/g, '_').replace(/^[.\s]+/, '').trim().slice(0, max);
+
+      if (accion === 'prog_listar') {
+        const c = await carpetaDe(body.carpeta);
+        let lista: any[];
+        try { lista = await hijos(`items/${encodeURIComponent(c.id)}`, true); } catch { lista = await hijos(`items/${encodeURIComponent(c.id)}`, false); }
+        return json({ carpeta: c.id, ruta: c.ruta, items: lista.filter((x) => !oculto(x.name)).map(forma) });
+      }
+      if (accion === 'prog_buscar') {
+        const c = await carpetaDe(body.carpeta);
+        const q = String(body.q || '').trim().slice(0, 80);
+        if (q.length < 2) return json({ items: [] });
+        const j = await (await graph(`/me/drive/items/${encodeURIComponent(c.id)}/search(q='${encodeURIComponent(q.replace(/'/g, "''"))}')?$top=80&$select=id,name,size,folder,file,lastModifiedDateTime,parentReference`)).json();
+        const items: any[] = [];
+        for (const x of (j.value || []).slice(0, 80)) {
+          if (oculto(x.name)) continue;
+          let r = rel(x.parentReference);
+          if (r === null && !x.parentReference?.path) { try { const d = await dentro(x.id); r = d.raiz ? null : d.ruta.split('/').slice(0, -1).join('/'); } catch { r = null; } }
+          if (r === null) continue;
+          if (c.ruta && !(r === c.ruta || r.startsWith(c.ruta + '/'))) continue;
+          items.push({ ...forma(x), en: r, padre: x.parentReference?.id || null });
+        }
+        return json({ items });
+      }
+      if (accion === 'prog_ruta') { // migas de pan de una carpeta: [{id, nombre}] desde la raíz (para abrir una carpeta desde la búsqueda o las subidas)
+        const c = await carpetaDe(body.carpeta);
+        const migas: any[] = []; let id = c.id;
+        for (let i = 0; i < 12 && id !== await idRaiz(); i++) { const f = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=id,name,parentReference`)).json(); migas.unshift({ id: f.id, nombre: f.name }); id = f.parentReference?.id; if (!id) break; }
+        return json({ migas });
+      }
+      if (accion === 'prog_enlace') {
+        const { f } = await dentro(String(body.item || ''));
+        if (!f.file) return json({ error: 'No es un archivo.' }, 400);
+        const dl = await (await graph(`/me/drive/items/${encodeURIComponent(f.id)}?select=@microsoft.graph.downloadUrl,webUrl`)).json();
+        return json({ url: dl['@microsoft.graph.downloadUrl'] || dl.webUrl, nombre: f.name });
+      }
+      if (accion === 'prog_subir') {
+        const file = form?.get('file');
+        if (!(file instanceof File)) return json({ error: 'Falta el archivo.' }, 400);
+        if (file.size > PROG_MAX) return json({ error: 'El archivo pasa de 50 MB.' }, 400);
+        const c = await carpetaDe(body.carpeta);
+        const nombre = nombreSeguro(file.name, 150) || 'archivo';
+        // nunca sobrescribe: si ya existe uno con ese nombre, OneDrive le añade « 1», « 2»…
+        const it = await (await graph(`/me/drive/items/${encodeURIComponent(c.id)}:/${encodeURIComponent(nombre)}:/content?@microsoft.graph.conflictBehavior=rename`, { method: 'PUT', body: await file.arrayBuffer(), headers: { 'Content-Type': file.type || 'application/octet-stream' } })).json();
+        await admin.from('ac_prog_subidas').insert({ od_id: it.id, nombre: it.name, carpeta: c.ruta, carpeta_od: c.id, tamano: it.size ?? file.size, subido_por: quien.user.id });
+        return json({ id: it.id, nombre: it.name });
+      }
+      if (accion === 'prog_carpeta') {
+        const { data: ed } = await usuario.rpc('perm_edita', { p: 'ac_programaciones' });
+        if (ed !== true) return json({ error: 'Solo quien edita Programaciones puede crear carpetas.' }, 403);
+        const c = await carpetaDe(body.carpeta);
+        const nombre = nombreSeguro(String(body.nombre || ''), 100);
+        if (!nombre) return json({ error: 'Nombre de carpeta no válido.' }, 400);
+        const it = await (await graph(`/me/drive/items/${encodeURIComponent(c.id)}/children`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nombre, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }) })).json();
+        return json({ id: it.id, nombre: it.name });
+      }
+      return json({ error: 'Acción no reconocida.' }, 400);
     }
     return json({ error: 'Acción no reconocida.' }, 400);
   } catch (e) {
