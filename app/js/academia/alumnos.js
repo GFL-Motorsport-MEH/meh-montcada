@@ -6,6 +6,7 @@ import { campo, txt, area, fecha, numero, sel, drawer, cabecera, tabla, pill, ed
 
 import { calcularFamilias, esActivo, esDescHermanos } from './familias.js';
 import { abrirEscaneo } from './escanear.js';
+import { renderAlergias } from './alergias.js';
 import { pintarDocsAlumno, segAlumnos, renderFichasInscripcion } from './fichas_inscripcion.js';
 import { pintarSeguimientosAlumno } from './seguimientos.js';
 import { esDomi, ofrecerRemesas } from './alta_remesas.js';
@@ -37,6 +38,7 @@ export function faltantesAlumno(a, priv = null) {
 
 export async function renderAlumnos(view, ctx) {
   if (leerV('alumnos.vista', 'lista') === 'fichas') return renderFichasInscripcion(view, ctx);
+  if (leerV('alumnos.vista', 'lista') === 'alergias') return renderAlergias(view, ctx);
   clear(view, cargando());
   const curso = ctx.cursoActual();
   const [alumnos, gruposAl0, insc, ls, grupos0, vinc, bajasTodas] = await Promise.all([api.alumnos(), api.gruposDeAlumnos(curso.id), api.inscripciones(curso.id), api.listas(), api.grupos(curso.id), api.vinculos().catch(() => []), api.bajas().catch(() => [])]);

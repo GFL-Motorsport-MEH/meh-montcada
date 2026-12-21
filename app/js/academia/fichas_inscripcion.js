@@ -81,7 +81,7 @@ export function pintarDocsAlumno(el, alumno, ctx, curso) {
 
 // Selector «Lista / Fichas de inscripción» que se pone en la cabecera de Alumnos (las fichas viven dentro de Alumnos, no son pestaña)
 export function segAlumnos(actual) {
-  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['lista', 'Lista de alumnos'], ['fichas', 'Fichas de inscripción']].map(([k, l]) =>
+  const seg = h('div', { class: 'segmented', role: 'tablist' }, [['lista', 'Lista de alumnos'], ['fichas', 'Fichas de inscripción'], ['alergias', 'Alergias']].map(([k, l]) =>
     h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(actual === k), onclick: () => { guardarV('alumnos.vista', k); refrescar(); } }, l)));
   return seg;
 }

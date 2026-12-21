@@ -829,6 +829,20 @@ try:
         page.locator(".seg-btn[data-g='parrilla']").click(); page.wait_for_timeout(400)
         check(page.locator(".ac-par-tabla").count() == 1 and page.locator(".ac-par-tabla th.ac-par-lat", has_text="B1 Speak Out").count() == 1, "Parrilla semanal: Kids y Teens/Adultos en una sola tabla")
         page.locator(".seg-btn[data-g='kids']").click(); page.wait_for_timeout(300)
+        # 21-dic: Alumnos › Alergias (por día, franja y nivel)
+        ir(page, "ac_alumnos"); page.wait_for_timeout(400)
+        ant = page.evaluate("() => JSON.stringify({a: window.__mock.db.ac_alumnos, g: window.__mock.db.ac_grupos})")
+        page.evaluate("""() => { const d = window.__mock.db; const c = d.ac_grupos[0]?.curso_id || d.cursos?.[0]?.id;
+          d.ac_alumnos = [...d.ac_alumnos, {id:'al-x1',num:9001,nombre:'Lola',apellidos:'Prueba',estado:'inscrito',intolerancias:'Alergia al cacahuete'},{id:'al-x2',num:9002,nombre:'Pepe',apellidos:'Sano',estado:'inscrito',intolerancias:'No'}];
+          d.ac_grupos = [...d.ac_grupos, {id:'gr-x1',curso_id:c,nombre:'L2 ALERG',nivel:'Level 2',modalidad:'Kids',activo:true}];
+          d.ac_sesiones = [...d.ac_sesiones, {id:'se-x1',grupo_id:'gr-x1',dia:2,hora_inicio:'17:00',hora_fin:'18:00'}];
+          d.ac_alumno_grupo = [...d.ac_alumno_grupo, {id:'m1',grupo_id:'gr-x1',alumno_id:'al-x1',fecha_alta:null,fecha_baja:null,dias:null},{id:'m2',grupo_id:'gr-x1',alumno_id:'al-x2',fecha_alta:null,fecha_baja:null,dias:null}]; }""")
+        page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
+        ir(page, "ac_calendario"); page.wait_for_timeout(300); ir(page, "ac_alumnos"); page.wait_for_timeout(600)
+        page.get_by_role("tab", name="Alergias").click(); page.wait_for_timeout(700)
+        check(page.locator(".ac-al-card", has_text="Lola").count() == 1 and page.locator(".ac-al-card", has_text="Pepe").count() == 0, "Alergias: solo salen los alumnos con alergia, dentro de su grupo")
+        check(page.locator(".ac-cas-turno", has_text="17:00").count() == 1 and page.locator(".ac-cas-dia", has_text="Martes").count() == 1, "Alergias: organizado por día y franja horaria como el horario")
+        page.get_by_role("tab", name="Lista de alumnos").click(); page.wait_for_timeout(400)
         page.get_by_role("tab", name="Level 1", exact=True).click(); page.wait_for_timeout(500)
         page.locator(".ac-tall-unidades button.ac-tall-chip").first.click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last

@@ -1411,3 +1411,9 @@ body.prog-v-abierto { overflow: hidden; }
 .prog-v-ico { font-size: 64px; }
 .prog-v-mini { max-width: 100%; max-height: 60vh; border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / .15); background: #fff; }
 @media (max-width: 640px) { .prog-v-fondo { padding: 0; } .prog-visor { height: 100vh; border-radius: 0; } .prog-v-zoom { display: none; } }
+
+/* Alumnos › Alergias */
+.ac-al-card { padding: 0; overflow: hidden; border-top-width: 0; }
+.ac-al-cab { padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ac-al-lista { list-style: none; margin: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.ac-al-txt { color: #8a2a12; }
