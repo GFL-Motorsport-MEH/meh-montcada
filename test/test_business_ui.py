@@ -49,6 +49,8 @@ try:
         pg.emulate_media(media="print"); pg.evaluate("document.body.classList.add('bs-imp')"); pg.pdf(path="/tmp/examen.pdf", format="A4", margin={"top": "12mm", "bottom": "12mm", "left": "12mm", "right": "12mm"})
         pg.emulate_media(media="screen"); pg.evaluate("document.body.classList.remove('bs-imp')")
         pg.get_by_role("button", name="← Volver").click(); pg.wait_for_timeout(700)
+        pg.locator("input[type=file][accept='.png']").set_input_files("/home/claude/out/Sello y firma MEH.png"); pg.wait_for_timeout(900)
+        check(any("sello-firma.png" in u for u in pg.evaluate("window.__mock.uploads || []")), "sube el sello y firma")
         pg.screenshot(path="/tmp/business.png", full_page=True)
         pg.emulate_media(media="print"); pg.evaluate("document.body.classList.add('bs-imp')"); pg.pdf(path="/tmp/business.pdf", format="A4", margin={"top": "12mm", "bottom": "12mm", "left": "10mm", "right": "10mm"})
 

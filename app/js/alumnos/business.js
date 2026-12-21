@@ -33,6 +33,8 @@ const TEXTOS = {
 };
 const VALORACION = [['participacion', 'Participación'], ['autonomo', 'Trabajo autónomo'], ['evolucion', 'Evolución (MCER)'], ['fuertes', 'Puntos fuertes'], ['mejora', 'Foco de mejora'], ['plan', 'Plan de acción']];
 let anioAsis = 1;
+let conFirma = true;
+const DIRECTORA = 'María Gómez Peñafiel · Directora';
 // entidad que imparte la formación y firma el informe
 const ENTIDAD = 'MIMAG English SL · NIF B22652960 · Calle Salvador Dalí 8, 08110 Montcada i Reixac';
 
@@ -69,6 +71,7 @@ export async function renderBusiness(view, ctx) {
   clear(view, cargando());
   const [alumnos, profes, lista, pruebas] = await Promise.all([api.alumnos(), api.profesoras(), api.business(), api.businessPruebas()]);
   const editor = ctx.edita('al_business');
+  let firma = await api.firmaURL().catch(() => null);
   const porId = new Map(alumnos.map((a) => [a.id, a]));
   const raiz = h('div', { class: 'bs' });
   clear(view, raiz);
@@ -278,6 +281,14 @@ export async function renderBusiness(view, ctx) {
     const ultimoFin = [...momentos].reverse().find((m) => m.momento === 'final' && porcentajes(de(m)).global !== null);
     const fin = porcentajes(ultimoFin ? de(ultimoFin) : null);
 
+    const archivoFirma = h('input', { type: 'file', accept: '.png', hidden: true, onchange: async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { await api.subirFirma(f); firma = await api.firmaURL(); toast('Sello y firma guardados'); await pintar(); } catch (ex) { fallo(ex); }
+    } });
+    const sello = firma ? h('img', { class: 'bs-sello' + (conFirma ? '' : ' oculto'), src: firma, alt: 'Sello y firma de dirección' }) : null;
+    const opcionesFirma = h('div', { class: 'al-barra al-noimp' }, firma ? h('label', {}, h('input', { type: 'checkbox', ...(conFirma ? { checked: '' } : {}), onchange: (e) => { conFirma = e.target.checked; sello.classList.toggle('oculto', !conFirma); } }), ' Incluir sello y firma') : null,
+      editor ? [h('button', { class: 'btn small ghost', type: 'button', onclick: () => archivoFirma.click() }, firma ? 'Cambiar sello y firma' : 'Subir sello y firma (una sola vez)'), archivoFirma] : null);
+
     clear(raiz,
       cabecera(`Informe de progreso · ${nombre}`, `${b.empresa || 'Empresa sin indicar'} · Inglés B2 (MCER), programa de ${b.anios} cursos · Docente: ${docente} · Coordinación: ${b.coordinacion || '—'}`,
         h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { id = ''; guardarV('al.business', ''); pintar().catch(fallo); } }, '← Todos'),
@@ -310,7 +321,8 @@ export async function renderBusiness(view, ctx) {
       bloque('5. Acreditación del aprovechamiento', intro(TEXTOS.final), tabHtml(['Área', 'Inicial', ultimoFin ? ultimoFin.titulo : 'Final', 'Progresión', 'Objetivo alcanzado'],
         [...AREAS, ['global', 'Resultado global']].map(([k, t]) => [t, pc(ini[k]), pc(fin[k]), ini[k] === null || fin[k] === null ? '—' : `${fin[k] - ini[k] > 0 ? '+' : ''}${fin[k] - ini[k]} puntos`, fin[k] === null || ini[k] === null ? '—' : fin[k] >= obj[k].meta ? 'Sí' : 'Todavía no'])),
         h('h4', {}, 'Valoración final del docente'), final,
-        h('div', { class: 'bs-firmas' }, h('div', {}, `Docente: ${docente}`), h('div', {}, `Coordinación: ${b.coordinacion || '—'}`), h('div', {}, 'Sello y fecha')),
+        opcionesFirma,
+        h('div', { class: 'bs-firmas' }, h('div', {}, `Docente: ${docente}`), h('div', {}, `Coordinación: ${b.coordinacion || '—'}`), h('div', { class: 'bs-direccion' }, sello, DIRECTORA, h('br'), `Fecha: ${fmtFecha(hoyISO())}`)),
         h('p', { class: 'small muted' }, 'Informe de aprovechamiento de My English House Montcada. No sustituye a una certificación oficial de nivel.'),
         h('p', { class: 'small muted' }, `Entidad que imparte la formación: ${ENTIDAD}`)),
       h('div', { class: 'al-noimp' }, tablaPruebas()));

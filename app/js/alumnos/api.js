@@ -79,5 +79,9 @@ export async function abrir(bucket, ruta) {
   window.open(data.signedUrl, '_blank', 'noopener');
 }
 export async function quitarArchivo(bucket, ruta) { if (ruta) await supabase.storage.from(bucket).remove([ruta]); }
+// sello y firma de dirección (bucket privado)
+const FIRMA = ['academia-firmas', 'sello-firma.png'];
+export async function firmaURL() { const { data } = await supabase.storage.from(FIRMA[0]).download(FIRMA[1]); return data && data.type.startsWith('image/') ? URL.createObjectURL(data) : null; }
+export async function subirFirma(file) { const { error } = await supabase.storage.from(FIRMA[0]).upload(FIRMA[1], file, { contentType: 'image/png', upsert: true }); if (error) throw new Error(traducirError(error)); }
 export const BUCKET_DOCS = 'alumnos-docs';
 export const BUCKET_MATERIAL = 'alumnos-material';

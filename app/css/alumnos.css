@@ -60,6 +60,9 @@
 .bs-opcion { display: flex; gap: 8px; align-items: center; }
 .bs-opcion input[type=text] { flex: 1; }
 .bs-propuesta { border: 1px solid #2a4d7c; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.bs-firmas .bs-direccion { margin-top: 0; border-top: 0; }
+.bs-direccion .bs-sello { display: block; width: 210px; max-width: 100%; margin-bottom: 4px; background: #fff; }
+.bs-sello.oculto { visibility: hidden; }
 .bs-intro { margin: 0; max-width: 95ch; line-height: 1.55; }
 .bs-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .bs-tile { border: 1px solid var(--border, #e3e1da); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; }
