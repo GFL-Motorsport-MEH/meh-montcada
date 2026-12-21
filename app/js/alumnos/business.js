@@ -54,6 +54,22 @@ function grafico(momentos, intentos, meta) {
   for (const [x, y, v] of pts) g.append(s('circle', { cx: x, cy: y, r: 5, class: 'bs-punto' }), s('text', { x, y: y - 10, 'text-anchor': 'middle', class: 'bs-val' }, `${v} %`));
   return g;
 }
+// gráfico pequeño de un área, con la misma escala y los mismos momentos que el global
+function miniGrafico(titulo, k, momentos, intentos, meta) {
+  const W = 250, H = 150, X = (i) => 30 + (i * (W - 45)) / Math.max(1, momentos.length - 1), Y = (v) => 16 + ((100 - v) * (H - 40)) / 100;
+  const g = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'bs-graf', role: 'img', 'aria-label': `Evolución de ${titulo}` });
+  for (const v of [0, 50, 100]) g.append(s('line', { x1: 30, x2: W - 10, y1: Y(v), y2: Y(v), class: 'bs-eje' }), s('text', { x: 24, y: Y(v) + 4, 'text-anchor': 'end' }, v));
+  g.append(s('line', { x1: 30, x2: W - 10, y1: Y(meta), y2: Y(meta), class: 'bs-meta' }));
+  const pts = [];
+  momentos.forEach((m, i) => {
+    if (i === 0 || i === momentos.length - 1) g.append(s('text', { x: X(i), y: H - 6, 'text-anchor': i ? 'end' : 'start' }, m.corto));
+    const it = intentos.find((x) => x.anio === m.anio && x.momento === m.momento), v = it ? porcentajes(it)[k] : null;
+    if (v !== null && v !== undefined) pts.push([X(i), Y(v), v]);
+  });
+  if (pts.length > 1) g.append(s('polyline', { points: pts.map((p) => `${p[0]},${p[1]}`).join(' '), class: 'bs-linea' }));
+  for (const [x, y, v] of pts) g.append(s('circle', { cx: x, cy: y, r: 3.5, class: 'bs-punto' }), s('text', { x, y: y - 7, 'text-anchor': 'middle', class: 'bs-val' }, Math.round(v)));
+  return h('figure', { class: 'bs-mini' }, h('figcaption', {}, titulo, h('small', {}, ` · objetivo ${meta} %`)), g);
+}
 function barra(titulo, valor, meta, hito) {
   return h('div', { class: 'bs-barra' }, h('span', {}, titulo),
     h('div', { class: 'bs-pista' }, h('div', { class: 'bs-relleno', style: `width:${valor ?? 0}%` }),
@@ -348,6 +364,7 @@ export async function renderBusiness(view, ctx) {
         h('p', { class: 'small muted' }, 'Objetivo al terminar los dos cursos: 75 % o más en cada área (si ya se parte de ahí, 10 puntos más). El hito del primer año es la mitad del recorrido.')),
       bloque('3. Seguimiento', intro(TEXTOS.seguimiento), enlacesSeguimiento(), tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas),
         h('h4', {}, 'Evolución global'), grafico(momentos, intentos, obj.global.meta),
+        h('h4', {}, 'Evolución por apartado'), h('div', { class: 'bs-minis' }, AREAS.map(([k, t]) => miniGrafico(t, k, momentos, intentos, obj[k].meta))),
         h('h4', {}, 'Progreso hacia el objetivo'), ...AREAS.map(([k, t]) => barra(t, act[k], obj[k].meta, obj[k].hito)),
         h('h4', {}, 'Otras pruebas del curso'), evals.length ? tabHtml(['Fecha', 'Periodo', 'Área', 'Nota', 'Valoración'], evals.map((e) => [fmtFecha(e.fecha), e.periodo, e.area, e.nota ?? '—', e.valoracion || ''])) : h('p', { class: 'muted small' }, 'Sin notas todavía (se añaden en Alumnos › Notas y aparecen aquí).'),
         h('h4', {}, 'Valoración trimestral'), ...Array.from({ length: b.anios }, (_, i) => { const t = valor(i + 1); if (i && !Object.keys(b.valoraciones || {}).some((k) => k.startsWith(`${i + 1}-`))) t.classList.add('al-noimp'); return t; })),

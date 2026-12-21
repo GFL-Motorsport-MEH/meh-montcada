@@ -45,7 +45,8 @@ try:
         i1 = db(pg, "al_business_intentos")[0]
         check(i1["estado"] == "corregida" and i1["puntos"]["writing"] == 9 and i1["puntos"]["speaking"] == 10, f"guarda la corrección {i1['puntos']}")
         check(pg.locator(".bs-tile").nth(0).inner_text().count("%") >= 1, "el nivel inicial se actualiza solo")
-        check(pg.locator(".bs-graf circle").count() == 1, "el gráfico se dibuja")
+        check(pg.locator(".bs-graf").first.locator("circle").count() == 1, "el gráfico se dibuja")
+        check(pg.locator(".bs-mini").count() == 5 and pg.locator(".bs-mini circle").count() == 5, "un gráfico pequeño por apartado")
         pg.get_by_label("Firma 2026-09-07").select_option("si"); pg.wait_for_timeout(600)
         check(db(pg, "al_business_sesiones")[0]["firmada"] is True, "guarda la firma")
         pg.get_by_label("Mínimo exigido por la empresa").fill("90"); pg.get_by_label("Mínimo exigido por la empresa").press("Tab"); pg.wait_for_timeout(700)

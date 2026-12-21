@@ -98,3 +98,10 @@
   body.bs-imp .bs-ses { width: 60%; }
   body.bs-imp select, body.bs-imp textarea { border: 0; background: none; appearance: none; resize: none; color: inherit; }
 }
+/* Business: gráficos pequeños por apartado */
+.bs-minis { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.bs-mini { margin: 0; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; break-inside: avoid; }
+.bs-mini figcaption { font-size: 12.5px; font-weight: 600; }
+.bs-mini figcaption small { font-weight: 400; color: var(--text-muted); }
+.bs-mini svg { width: 100%; height: auto; display: block; }
+@media print { .bs-minis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
