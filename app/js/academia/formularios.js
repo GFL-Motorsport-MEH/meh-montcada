@@ -12,6 +12,7 @@ import { corrige, tieneCorrecta } from './formrender.js';
 const ABREV = { Lunes: 'Lun', Martes: 'Mar', 'Miércoles': 'Mié', Jueves: 'Jue', Viernes: 'Vie', 'Sábado': 'Sáb', Domingo: 'Dom' };
 const IDX = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
 const SIN_FAMILIA = '__sin';
+const TODAS = '*';
 // copia para una nueva edición: mismo formulario, año siguiente (y el año del título si lo lleva); queda desactivado hasta revisarlo
 export function duplicarBase(f) {
   // desde una plantilla: mismo título y columnas, sin año (se pone al guardar la edición)
@@ -160,7 +161,7 @@ export async function renderFormularios(vista, ctx) {
   let actual = forms.find((f) => f.id === sessionStorage.getItem('ac_form_abierto')) || null; // null = cuadrícula
   const abrirForm = (f) => { actual = f; if (f) sessionStorage.setItem('ac_form_abierto', f.id); else sessionStorage.removeItem('ac_form_abierto'); pintarTodo(); };
 
-  const enFamilia = (f) => !st.familia || (st.familia === SIN_FAMILIA ? !f.familia : f.familia === st.familia);
+  const enFamilia = (f) => !st.familia || st.familia === TODAS || (st.familia === SIN_FAMILIA ? !f.familia : f.familia === st.familia);
   const enAnio = (f) => !st.anio || (st.anio === SIN_FAMILIA ? !f.anio : String(f.anio) === st.anio);
   const ediciones = (pl) => forms.filter((x) => !x.plantilla && x.plantilla_id === pl.id);
   const esSuelto = (f) => !f.plantilla && !(f.plantilla_id && forms.some((x) => x.id === f.plantilla_id));
@@ -170,14 +171,31 @@ export async function renderFormularios(vista, ctx) {
   const deTarjeta = (f) => (f.plantilla ? ediciones(f).filter(enAnio) : [f]); // formularios cuyas respuestas suma la tarjeta
   const guardaSt = (k, ses) => (e) => { st[k] = e.target.value; sessionStorage.setItem(ses, st[k]); pintarTodo(); };
 
-  function pintarTodo() { if (!actual) pintarRejilla(); else if (actual.plantilla) pintarPlantilla(); else pintarRespuestas(); }
+  function pintarTodo() { if (!actual) { if (st.familia) pintarRejilla(); else pintarFamilias(); } else if (actual.plantilla) pintarPlantilla(); else pintarRespuestas(); }
+
+  // --- familias (primer nivel) ---
+  const irFamilia = (fam) => { st.familia = fam; sessionStorage.setItem('ac_form_fam', fam); pintarTodo(); };
+  function pintarFamilias() {
+    const de = (fam) => forms.filter((f) => (fam === TODAS ? true : fam === SIN_FAMILIA ? !f.familia : f.familia === fam));
+    const nombres = [...new Set([...FAMILIAS, ...forms.map((f) => f.familia).filter(Boolean)])].filter((x) => de(x).length);
+    const tarjeta = (fam, titulo) => {
+      const fs = de(fam), n = fs.reduce((t, f) => t + nuevas(f), 0), activos = fs.filter((f) => f.activo && !f.plantilla).length;
+      return h('button', { class: 'fm-card fm-carpeta' + (n ? ' hay-nuevas' : ''), type: 'button', 'data-familia': fam, onclick: () => irFamilia(fam) },
+        h('strong', { class: 'fm-tit' }, '📁 ', titulo),
+        h('div', { class: 'fm-badges' }, h('span', { class: 'fm-b nuevas' + (n ? ' on' : ''), title: 'Respuestas nuevas sin abrir' }, '🔔 ', String(n)),
+          h('span', { class: 'fm-b' }, `${fs.length} ${fs.length === 1 ? 'formulario' : 'formularios'}`), h('span', { class: 'fm-b' }, `${activos} ${activos === 1 ? 'activo' : 'activos'}`)));
+    };
+    clear(view, cabecera('Formularios', 'Elige una familia',
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: '' }) }, '+ Nuevo formulario') : null),
+      h('div', { class: 'fm-rejilla' }, nombres.map((x) => tarjeta(x, x)), de(SIN_FAMILIA).length ? tarjeta(SIN_FAMILIA, 'Sin familia') : null, tarjeta(TODAS, 'Todos los formularios')));
+  }
 
   // --- cuadrícula ---
   function pintarRejilla() {
     const cuentaFam = (fam) => forms.filter((f) => (fam === SIN_FAMILIA ? !f.familia : f.familia === fam)).length;
     const anios = [...new Set(forms.map((f) => f.anio).filter(Boolean))].sort((a, b) => b - a);
     const cuentaAnio = (a) => forms.filter((f) => (a === SIN_FAMILIA ? !f.anio : String(f.anio) === String(a))).length;
-    const selFamilia = sel([['', `Todas las familias (${forms.length})`], ...FAMILIAS.map((x) => [x, `${x} (${cuentaFam(x)})`]), ...(forms.some((f) => !f.familia) ? [[SIN_FAMILIA, `Sin familia (${cuentaFam(SIN_FAMILIA)})`]] : [])], st.familia, { onchange: guardaSt('familia', 'ac_form_fam'), 'aria-label': 'Familia' });
+    const selFamilia = sel([[TODAS, `Todas las familias (${forms.length})`], ...FAMILIAS.map((x) => [x, `${x} (${cuentaFam(x)})`]), ...(forms.some((f) => !f.familia) ? [[SIN_FAMILIA, `Sin familia (${cuentaFam(SIN_FAMILIA)})`]] : [])], st.familia, { onchange: guardaSt('familia', 'ac_form_fam'), 'aria-label': 'Familia' });
     const selAnio = sel([['', 'Todos los años'], ...anios.map((a) => [String(a), `${a} (${cuentaAnio(a)})`]), ...(forms.some((f) => !f.anio) && anios.length ? [[SIN_FAMILIA, `Sin año (${cuentaAnio(SIN_FAMILIA)})`]] : [])], st.anio, { onchange: guardaSt('anio', 'ac_form_anio'), 'aria-label': 'Año' });
     const selVer = sel([['agrupado', 'Plantillas con sus ediciones'], ['ediciones', 'Todas las ediciones'], ['activos', 'Solo los activos']], st.ver, { onchange: guardaSt('ver', 'ac_form_ver'), 'aria-label': 'Qué ver' });
     const nuevasT = (f) => deTarjeta(f).reduce((t, x) => t + nuevas(x), 0);
@@ -201,6 +219,7 @@ export async function renderFormularios(vista, ctx) {
     };
     clear(view, cabecera('Formularios', st.ver === 'agrupado' ? 'Pulsa una plantilla para ver todas sus ediciones (por fecha) y luego sus respuestas' : 'Pulsa un formulario para ver sus respuestas',
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: FAMILIAS.includes(st.familia) ? st.familia : '' }) }, '+ Nuevo formulario') : null,
+      h('button', { class: 'btn small', type: 'button', onclick: () => irFamilia('') }, '← Familias'),
       h('button', { class: 'btn small', type: 'button', onclick: () => estadisticas(forms.filter(enFiltros), respPorForm, { familia: st.familia }) }, 'Estadísticas')),
       h('div', { class: 'filters filters-3' }, selFamilia, selAnio, selVer),
       vis.length ? h('div', { class: 'fm-rejilla' }, vis.map(tarjeta)) : h('p', { class: 'muted' }, forms.length ? 'No hay formularios con estos filtros.' : 'Crea el primer formulario con «+ Nuevo formulario».'));

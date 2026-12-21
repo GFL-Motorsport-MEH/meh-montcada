@@ -177,14 +177,24 @@ export async function renderBusiness(view, ctx) {
     const rub = (tipo, criterios) => criterios.map((c, i) => [c, sel([0, 1, 2, 3, 4, 5].map((n) => [String(n), String(n)]), it?.rubricas?.[tipo]?.[i] === undefined ? '' : String(it.rubricas[tipo][i]), { vacio: '—' })]);
     const W = rub('writing', ['Contenido y tarea', 'Organización', 'Registro y léxico', 'Corrección gramatical']);
     const S = rub('speaking', ['Fluidez y coherencia', 'Gama y corrección', 'Pronunciación', 'Interacción']);
+    const cajaPropuesta = h('div', {});
+    const pintaPropuesta = () => {
+      const p = it?.propuesta;
+      const pedir = it?.redaccion && it?.definicion?.campos ? h('button', { class: 'btn small primary', type: 'button', onclick: async (e) => {
+        const bt = e.target; bt.disabled = true; bt.textContent = 'Corrigiendo…';
+        try { it.propuesta = await api.proponerCorreccion(it.id); pintaPropuesta(); } catch (ex) { fallo(ex); bt.disabled = false; bt.textContent = 'Proponer corrección'; }
+      } }, p ? 'Proponer otra vez' : 'Proponer corrección') : null;
+      clear(cajaPropuesta, p ? h('div', { class: 'bs-propuesta' }, h('strong', {}, `Nota propuesta por Claude: ${(p.writing || []).reduce((a, c) => a + c, 0)} / 20`), h('p', {}, p.comentario || ''),
+        h('button', { class: 'btn small', type: 'button', onclick: () => W.forEach(([, x], i) => { x.value = String(p.writing?.[i] ?? ''); }) }, 'Usar esta nota (luego puedes cambiarla)'),
+        p.correccion ? [h('h4', {}, 'Texto corregido propuesto'), h('div', { class: 'bs-redaccion' }, p.correccion), h('button', { class: 'btn small', type: 'button', onclick: () => { F.corr.value = p.correccion; } }, 'Usar esta corrección')] : null) : null, pedir);
+    };
+    pintaPropuesta();
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Fecha real de la prueba', F.fecha, { full: true }),
       auto.map(([k, inp]) => { const a = AREAS.find((x) => x[0] === k); return campo(`${a[1]} (0–${a[2]})${k === 'listen' ? ' · a mano' : ' · automática'}`, inp); })),
       it?.respuestas && def?.campos ? h('p', {}, h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); verExamen(m.titulo, it); } }, 'Ver examen respondido / imprimir')) : null,
       h('h3', { class: 'sub-titulo' }, 'Writing (0–5 por criterio)'), consigna ? h('p', { class: 'small muted' }, consigna) : null, it?.redaccion ? h('div', { class: 'bs-redaccion' }, it.redaccion) : null,
       it?.redaccion ? campo('Corrige aquí sobre el texto del alumno (el original se conserva)', F.corr, { full: true }) : null,
-      it?.propuesta ? h('div', { class: 'bs-propuesta' }, h('strong', {}, `Nota propuesta por Claude: ${(it.propuesta.writing || []).reduce((a, c) => a + c, 0)} / 20`),
-        h('p', {}, it.propuesta.comentario || ''), h('button', { class: 'btn small', type: 'button', onclick: () => W.forEach(([, x], i) => { x.value = String(it.propuesta.writing?.[i] ?? ''); }) }, 'Usar esta nota (luego puedes cambiarla)'),
-        it.propuesta.correccion ? [h('h4', {}, 'Texto corregido propuesto'), h('div', { class: 'bs-redaccion' }, it.propuesta.correccion), h('button', { class: 'btn small', type: 'button', onclick: () => { F.corr.value = it.propuesta.correccion; } }, 'Usar esta corrección')] : null) : null,
+      cajaPropuesta,
       h('div', { class: 'form-section' }, W.map(([c, x]) => campo(c, x))),
       h('h3', { class: 'sub-titulo' }, 'Speaking (0–5 por criterio)'), def?.speaking ? h('ul', { class: 'small muted' }, def.speaking.map((t) => h('li', {}, t))) : null,
       h('div', { class: 'form-section' }, S.map(([c, x]) => campo(c, x)), campo('Observaciones del docente', F.obs, { full: true })));

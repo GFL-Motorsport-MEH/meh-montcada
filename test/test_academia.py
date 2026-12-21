@@ -1153,6 +1153,7 @@ try:
         page.get_by_role("button", name="Guardar formulario").click(); page.wait_for_timeout(600)
         fs = [x for x in db(page, "ac_formularios") if x["slug"] == "autorizacion-salida"]
         check(len(fs) == 1 and fs[0]["slug"] == "autorizacion-salida" and fs[0]["tipo"] == "generico" and len(fs[0]["campos"]) == 1 and fs[0]["campos"][0]["id"] == "nombre_del_alumno", "formularios: se crea un formulario con su definición")
+        page.locator(".fm-carpeta[data-familia='*']").click(); page.wait_for_timeout(300)
         page.locator(".fm-card[data-form='tutoria']").click(); page.wait_for_timeout(300)
         check(page.locator("table tbody tr").count() == 1 and "Lun 12:00" in page.locator("table tbody tr").first.inner_text(), "formularios: la respuesta aparece con su disponibilidad resumida")
         check("sin abrir" in page.locator("table tbody tr").first.inner_text(), "formularios: la respuesta nueva figura «sin abrir»")

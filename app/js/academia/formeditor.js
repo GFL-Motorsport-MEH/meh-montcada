@@ -351,7 +351,7 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
       if (existente) await api.upd('ac_formularios', existente.id, fila);
       else { const nuevo = await api.ins('ac_formularios', { ...fila, slug: def.slug, tipo: def.tipo }); sessionStorage.setItem('ac_form_sel', nuevo.id); }
       // si la lista estaba filtrada por otra familia, se enseña la del formulario guardado
-      if (sessionStorage.getItem('ac_form_fam') && sessionStorage.getItem('ac_form_fam') !== (def.familia || '')) sessionStorage.setItem('ac_form_fam', def.familia || '');
+      if (sessionStorage.getItem('ac_form_fam') !== '*') sessionStorage.setItem('ac_form_fam', def.familia || '__sin'); // se vuelve a la carpeta del formulario guardado
       sucio = false; toast('Formulario guardado'); volver(true);
     } catch (ex) { toast('No se ha guardado: ' + (/duplicate|unique/i.test(ex.message) ? 'ya existe un formulario con esa dirección web.' : ex.message), 'error'); }
   });

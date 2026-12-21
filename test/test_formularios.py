@@ -90,6 +90,8 @@ try:
         db = lambda t: page.evaluate("t => window.__mock.db[t]", t)
         print("2. editor visual")
         page.goto("http://127.0.0.1:8771/#/ac_formularios"); page.wait_for_timeout(1500)
+        check(page.locator(".fm-carpeta").count() >= 1, "la primera pantalla son las familias")
+        page.locator(".fm-carpeta[data-familia='*']").click(); page.wait_for_timeout(300)
         page.get_by_role("button", name="+ Nuevo formulario").click(); page.locator(".fe-plantilla", has_text="en blanco").click(); page.wait_for_timeout(300)
         ajustes = page.locator(".fe-card").first
         ajustes.locator(".field", has_text="Título").locator("input").first.fill("Campamento de verano")
@@ -204,13 +206,13 @@ try:
             { id: 'h1', formulario_id: 'fd1', created_at: '2026-10-20T10:00:00Z', estado: 'nueva', datos: { alumno: 'Ana' }, extra: { pagado: true } },
             { id: 'h2', formulario_id: 'fd1', created_at: '2026-10-21T10:00:00Z', estado: 'nueva', datos: { alumno: 'Bea' }, extra: {} },
             { id: 'h3', formulario_id: 'fd1', created_at: '2026-10-22T10:00:00Z', estado: 'nueva', datos: { alumno: 'Carla' }, extra: { no_viene: true, importe: 0 } }); }""")
-        page.evaluate("async () => { (await import('/js/academia/api.js')).invalidar(); sessionStorage.removeItem('ac_form_abierto'); sessionStorage.setItem('ac_form_fam', ''); sessionStorage.setItem('ac_form_anio', ''); window.dispatchEvent(new Event('hashchange')); }"); page.wait_for_timeout(900)
+        page.evaluate("async () => { (await import('/js/academia/api.js')).invalidar(); sessionStorage.removeItem('ac_form_abierto'); sessionStorage.setItem('ac_form_fam', '*'); sessionStorage.setItem('ac_form_anio', ''); window.dispatchEvent(new Event('hashchange')); }"); page.wait_for_timeout(900)
         card = page.locator(".fm-card[data-form='halloween-26']")
         txt = card.inner_text()
         check(card.count() == 1 and "🔔 3" in txt and "📝 3" in txt and "20" in txt and "€" in txt, "tarjeta: nuevas, total de respuestas y cobrado (" + txt.replace("\n", " ") + ")")
         page.locator(".filters select").first.select_option("Level test"); page.wait_for_timeout(300)
         check(page.locator(".fm-card[data-form='halloween-26']").count() == 0 and page.locator(".fm-card").count() >= 1, "el filtro de familia filtra las tarjetas")
-        page.locator(".filters select").first.select_option(""); page.wait_for_timeout(300)
+        page.locator(".filters select").first.select_option("*"); page.wait_for_timeout(300)
         page.locator(".fm-card[data-form='halloween-26']").click(); page.wait_for_timeout(500)
         filas = page.locator("table tbody tr")
         clases = [filas.nth(k).get_attribute("class") or "" for k in range(filas.count())]

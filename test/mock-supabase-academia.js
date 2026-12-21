@@ -141,6 +141,7 @@ export function createClient() {
       async invoke(fn, { body } = {}) {
         window.__mock.calls.push({ fn, body });
         const ps = db.profiles;
+        if (fn === 'corregir-writing') return { data: { propuesta: { writing: [4, 4, 4, 4], comentario: 'Muy bien', correccion: 'Dear client, thank you.' } }, error: null };
         if (fn === 'onedrive') {
           if (body?.accion === 'estado') return { data: { conectado: true, cuenta: 'prueba@example.com', carpeta: 'MEH Web' }, error: null };
           // Programaciones: árbol de prueba (carpeta '' = raíz)
