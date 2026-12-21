@@ -105,3 +105,8 @@
 .bs-mini figcaption small { font-weight: 400; color: var(--text-muted); }
 .bs-mini svg { width: 100%; height: auto; display: block; }
 @media print { .bs-minis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.bs-trim { margin-bottom: 8px; }
+.bs-trim summary, .bs-dias summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 4px 0; }
+.bs-valor td:first-child { width: 22%; } .bs-valor td:nth-child(2) { width: 90px; } .bs-valor textarea { width: 100%; }
+@media print { body.bs-imp .bs-trim { break-inside: avoid; } }
+@media print { body.bs-imp .bs-pr th:last-child, body.bs-imp .bs-pr td:last-child { display: none; } body.bs-imp .bs-trim summary { list-style: none; } body.bs-imp .bs-trim summary::-webkit-details-marker { display: none; } }

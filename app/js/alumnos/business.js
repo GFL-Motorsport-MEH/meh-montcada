@@ -7,6 +7,7 @@ import { leerV, guardarV } from '../vista.js';
 import * as subcapas from '../subcapas.js';
 import { AREAS, momentosDe, porcentajes, banda, objetivos, actual, cursoDe, resumenAsistencia, fechasDeClase, leerCRM, notasDeRespuesta, redaccionDe, enunciadoWriting } from './business-calc.js';
 import { FORMULARIOS_URL } from '../config.js';
+import { crearAnexo } from './business-anexo.js';
 
 const pc = (x) => (x === null || x === undefined ? '—' : `${Math.round(x)} %`);
 const dec = (x) => (x === null ? '—' : `${x.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`);
@@ -32,6 +33,7 @@ const TEXTOS = {
 };
 const VALORACION = [['participacion', 'Participación'], ['autonomo', 'Trabajo autónomo'], ['evolucion', 'Evolución (MCER)'], ['fuertes', 'Puntos fuertes'], ['mejora', 'Foco de mejora'], ['plan', 'Plan de acción']];
 let anioAsis = 1;
+let verDias = false;
 let conFirma = true;
 const DIRECTORA = 'María Gómez Peñafiel · Directora';
 // entidad que imparte la formación y firma el informe
@@ -79,7 +81,7 @@ function barra(titulo, valor, meta, hito) {
     h('strong', {}, pc(valor)));
 }
 const tabHtml = (cabeceras, filas, clase = '') => h('div', { class: 'bs-scroll' }, h('table', { class: 'bs-tabla ' + clase },
-  h('thead', {}, h('tr', {}, cabeceras.map((c) => h('th', {}, c)))), h('tbody', {}, filas.map((f) => h('tr', {}, f.map((c) => h('td', {}, c)))))));
+  h('thead', {}, h('tr', {}, cabeceras.map((c) => h('th', {}, c)))), h('tbody', {}, filas.map((f) => h('tr', f.clase ? { class: f.clase } : {}, f.map((c) => h('td', {}, c)))))));
 const intro = (t) => h('p', { class: 'bs-intro' }, t);
 const bloque = (titulo, ...c) => h('section', { class: 'card bs-bloque' }, h('h3', { class: 'sub-titulo' }, titulo), ...c);
 
@@ -123,6 +125,7 @@ export async function renderBusiness(view, ctx) {
     window.scrollTo(0, 0);
   }
   function imprimir() {
+    raiz.querySelectorAll('details.bs-trim:not(.al-noimp)').forEach((x) => { x.open = true; });
     document.body.classList.add('bs-imp');
     window.addEventListener('afterprint', () => document.body.classList.remove('bs-imp'), { once: true });
     window.print();
@@ -156,7 +159,19 @@ export async function renderBusiness(view, ctx) {
     d.cuerpo.append(libres.length ? h('ul', { class: 'al-lista' }, libres.map((r) => h('li', {},
       h('div', {}, h('strong', {}, r.datos?.nombre || '—'), h('br'), h('small', {}, [r.datos?.empresa, r.datos?.email].filter(Boolean).join(' · ')), h('br'),
         h('small', { class: 'muted' }, `${formularios.find((f) => f.id === r.formulario_id)?.titulo} · enviada el ${fmtFecha(String(r.created_at).slice(0, 10))}`)),
-      boton(r)))) : h('p', { class: 'muted' }, 'No hay respuestas sin vincular.'));
+      h('span', { class: 'bs-acciones' }, boton(r), h('button', { class: 'btn small ghost', type: 'button', onclick: async (e) => {
+        const li = e.target.closest('li');
+        if (!await confirmar({ titulo: 'Descartar respuesta', texto: `La respuesta de ${r.datos?.nombre || 'sin nombre'} deja de ofrecerse para vincular. Sigue guardada en Formularios como descartada.`, ok: 'Descartar', peligro: true })) return;
+        try { await api.upd('ac_formulario_respuestas', r.id, { estado: 'descartada' }); li.remove(); toast('Respuesta descartada'); } catch (ex) { fallo(ex); }
+      } }, 'Descartar'))))) : h('p', { class: 'muted' }, 'No hay respuestas sin vincular.'));
+  }
+
+  // quita del informe la respuesta vinculada y todo lo puntuado en esa prueba; la respuesta vuelve a quedar libre en Formularios
+  async function desvincular(it, d) {
+    if (!await confirmar({ titulo: 'Desvincular la respuesta', texto: 'Se borran del informe todos los resultados de esta prueba: respuestas, Writing, Listening, Speaking y observaciones. La respuesta sigue en Formularios y se puede volver a vincular.', ok: 'Desvincular', peligro: true })) return;
+    await api.upd('ac_formulario_respuestas', it.respuesta_id, { alumno_id: null, estado: 'nueva' });
+    await api.upd('al_business_intentos', it.id, { respuesta_id: null, estado: 'pendiente', respuestas: null, redaccion: null, correccion: null, propuesta: null, definicion: null, puntos: {}, rubricas: {}, observaciones: null, fecha: null, entregada_at: null });
+    d?.cerrar(); toast('Respuesta desvinculada'); await pintar();
   }
 
   async function pintarLista() {
@@ -224,12 +239,7 @@ export async function renderBusiness(view, ctx) {
       h('div', { class: 'form-section' }, W.map(([c, x]) => campo(c, x))),
       h('h3', { class: 'sub-titulo' }, 'Speaking (0–5 por criterio)'), def?.speaking ? h('ul', { class: 'small muted' }, def.speaking.map((t) => h('li', {}, t))) : null,
       h('div', { class: 'form-section' }, S.map(([c, x]) => campo(c, x)), campo('Observaciones del docente', F.obs, { full: true })));
-    d.pie.append(it?.respuesta_id && ctx.edita('ac_formularios') ? h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
-      if (!await confirmar({ titulo: 'Desvincular la respuesta', texto: 'Se quitan del informe las respuestas, el Writing y sus notas. La respuesta sigue en Formularios.', ok: 'Desvincular', peligro: true })) return;
-      try { const { listen, speaking } = it.puntos || {}; const resto = Object.fromEntries(Object.entries({ listen, speaking }).filter(([, v]) => v !== undefined));
-        await api.upd('ac_formulario_respuestas', it.respuesta_id, { alumno_id: null, estado: 'nueva' });
-        await api.upd('al_business_intentos', it.id, { respuesta_id: null, estado: 'pendiente', respuestas: null, redaccion: null, correccion: null, propuesta: null, definicion: null, puntos: resto, rubricas: it.rubricas?.speaking ? { speaking: it.rubricas.speaking } : {}, fecha: null, entregada_at: null }); d.cerrar(); await pintar(); } catch (ex) { fallo(ex); }
-    } }, 'Desvincular') : null, guardarBoton('Guardar', async () => {
+    d.pie.append(it?.respuesta_id && ctx.edita('ac_formularios') ? h('button', { class: 'btn ghost', type: 'button', onclick: () => desvincular(it, d).catch(fallo) }, 'Desvincular') : null, guardarBoton('Guardar', async () => {
       const puntos = {}; const rubricas = {};
       for (const [k, inp] of auto) if (inp.value !== '') { const max = AREAS.find((x) => x[0] === k)[2]; const v = Number(inp.value); if (!(v >= 0 && v <= max)) { toast(`Puntos fuera de rango (0–${max}).`, 'error'); return; } puntos[k] = v; }
       for (const [tipo, lst] of [['writing', W], ['speaking', S]]) {
@@ -297,21 +307,32 @@ export async function renderBusiness(view, ctx) {
       if (editor) {
         if ((!it || it.estado === 'pendiente') && ctx.edita('ac_formularios')) acciones.append(h('button', { class: 'btn small', type: 'button', onclick: () => vincular(b, m, it).catch(fallo) }, 'Vincular respuesta'));
         acciones.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => corregir(b, m, it) }, it?.estado === 'entregada' ? 'Corregir' : 'Resultados'));
+        if (it?.respuesta_id && ctx.edita('ac_formularios')) acciones.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => desvincular(it).catch(fallo) }, 'Desvincular'));
       }
-      return [m.titulo, it?.fecha ? fmtFecha(it.fecha) : '—', ...AREAS.map(([k]) => pc(p[k])), h('strong', {}, pc(p.global)), h('span', {}, estado, acciones)];
+      const sinResultados = AREAS.every(([k]) => p[k] === null || p[k] === undefined);
+      return Object.assign([m.titulo, it?.fecha ? fmtFecha(it.fecha) : '—', ...AREAS.map(([k]) => pc(p[k])), h('strong', {}, pc(p.global)), h('span', {}, h('span', { class: 'al-noimp' }, estado), acciones)], sinResultados ? { clase: 'al-noimp' } : {});
     });
 
     // --- valoración trimestral ---
     const trimestres = [['t1', '1.er trimestre'], ['t2', '2.º trimestre'], ['final', '3.er trimestre']];
-    const valor = (anio) => tabHtml(['Año ' + anio, ...trimestres.map((t) => t[1])], VALORACION.map(([k, titulo]) => [titulo, ...trimestres.map(([t]) => {
-      const clave = `${anio}-${t}`;
-      const inp = area(b.valoraciones?.[clave]?.[k] || '', { rows: 2, disabled: !editor, 'aria-label': `${titulo} año ${anio} ${t}` });
-      inp.addEventListener('change', async () => {
-        b.valoraciones = { ...b.valoraciones, [clave]: { ...b.valoraciones?.[clave], [k]: inp.value.trim() } };
-        try { await api.upd('al_business', b.id, { valoraciones: b.valoraciones }); toast('Guardado'); } catch (ex) { fallo(ex); }
+    const CON_NOTA = ['participacion', 'autonomo', 'evolucion'];
+    const guardarVal = async (clave, campoV, v) => {
+      b.valoraciones = { ...b.valoraciones, [clave]: { ...b.valoraciones?.[clave], [campoV]: v } };
+      try { await api.upd('al_business', b.id, { valoraciones: b.valoraciones }); toast('Guardado'); } catch (ex) { fallo(ex); }
+    };
+    const valor = (anio, [t, nombreT]) => {
+      const clave = `${anio}-${t}`, v = b.valoraciones?.[clave] || {};
+      const conDatos = Object.values(v).some((x) => x !== '' && x !== null && x !== undefined);
+      const filas = VALORACION.map(([k, titulo]) => {
+        const com = area(v[k] || '', { rows: 2, disabled: !editor, 'aria-label': `${titulo} año ${anio} ${t}` });
+        com.addEventListener('change', () => guardarVal(clave, k, com.value.trim()));
+        const nota = CON_NOTA.includes(k) ? sel(Array.from({ length: 10 }, (_, i) => [String(i + 1), `${i + 1}`]), v[`${k}_nota`] ? String(v[`${k}_nota`]) : '', { vacio: '—', disabled: !editor, 'aria-label': `Nota ${titulo} año ${anio} ${t}`,
+          onchange: (e) => guardarVal(clave, `${k}_nota`, e.target.value ? Number(e.target.value) : null) }) : '';
+        return [titulo, nota, com];
       });
-      return inp;
-    })]), 'bs-valor');
+      return h('details', { class: 'bs-trim' + (conDatos ? '' : ' al-noimp'), ...(conDatos || clave === '1-t1' ? { open: '' } : {}) },
+        h('summary', {}, `Año ${anio} · ${nombreT}`), tabHtml(['Aspecto', 'Nota (1–10)', 'Comentario'], filas, 'bs-valor'));
+    };
 
     // --- asistencia ---
     const tri = (x, campoS, etiqueta) => sel([['si', 'Sí'], ['no', 'No']], x[campoS] === null ? '' : x[campoS] ? 'si' : 'no', { vacio: '—', disabled: !editor, 'aria-label': `${etiqueta} ${x.fecha}`,
@@ -324,10 +345,26 @@ export async function renderBusiness(view, ctx) {
         await guardarSesiones(b, reg.map((r) => ({ fecha: r.fecha, crm: r.asiste }))); toast(`${reg.length} asistencias importadas`); await pintar();
       } catch (ex) { fallo(ex); }
     } });
-    const archivoHoja = h('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png', hidden: true, onchange: async (e) => {
-      const f = e.target.files[0]; if (!f) return;
-      try { const ruta = await api.subir(api.BUCKET_MATERIAL, b.alumno_id, f); b.hojas = [...(b.hojas || []), { ruta, nombre: f.name, fecha: hoyISO() }]; await api.upd('al_business', b.id, { hojas: b.hojas }); toast('Hoja subida'); await pintar(); } catch (ex) { fallo(ex); }
+    const archivoHoja = h('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png', multiple: true, hidden: true, onchange: async (e) => {
+      const fs = [...e.target.files]; if (!fs.length) return;
+      try {
+        for (const f of fs) { const ruta = await api.subir(api.BUCKET_MATERIAL, b.alumno_id, f); b.hojas = [...(b.hojas || []), { ruta, nombre: f.name, fecha: hoyISO() }]; await api.upd('al_business', b.id, { hojas: b.hojas }); }
+        toast(fs.length === 1 ? 'Hoja subida' : `${fs.length} hojas subidas`); await pintar();
+      } catch (ex) { fallo(ex); }
     } });
+    const anexo = async (e) => {
+      const bt = e.target; bt.disabled = true;
+      try {
+        const blob = await crearAnexo({ titulo: 'Anexo de asistencia · Hojas de firma FUNDAE', hojas: b.hojas, bajar: (ruta) => api.descargar(api.BUCKET_MATERIAL, ruta),
+          lineas: [`Alumno: ${nombre}`, `Empresa: ${b.empresa || '—'}`, `Programa: Inglés B2 (MCER) · ${b.anios} cursos`, `Hojas adjuntas: ${b.hojas.length} documento(s)`, `Fecha: ${fmtFecha(hoyISO())}`, ENTIDAD] });
+        const a = h('a', { href: URL.createObjectURL(blob), download: `Anexo asistencia ${nombre}.pdf` }); document.body.append(a); a.click(); a.remove();
+      } catch (ex) { fallo(ex); }
+      bt.disabled = false;
+    };
+    const quitarHoja = async (x) => {
+      if (!await confirmar({ titulo: 'Quitar hoja', texto: `Se quita «${x.nombre}» del informe y del anexo.`, ok: 'Quitar', peligro: true })) return;
+      try { const hojas = b.hojas.filter((y) => y.ruta !== x.ruta); await api.upd('al_business', b.id, { hojas }); b.hojas = hojas; await pintar(); } catch (ex) { fallo(ex); }
+    };
     const pctAsis = asis.crm.pct;
     const minimo = (k, titulo) => {
       const inp = numero(b[k], { step: '1', min: '0', max: '100', disabled: !editor, 'aria-label': titulo });
@@ -365,12 +402,12 @@ export async function renderBusiness(view, ctx) {
       bloque('2. Objetivos de aprendizaje (a 2 años)', intro(TEXTOS.objetivos), tabHtml(['Destreza (MCER B2)', 'Al finalizar el segundo curso'], MCER),
         tabHtml(['Área', 'Inicial', 'Hito fin de año 1', 'Objetivo fin de año 2'], AREAS.map(([k, t]) => [t, pc(ini[k]), pc(obj[k].hito), pc(obj[k].meta)])),
         h('p', { class: 'small muted' }, 'Objetivo al terminar los dos cursos: 75 % o más en cada área (si ya se parte de ahí, 10 puntos más). El hito del primer año es la mitad del recorrido.')),
-      bloque('3. Seguimiento', intro(TEXTOS.seguimiento), enlacesSeguimiento(), tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas),
+      bloque('3. Seguimiento', intro(TEXTOS.seguimiento), enlacesSeguimiento(), tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas, 'bs-pr'),
         h('h4', {}, 'Evolución global'), grafico(momentos, intentos, obj.global.meta),
         h('h4', {}, 'Evolución por apartado'), h('div', { class: 'bs-minis' }, AREAS.map(([k, t]) => miniGrafico(t, k, momentos, intentos, obj[k].meta))),
         h('h4', {}, 'Progreso hacia el objetivo'), ...AREAS.map(([k, t]) => barra(t, act[k], obj[k].meta, obj[k].hito)),
         h('h4', {}, 'Otras pruebas del curso'), evals.length ? tabHtml(['Fecha', 'Periodo', 'Área', 'Nota', 'Valoración'], evals.map((e) => [fmtFecha(e.fecha), e.periodo, e.area, e.nota ?? '—', e.valoracion || ''])) : h('p', { class: 'muted small' }, 'Sin notas todavía (se añaden en Alumnos › Notas y aparecen aquí).'),
-        h('h4', {}, 'Valoración trimestral'), ...Array.from({ length: b.anios }, (_, i) => { const t = valor(i + 1); if (i && !Object.keys(b.valoraciones || {}).some((k) => k.startsWith(`${i + 1}-`))) t.classList.add('al-noimp'); return t; })),
+        h('h4', {}, 'Valoración trimestral'), ...Array.from({ length: b.anios }, (_, i) => trimestres.map((tr) => valor(i + 1, tr))).flat()),
       bloque('4. Asistencia', intro(TEXTOS.asistencia),
         h('div', { class: 'al-barra al-noimp' }, Array.from({ length: b.anios }, (_, i) => h('button', { class: 'btn small' + (anioAsis === i + 1 ? ' primary' : ''), type: 'button', onclick: () => { anioAsis = i + 1; pintar().catch(fallo); } }, `Año ${i + 1}`)),
           editor ? [h('button', { class: 'btn small', type: 'button', onclick: () => archivoCRM.click() }, 'Importar reporte CRM'), h('button', { class: 'btn small', type: 'button', onclick: () => calendario(b, anioAsis).catch(fallo) }, 'Generar calendario'), h('button', { class: 'btn small', type: 'button', onclick: () => archivoHoja.click() }, 'Subir hoja firmada'), archivoCRM, archivoHoja] : null),
@@ -379,8 +416,13 @@ export async function renderBusiness(view, ctx) {
         tabHtml(['', 'Registradas', 'Asistidas', 'Faltas', '% asistencia'], [['CRM de la academia', asis.crm.registradas, asis.crm.asistidas, asis.crm.faltas, dec(asis.crm.pct)], ['Hojas de firma FUNDAE', asis.firmas.registradas, asis.firmas.asistidas, asis.firmas.faltas, dec(asis.firmas.pct)]]),
         h('p', { class: 'small' }, `Faltas máximas en el curso (${b.sesiones_anio} sesiones): ${asis.maxFaltasEmpresa} para el ${b.min_empresa} % y ${asis.maxFaltasFundae} para el ${b.min_fundae} % de FUNDAE.`),
         asis.sinRegistro || asis.descuadres ? h('p', { class: 'small al-baja al-noimp' }, [asis.sinRegistro ? `${asis.sinRegistro} clases pasadas sin registro en el CRM. ` : '', asis.descuadres ? `${asis.descuadres} días no coinciden entre CRM y firma.` : '']) : null,
-        asis.lista.length ? tabHtml(['Fecha', 'CRM: asiste', 'Hoja FUNDAE: firmada'], asis.lista.map((x) => [fmtFecha(x.fecha), tri(x, 'crm', 'CRM'), tri(x, 'firmada', 'Firma')]), 'bs-ses') : h('p', { class: 'muted small' }, 'Sin sesiones todavía: genera el calendario o importa el reporte del CRM.'),
-        h('h4', {}, 'Hojas de firma adjuntas'), (b.hojas || []).length ? h('ul', { class: 'al-lista' }, b.hojas.map((x) => h('li', {}, h('button', { class: 'link-btn', type: 'button', onclick: () => api.abrir(api.BUCKET_MATERIAL, x.ruta).catch(fallo) }, x.nombre)))) : h('p', { class: 'muted small' }, 'Ninguna todavía.')),
+        h('p', { class: 'small muted' }, 'El detalle diario, con las hojas de firma, se entrega como Anexo de asistencia en documento aparte.'),
+        h('div', { class: 'al-noimp' },
+          asis.lista.length ? h('details', { class: 'bs-dias', ...(verDias ? { open: '' } : {}), ontoggle: (e) => { verDias = e.target.open; } }, h('summary', {}, `Detalle día a día (${asis.lista.length} sesiones)`),
+            tabHtml(['Fecha', 'CRM: asiste', 'Hoja FUNDAE: firmada'], asis.lista.map((x) => [fmtFecha(x.fecha), tri(x, 'crm', 'CRM'), tri(x, 'firmada', 'Firma')]), 'bs-ses')) : h('p', { class: 'muted small' }, 'Sin sesiones todavía: genera el calendario o importa el reporte del CRM.'),
+          h('h4', {}, 'Hojas de firma adjuntas'), (b.hojas || []).length ? [h('ul', { class: 'al-lista' }, b.hojas.map((x) => h('li', {}, h('button', { class: 'link-btn', type: 'button', onclick: () => api.abrir(api.BUCKET_MATERIAL, x.ruta).catch(fallo) }, x.nombre),
+            editor ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => quitarHoja(x) }, 'Quitar') : null))),
+            h('button', { class: 'btn small primary', type: 'button', onclick: anexo }, 'Descargar Anexo de asistencia (PDF)')] : h('p', { class: 'muted small' }, 'Ninguna todavía: súbelas con «Subir hoja firmada» para generar el anexo.'))),
       bloque('5. Acreditación del aprovechamiento', intro(TEXTOS.final), tabHtml(['Área', 'Inicial', ultimoFin ? ultimoFin.titulo : 'Final', 'Progresión', 'Objetivo alcanzado'],
         [...AREAS, ['global', 'Resultado global']].map(([k, t]) => [t, pc(ini[k]), pc(fin[k]), ini[k] === null || fin[k] === null ? '—' : `${fin[k] - ini[k] > 0 ? '+' : ''}${fin[k] - ini[k]} puntos`, fin[k] === null || ini[k] === null ? '—' : fin[k] >= obj[k].meta ? 'Sí' : 'Todavía no'])),
         h('h4', {}, 'Valoración final del docente'), final,
