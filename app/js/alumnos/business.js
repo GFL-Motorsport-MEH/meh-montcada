@@ -317,23 +317,34 @@ export async function renderBusiness(view, ctx) {
 
     // --- valoración trimestral ---
     const trimestres = [['t1', '1.er trimestre'], ['t2', '2.º trimestre'], ['final', '3.er trimestre']];
-    const CON_NOTA = ['participacion', 'autonomo', 'evolucion'];
     const guardarVal = async (clave, campoV, v) => {
       b.valoraciones = { ...b.valoraciones, [clave]: { ...b.valoraciones?.[clave], [campoV]: v } };
       try { await api.upd('al_business', b.id, { valoraciones: b.valoraciones }); toast('Guardado'); } catch (ex) { fallo(ex); }
     };
+    // evolución del trimestre: resultado de su prueba y cuánto ha cambiado desde la anterior hecha
+    const evolucion = (anio, t) => {
+      const i = momentos.findIndex((m) => m.anio === anio && m.momento === t);
+      const p = porcentajes(de(momentos[i]));
+      const previos = momentos.slice(0, i).map((m) => porcentajes(de(m)));
+      const cambios = [...AREAS, ['global', 'Global']].filter(([k]) => p[k] !== null && p[k] !== undefined).map(([k, titulo]) => {
+        const antes = previos.map((x) => x[k]).filter((x) => x !== null && x !== undefined).pop();
+        const dif = antes === undefined ? null : p[k] - antes;
+        return h('div', { class: 'bs-cambio' + (k === 'global' ? ' global' : '') }, h('span', {}, titulo), h('strong', {}, `${p[k]} %`),
+          dif === null ? null : h('em', { class: dif > 0 ? 'bs-ok' : dif < 0 ? 'bs-mal' : '' }, `${dif > 0 ? '▲ +' : dif < 0 ? '▼ ' : '= '}${dif}`));
+      });
+      return cambios.length ? h('div', { class: 'bs-cambios' }, cambios) : null;
+    };
     const valor = (anio, [t]) => {
       const clave = `${anio}-${t}`, v = b.valoraciones?.[clave] || {};
-      const conDatos = Object.values(v).some((x) => x !== '' && x !== null && x !== undefined);
+      const evo = evolucion(anio, t);
+      const conDatos = !!evo || VALORACION.some(([k]) => v[k]);
       const filas = VALORACION.map(([k, titulo]) => {
         const com = area(v[k] || '', { rows: 2, disabled: !editor, 'aria-label': `${titulo} año ${anio} ${t}` });
         com.addEventListener('change', () => guardarVal(clave, k, com.value.trim()));
-        const nota = CON_NOTA.includes(k) ? sel(Array.from({ length: 10 }, (_, i) => [String(i + 1), `${i + 1}`]), v[`${k}_nota`] ? String(v[`${k}_nota`]) : '', { vacio: '—', disabled: !editor, 'aria-label': `Nota ${titulo} año ${anio} ${t}`,
-          onchange: (e) => guardarVal(clave, `${k}_nota`, e.target.value ? Number(e.target.value) : null) }) : '';
-        return [titulo, nota, com];
+        return [titulo, com];
       });
       return h('details', { class: 'bs-trim' + (conDatos ? '' : ' al-noimp'), ...(conDatos || clave === '1-t1' ? { open: '' } : {}) },
-        h('summary', {}, `Trimestre ${(anio - 1) * 3 + trimestres.findIndex((x) => x[0] === t) + 1}`), tabHtml(['Aspecto', 'Nota (1–10)', 'Comentario'], filas, 'bs-valor'));
+        h('summary', {}, `Trimestre ${(anio - 1) * 3 + trimestres.findIndex((x) => x[0] === t) + 1}`), evo, tabHtml(['Aspecto', 'Comentario'], filas, 'bs-valor'));
     };
 
     // --- asistencia ---
