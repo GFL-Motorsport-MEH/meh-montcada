@@ -106,3 +106,7 @@ export async function progSubir(carpeta, file) {
   if (!det || det.error) throw new Error(det?.error || 'No se ha podido subir a OneDrive.');
   return det;
 }
+export const progEnlaces = (items) => invocar({ accion: 'prog_enlace', items }).then((r) => r.items || []);
+export const progArbol = (carpeta) => invocar({ accion: 'prog_arbol', carpeta });
+export const progVista = (item) => invocar({ accion: 'prog_vista', item });
+export const progBytes = (item) => invocar({ accion: 'prog_bytes', item });

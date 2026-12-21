@@ -13,6 +13,7 @@
 //   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
 //   fichas_listar (carpeta:'1. MEH Montcada') -> archivos de «MEH\1. Gestion Academica\<carpeta>\Fichas de Inscripcion\<AAAA-AA>» (solo lectura; el enlace se pide con «enlace» sobre ac_alumno_docs)
 //   prog_listar (carpeta id) / prog_buscar (carpeta, q) / prog_ruta (carpeta) / prog_enlace (item) -> carpeta «MEH/1. Gestion Academica/1. Programaciones & recursos» (permiso ac_programaciones: ver)
+//   prog_enlace (item | items[]) / prog_arbol (carpeta) / prog_vista (item) / prog_bytes (item): visor y descargas (varios, carpetas en ZIP)
 //   prog_subir (multipart: carpeta, file) -> sube SIN sobrescribir (si el nombre existe, OneDrive lo renombra) y apunta la subida en ac_prog_subidas (basta con ver)
 //   prog_carpeta (carpeta, nombre) -> crea una carpeta (permiso ac_programaciones: editar). Nada se borra ni se renombra desde la web.
 //   explorar (solo desde el servidor, cabecera x-avisos-secreto; ruta dentro de «MEH/», profundidad 1-4) -> { lista } solo lectura
@@ -361,11 +362,53 @@ Deno.serve(async (req) => {
         for (let i = 0; i < 12 && id !== await idRaiz(); i++) { const f = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=id,name,parentReference`)).json(); migas.unshift({ id: f.id, nombre: f.name }); id = f.parentReference?.id; if (!id) break; }
         return json({ migas });
       }
+      const enlace = async (id: string) => (await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=@microsoft.graph.downloadUrl,webUrl`)).json())['@microsoft.graph.downloadUrl'];
       if (accion === 'prog_enlace') {
+        if (Array.isArray(body.items)) { // varios a la vez (selección múltiple): [{ id, nombre, tamano, url }]
+          const out: any[] = [];
+          for (const id of body.items.slice(0, 200).map(String)) {
+            try { const { f } = await dentro(id); if (f.file) out.push({ id: f.id, nombre: f.name, tamano: f.size, url: await enlace(f.id) }); } catch (e) { out.push({ id, error: (e as Error).message }); }
+          }
+          return json({ items: out });
+        }
         const { f } = await dentro(String(body.item || ''));
         if (!f.file) return json({ error: 'No es un archivo.' }, 400);
-        const dl = await (await graph(`/me/drive/items/${encodeURIComponent(f.id)}?select=@microsoft.graph.downloadUrl,webUrl`)).json();
-        return json({ url: dl['@microsoft.graph.downloadUrl'] || dl.webUrl, nombre: f.name });
+        return json({ url: await enlace(f.id), nombre: f.name });
+      }
+      if (accion === 'prog_arbol') { // todos los archivos de una carpeta y sus subcarpetas (para descargarla en ZIP); máx. 1000 archivos y 6 niveles
+        const c = await carpetaDe(body.carpeta);
+        const raizNombre = c.ruta.split('/').pop() || 'Programaciones';
+        const archivos: any[] = []; let parado = false;
+        const recorrer = async (id: string, camino: string, n: number) => {
+          for (const x of await hijos(`items/${encodeURIComponent(id)}`, false)) {
+            if (oculto(x.name)) continue;
+            if (archivos.length >= 1000) { parado = true; return; }
+            if (x.folder) { if (n < 6) await recorrer(x.id, camino + x.name + '/', n + 1); else parado = true; }
+            else archivos.push({ id: x.id, ruta: camino + x.name, tamano: x.size ?? 0 });
+          }
+        };
+        await recorrer(c.id, raizNombre + '/', 1);
+        return json({ nombre: raizNombre, archivos, incompleto: parado });
+      }
+      if (accion === 'prog_vista') { // datos para el visor: enlace de descarga, vista de Office incrustada (si la hay) y miniatura grande
+        const { f } = await dentro(String(body.item || ''));
+        if (!f.file) return json({ error: 'No es un archivo.' }, 400);
+        const url = await enlace(f.id);
+        let embed: string | null = null, mini: string | null = null;
+        if (/\.(docx?|xlsx?|xlsm|pptx?|ppsx?|odt|ods|odp|rtf)$/i.test(f.name)) {
+          try { embed = (await (await graph(`/me/drive/items/${encodeURIComponent(f.id)}/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json()).getUrl || null; } catch { embed = null; }
+          if (!embed && url) embed = 'https://view.officeapps.live.com/op/embed.aspx?src=' + encodeURIComponent(url); // visor web de Office con el enlace temporal
+        }
+        try { mini = (await (await graph(`/me/drive/items/${encodeURIComponent(f.id)}/thumbnails/0/large`)).json()).url || null; } catch { mini = null; }
+        return json({ nombre: f.name, tamano: f.size, mime: f.file?.mimeType || null, url, embed, miniatura: mini });
+      }
+      if (accion === 'prog_bytes') { // plan B si el navegador no puede bajar el enlace directo: bytes en base64 (máx. 25 MB)
+        const { f } = await dentro(String(body.item || ''));
+        if (!f.file) return json({ error: 'No es un archivo.' }, 400);
+        if ((f.size || 0) > MAX_BYTES) return json({ error: 'El archivo pasa de 25 MB.' }, 400);
+        const bytes = new Uint8Array(await (await graph(`/me/drive/items/${encodeURIComponent(f.id)}/content`)).arrayBuffer());
+        let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return json({ nombre: f.name, mime: f.file?.mimeType || null, base64: btoa(bin) });
       }
       if (accion === 'prog_subir') {
         const file = form?.get('file');
