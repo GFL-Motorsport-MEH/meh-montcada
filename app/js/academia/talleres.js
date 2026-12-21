@@ -150,6 +150,22 @@ export async function vistaTalleres(ctx, curso, rango) {
         if (!await confirmar({ titulo: 'Quitar foto', texto: '¿Quitar esta foto del taller?', ok: 'Quitar', peligro: true })) return;
         if (await guardarFicha(nivel, unidad, taller, { fotos: fotos.filter((x) => x !== ruta) })) { await supabase.storage.from('talleres').remove([ruta]); pintarF(); avisa(); }
       };
+      // pack del welcome pack: nombre, fotos del pack y «sin pack» (0203)
+      const packFotos = Array.isArray(fi.pack_fotos) ? fi.pack_fotos : [];
+      const packNom = h('input', { type: 'text', value: fi.pack_nombre || '', placeholder: 'Nombre del pack (p. ej. Bear Puzzle)', disabled: dis || !!fi.sin_pack, 'aria-label': 'Nombre del pack' });
+      packNom.addEventListener('change', async () => { if (await guardarFicha(nivel, unidad, taller, { pack_nombre: packNom.value.trim() || null })) { toast('Guardado'); avisa(); } });
+      const sinPack = h('input', { type: 'checkbox', checked: !!fi.sin_pack, disabled: dis, 'aria-label': 'Este taller no lleva pack' });
+      sinPack.addEventListener('change', async () => { if (await guardarFicha(nivel, unidad, taller, { sin_pack: sinPack.checked })) { pintarF(); avisa(); } });
+      const inPack = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-label': 'Añadir fotos del pack', onchange: async () => {
+        const fs = [...inPack.files]; inPack.value = ''; if (!fs.length) return;
+        try { const rutas = []; for (const f of fs) rutas.push(await subirFotoTaller(f, nivel, unidad, taller, ed));
+          if (await guardarFicha(nivel, unidad, taller, { pack_fotos: [...(fichaDe(nivel, unidad, taller, ed)?.pack_fotos || []), ...rutas] })) { toast('Foto del pack añadida'); pintarF(); avisa(); }
+        } catch (ex) { toast('No se ha podido subir la foto: ' + ex.message, 'error'); }
+      } });
+      const quitarPackFoto = async (ruta) => {
+        if (!await confirmar({ titulo: 'Quitar foto', texto: '¿Quitar esta foto del pack?', ok: 'Quitar', peligro: true })) return;
+        if (await guardarFicha(nivel, unidad, taller, { pack_fotos: packFotos.filter((x) => x !== ruta) })) { await supabase.storage.from('talleres').remove([ruta]); pintarF(); avisa(); }
+      };
       // enlaces
       const enlaces = Array.isArray(fi.enlaces) ? fi.enlaces : [];
       const nuevoUrl = h('input', { type: 'url', placeholder: 'https://…', 'aria-label': 'Enlace' }); const nuevoTxt = h('input', { type: 'text', placeholder: 'Texto (opcional)', 'aria-label': 'Texto del enlace' });
@@ -197,6 +213,13 @@ export async function vistaTalleres(ctx, curso, rango) {
         conAlerg.length ? h('div', { class: 'banner warn small ac-tall-alerg' }, h('b', {}, '⚠ Alergias e intolerancias de los alumnos de ese día: '),
           h('ul', {}, conAlerg.map((x) => h('li', {}, fechas.length > 1 ? h('b', {}, `${DSEM[dsem(x.f)]} ${corto(x.f)}: `) : null, alergiasTxt(x.l)))))
           : alerg.length ? h('div', { class: 'small muted ac-tall-alerg' }, '✓ Ningún alumno de ese día tiene alergias apuntadas.') : null,
+        h('div', { class: 'ac-tall-sec ac-tall-pack' + (fi.sin_pack ? ' sin' : '') }, h('h4', {}, '📦 Pack del welcome pack'),
+          h('label', { class: 'small' }, sinPack, ' Este taller no lleva pack'),
+          fi.sin_pack ? null : packNom,
+          fi.sin_pack ? null : h('div', { class: 'ac-tall-fotos' }, packFotos.map((r) => { const url = supabase.storage.from('talleres').getPublicUrl(r).data.publicUrl;
+            return h('figure', { class: 'ac-tall-foto' }, h('a', { href: url, target: '_blank', rel: 'noopener', title: 'Ver la foto en grande' }, h('img', { src: url, alt: fi.pack_nombre || 'Foto del pack', loading: 'lazy' })),
+              editor ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar la foto', 'aria-label': 'Quitar la foto del pack', onclick: () => quitarPackFoto(r) }, '✕') : null); }),
+            editor ? h('button', { class: 'ac-tall-foto nueva', type: 'button', title: 'Añadir fotos del pack', onclick: () => inPack.click() }, '＋', h('small', {}, 'Foto')) : null, inPack)),
         h('div', { class: 'ac-tall-sec' }, h('h4', {}, '📷 Fotos y enlaces'),
           h('div', { class: 'ac-tall-fotos' }, fotos.map((r) => { const url = supabase.storage.from('talleres').getPublicUrl(r).data.publicUrl;
             return h('figure', { class: 'ac-tall-foto' }, h('a', { href: url, target: '_blank', rel: 'noopener', title: 'Ver la foto en grande' }, h('img', { src: url, alt: fi.nombre || 'Foto del taller', loading: 'lazy' })),
