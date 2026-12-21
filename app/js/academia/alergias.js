@@ -3,18 +3,37 @@
 import { leerV, guardarV } from '../vista.js';
 import { h, clear, cargando } from '../ui.js';
 import * as api from './api.js';
-import { cabecera, sel, hhmm, DIAS, nivelNum, COLORES_NIVEL, nombreAlumno } from './kit.js';
+import { cabecera, sel, hhmm, DIAS, nombreAlumno, refrescar } from './kit.js';
 import { segAlumnos } from './fichas_inscripcion.js';
+import { vistaAgenda } from './recogidas_agenda.js';
+import { abrirFicha } from './alumnos.js'; // importación circular: solo se usa al pulsar
 
-const ORDEN_DIAS = [1, 3, 2, 4, 5, 6]; // como el horario: L y X juntos, M y J juntos, luego V
-const aMin = (t) => { const [a, b] = hhmm(t).split(':').map(Number); return a * 60 + b; };
-const aHora = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
 const sinAlergia = (t) => !String(t || '').trim() || /^(no|no tienen?|ninguna|ninguno|-|no tiene|nada)\.?$/i.test(String(t).trim());
 const hoyISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-const mcer = (n) => (/\b([ABC][12])\b/i.exec(String(n || '')) || [])[1]?.toUpperCase() || null;
-const ordenNivel = (g) => { const n = nivelNum(g.nivel); if (n) return n; if (/bab/i.test(`${g.nivel} ${g.nombre}`)) return 0; const m = mcer(g.nivel); return m ? 10 + ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].indexOf(m) : 99; };
-const etiquetaNivel = (n) => (n >= 1 && n <= 5 ? `Level ${n}` : n === 0 ? 'Babies' : n >= 10 && n < 16 ? ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'][n - 10] : 'Sin nivel');
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+// icono de cada alergia o intolerancia sencilla (se detectan por palabras del texto; varias a la vez); sin coincidencia, ⚠️
+const ICONOS = [
+  [/cacahuete|man[ií]|cacahuate/, '🥜', 'Cacahuete'], [/frutos? secos?|nuez|nueces|almendra|avellana|pistacho|anacardo/, '🌰', 'Frutos secos'],
+  [/lactosa|leche|l[aá]cteo|queso|caseina|case[ií]na/, '🥛', 'Lácteos'], [/gluten|trigo|cel[ií]a|harina/, '🌾', 'Gluten'],
+  [/huevo/, '🥚', 'Huevo'], [/pescado|at[uú]n|salm[oó]n|merluza/, '🐟', 'Pescado'], [/marisco|gamba|crust[aá]ceo|langostino|mejill[oó]n|molusco/, '🦐', 'Marisco'],
+  [/soja/, '🫘', 'Soja'], [/kiwi/, '🥝', 'Kiwi'], [/fresa/, '🍓', 'Fresa'], [/pl[aá]tano|banana/, '🍌', 'Plátano'], [/manzana/, '🍎', 'Manzana'], [/melocot[oó]n/, '🍑', 'Melocotón'],
+  [/fruta/, '🍎', 'Fruta'], [/chocolate|cacao/, '🍫', 'Chocolate'], [/s[eé]samo/, '⚪', 'Sésamo'], [/mostaza/, '🟡', 'Mostaza'], [/tomate/, '🍅', 'Tomate'],
+  [/polen|gram[ií]nea|[aá]caros?|polvo|asma|rinitis/, '🌼', 'Polen / ácaros'], [/picadura|abeja|avispa/, '🐝', 'Picaduras'], [/l[aá]tex/, '🧤', 'Látex'],
+  [/penicilina|antibi[oó]tic|medicament/, '💊', 'Medicamentos'], [/gato|perro|animal|pelo/, '🐾', 'Animales'],
+];
+function listaIconos(texto) {
+  const t = norm(texto); const out = [];
+  for (const [re, ic, nombre] of ICONOS) if (re.test(t) && !out.some((x) => x[0] === ic)) out.push([ic, nombre]);
+  if (!out.length) out.push(['⚠️', 'Alergia / intolerancia']);
+  return out;
+}
+export const iconosTexto = (texto) => listaIconos(texto).map(([ic]) => ic).join('');
+export function iconosAlergia(texto) {
+  const out = listaIconos(texto);
+  return h('span', { class: 'ac-al-icons' }, out.map(([ic, n]) => h('span', { title: n, role: 'img', 'aria-label': n }, ic)));
+}
 
 export async function renderAlergias(view, ctx) {
   clear(view, cargando());
@@ -31,49 +50,40 @@ export async function renderAlergias(view, ctx) {
 
   function pintar() {
     const q = norm(f.q);
-    // sesiones con al menos un alumno con alergia ese día
-    const sesiones = []; const colocados = new Set();
+    // una entrada por alumno, grupo y día de clase (solo lunes a viernes): se repite cada semana
+    const recs = []; const colocados = new Set();
     for (const g of grupos) {
       if (g.activo === false || (f.modalidad && g.modalidad !== f.modalidad)) continue;
+      for (const m of g.miembros || []) if (conPor.has(m.alumno_id) && (!m.fecha_baja || m.fecha_baja > hoy)) colocados.add(m.alumno_id);
       for (const s of g.sesiones || []) {
-        const alus = (g.miembros || []).filter((m) => (!m.fecha_alta || m.fecha_alta <= hoy) && (!m.fecha_baja || m.fecha_baja > hoy) && (!m.dias?.length || m.dias.includes(s.dia)) && conPor.has(m.alumno_id))
-          .map((m) => conPor.get(m.alumno_id)).filter((a) => !q || norm(`${nombreAlumno(a)} ${a.intolerancias}`).includes(q))
-          .sort((x, y) => nombreAlumno(x).localeCompare(nombreAlumno(y), 'es'));
-        for (const a of (g.miembros || []).filter((m) => conPor.has(m.alumno_id) && (!m.fecha_baja || m.fecha_baja > hoy))) colocados.add(a.alumno_id);
-        if (alus.length) sesiones.push({ g, s, alus, ini: aMin(s.hora_inicio), fin: aMin(s.hora_fin), nv: ordenNivel(g) });
-      }
-    }
-    const sinGrupo = con.filter((a) => !colocados.has(a.id) && (!q || norm(`${nombreAlumno(a)} ${a.intolerancias}`).includes(q)) && !f.modalidad);
-    const nAl = new Set(sesiones.flatMap((x) => x.alus.map((a) => a.id)));
-    const dias = ORDEN_DIAS.filter((d) => d <= 5 || sesiones.some((x) => x.s.dia === d));
-    const parDe = (d) => (d === 1 || d === 3 ? 0 : d === 2 || d === 4 ? 1 : 2);
-    const sep = (i) => (i > 0 && parDe(dias[i]) !== parDe(dias[i - 1]) ? ' sep' : '');
-    const out = h('div', { class: 'ac-cas ac-al', style: `--cols:${dias.length}` }, h('div', { class: 'ac-cas-cab' }, dias.map((d, i) => h('div', { class: 'ac-cas-dia' + sep(i) }, DIAS[d]))));
-    const turnos = [...new Set(sesiones.map((x) => x.ini))].sort((a, b) => a - b);
-    for (const t of turnos) {
-      const xs = sesiones.filter((x) => x.ini === t);
-      out.append(h('div', { class: 'ac-cas-turno' }, h('strong', {}, `${aHora(t)} – ${aHora(Math.max(...xs.map((x) => x.fin)))}`), h('span', {}, ` · ${new Set(xs.flatMap((x) => x.alus.map((a) => a.id))).size} alumno(s) con alergias`)));
-      for (const nv of [...new Set(xs.map((x) => x.nv))].sort((a, b) => a - b)) {
-        const porDia = new Map(dias.map((d) => [d, xs.filter((x) => x.s.dia === d && x.nv === nv).sort((a, b) => a.g.nombre.localeCompare(b.g.nombre, 'es', { numeric: true }))]));
-        const lineas = Math.max(...[...porDia.values()].map((l) => l.length));
-        for (let k = 0; k < lineas; k++) {
-          const fila = h('div', { class: 'ac-cas-fila' });
-          for (const d of dias) {
-            const x = porDia.get(d)[k]; const [bg, fg] = COLORES_NIVEL[nv] || ['#e6e6ea', '#222'];
-            fila.append(h('div', { class: 'ac-fr-bloque' + sep(dias.indexOf(d)) }, x ? h('div', { class: 'card ac-al-card' },
-              h('div', { class: 'ac-al-cab', style: `background:${bg};color:${fg}` }, h('b', {}, x.g.nombre), h('span', { class: 'small' }, ` · ${etiquetaNivel(nv)}`)),
-              h('ul', { class: 'ac-al-lista' }, x.alus.map((a) => h('li', {}, h('b', {}, nombreAlumno(a)), h('div', { class: 'small ac-al-txt' }, `⚠ ${a.intolerancias.trim()}`))))) : null));
-          }
-          out.append(fila);
+        if (s.dia > 5) continue;
+        for (const m of g.miembros || []) {
+          const a = conPor.get(m.alumno_id); if (!a) continue;
+          if ((m.fecha_alta && m.fecha_alta > hoy) || (m.fecha_baja && m.fecha_baja <= hoy) || (m.dias?.length && !m.dias.includes(s.dia))) continue;
+          if (q && !norm(`${nombreAlumno(a)} ${a.intolerancias} ${g.nombre}`).includes(q)) continue;
+          recs.push({ id: `${a.id}|${s.id}`, alumno: a, grupo: g, dias: [s.dia], hora: hhmm(s.hora_inicio) });
         }
       }
     }
+    const sinGrupo = f.modalidad ? [] : con.filter((a) => !colocados.has(a.id) && (!q || norm(`${nombreAlumno(a)} ${a.intolerancias}`).includes(q)));
+    const nAl = new Set(recs.map((r) => r.alumno.id));
+    // lista día a día
+    const lista = h('div', { class: 'ac-al-dias' }, [1, 2, 3, 4, 5].map((d) => {
+      const rs = recs.filter((r) => r.dias[0] === d).sort((x, y) => x.hora.localeCompare(y.hora) || nombreAlumno(x.alumno).localeCompare(nombreAlumno(y.alumno), 'es'));
+      return h('section', { class: 'card ac-al-dia' }, h('h3', { class: 'sub-titulo' }, DIAS[d], h('span', { class: 'muted small' }, ` · ${new Set(rs.map((r) => r.alumno.id)).size} alumno(s)`)),
+        rs.length ? h('table', { class: 'ac-tall-tabla ac-al-tabla' }, h('tbody', {}, rs.map((r) => h('tr', {},
+          h('td', { class: 'ac-al-h' }, r.hora), h('td', {}, h('b', {}, nombreAlumno(r.alumno))), h('td', { class: 'small' }, r.grupo.nombre),
+          h('td', {}, h('span', { class: 'ac-al-ic' }, iconosAlergia(r.alumno.intolerancias)), ' ', h('span', { class: 'small ac-al-txt' }, r.alumno.intolerancias.trim())))))) : h('div', { class: 'muted small' }, 'Sin alumnos con alergias.'));
+    }));
     clear(cuerpo,
       h('div', { class: 'count' }, `${nAl.size} alumno(s) con alergias o intolerancias en horario${sinGrupo.length ? ` · ${sinGrupo.length} sin grupo` : ''}`),
-      sesiones.length ? out : h('div', { class: 'card empty' }, con.length ? 'Ningún alumno con alergias coincide con el filtro.' : 'Ningún alumno tiene alergias apuntadas.'),
+      recs.length ? vistaAgenda({ clave: 'alergias', recs, nombre: (a) => nombreAlumno(a), clase: (r) => iconosTexto(r.alumno.intolerancias), abrir: (r) => abrirFicha(r.alumno, ctx, () => { api.invalidar(); refrescar(); }), hora: (r) => r.hora })
+        : h('div', { class: 'card empty' }, con.length ? 'Ningún alumno con alergias coincide con el filtro.' : 'Ningún alumno tiene alergias apuntadas.'),
+      h('h3', { class: 'sub-titulo' }, 'Día a día (lunes a viernes)'), lista,
       sinGrupo.length ? h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, 'Con alergias y sin grupo en el horario'),
-        h('ul', { class: 'ac-al-lista' }, sinGrupo.sort((x, y) => nombreAlumno(x).localeCompare(nombreAlumno(y), 'es')).map((a) => h('li', {}, h('b', {}, nombreAlumno(a)), h('span', { class: 'small ac-al-txt' }, ` ⚠ ${a.intolerancias.trim()}`))))) : null);
+        h('ul', { class: 'ac-al-lista' }, sinGrupo.sort((x, y) => nombreAlumno(x).localeCompare(nombreAlumno(y), 'es')).map((a) => h('li', {}, h('b', {}, nombreAlumno(a)), ' ', h('span', { class: 'ac-al-ic' }, iconosAlergia(a.intolerancias)), h('span', { class: 'small ac-al-txt' }, ` ${a.intolerancias.trim()}`))))) : null);
   }
-  clear(view, cabecera('Alumnos', 'Alumnos con alergias o intolerancias, por día, franja horaria y nivel', segAlumnos('alergias'), selMod, buscador), cuerpo);
+  clear(view, cabecera('Alumnos', null, segAlumnos('alergias')),
+    h('div', { class: 'section-actions', style: 'margin:4px 0 8px' }, h('span', { class: 'muted small' }, 'Alumnos con alergias o intolerancias, por día y franja horaria'), selMod, buscador), cuerpo);
   pintar();
 }

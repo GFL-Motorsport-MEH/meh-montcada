@@ -162,6 +162,10 @@ export async function renderRemesas(view, ctx) {
       .sort((x, y) => (x.rem ? x.rem.orden : 9999) - (y.rem ? y.rem.orden : 9999) || Number(x.a.num) - Number(y.a.num));
     arch = archivados.filter((d) => !pendSet.has(d.alumno_id)).map((d) => mk(d, alPor.get(d.alumno_id))).sort((x, y) => (y.dom.archivado_el || '').localeCompare(x.dom.archivado_el || ''));
     pend.sort((x, y) => Number(x.a.num) - Number(y.a.num));
+    // un alumno dado de baja sigue saliendo en rojo hasta que se envía la remesa; una vez enviada, ya no aparece el mes siguiente
+    const uEnv = ultimoEnvio(); const fEnv = uEnv ? String(uEnv.enviado_el || '').slice(0, 10) : '';
+    const bajaDe = (a) => String(a.fecha_baja || a.updated_at || '').slice(0, 10);
+    main = main.filter((x) => x.a.estado === 'inscrito' || x.a.estado !== 'baja' || !fEnv || bajaDe(x.a) > fEnv);
     recalcCambios();
   };
   // una remesa bimensual/trimestral solo se cobra en su mes de inicio y cada 2/3 meses después
@@ -390,29 +394,10 @@ export async function renderRemesas(view, ctx) {
   async function cargarCambios() { pintarCambios(); if (await sincronizarAuto()) pintarCambios(); }
 
   // ---------- IBAN (se modifica aquí y también en la ficha del responsable) ----------
-  function editarIban(x) {
-    const actual = ibanDe(x);
-    const inp = h('input', { type: 'text', value: actual, class: 'mono', style: 'width:100%', placeholder: 'ES00 0000 0000 0000 0000 0000' });
-    const cont = h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-      h('div', { class: 'small' }, `Este IBAN es el de la domiciliación de ${nombreAlumno(x.a)}: no cambia el de su responsable ni el de sus hermanos.`), inp);
-    const v = ventana(`IBAN · ${nombreAlumno(x.a)}`, cont, { ancho: 460 });
-    const guardar = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-      const nuevo = inp.value.replace(/\s+/g, '').toUpperCase();
-      if (!nuevo) { toast('Escribe el IBAN', 'error'); return; }
-      if (nuevo === actual.replace(/\s+/g, '').toUpperCase()) { v.cerrar(); return; }
-      if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(nuevo) && !await confirmar({ titulo: 'IBAN dudoso', texto: 'No tiene el formato de un IBAN. ¿Guardarlo igualmente?', ok: 'Guardar igualmente' })) return;
-      try {
-        let dom = x.dom;
-        if (!dom) { dom = await api.ins('ac_domiciliaciones', { alumno_id: x.a.id }); doms.push(dom); x.dom = dom; }
-        await api.cambiarIban(x.a.id, nuevo); privDomi.set(dom.id, { domiciliacion_id: dom.id, iban: nuevo }); if (x.a.responsable_id && priv.get(x.a.responsable_id)) priv.get(x.a.responsable_id).iban = nuevo; toast('IBAN de la domiciliación actualizado'); v.cerrar(); pintarTodo(); } catch (ex) { toast(ex.message, 'error'); }
-    } }, 'Guardar');
-    cont.append(h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', type: 'button', onclick: v.cerrar }, 'Cancelar'), guardar));
-    setTimeout(() => inp.focus(), 60);
-  }
   const celdaIban = (x) => {
     const iban = ibanDe(x);
     return h('span', { class: 'ac-fila', style: 'gap:4px;flex-wrap:nowrap' }, iban ? h('span', { class: 'mono' }, iban) : h('span', { class: 'muted' }, 'sin IBAN'),
-      h('button', { class: 'ac-rbtn', type: 'button', disabled: !editor, title: 'Modificar el IBAN de esta domiciliación', 'aria-label': 'Modificar IBAN', onclick: () => editarIban(x) }, '✎'));
+      h('span', { class: 'muted small', title: 'El IBAN se cambia en la ficha del alumno (Alumnos): al guardarlo pregunta si se cambia también aquí' }, ''));
   };
 
   // ---------- mes seleccionado: «actual» (en curso) o un envío guardado (copia propia, editable sin afectar al resto) ----------
@@ -712,7 +697,7 @@ export async function renderRemesas(view, ctx) {
         lineas > 1 ? h('button', { class: 'ac-rbtn', type: 'button', disabled: !editor, title: 'Quitar esta línea duplicada', 'aria-label': 'Quitar línea', onclick: async () => {
           if (!await confirmar({ titulo: 'Quitar línea duplicada', texto: `Se quita esta línea de ${nombreAlumno(x.a)}; el alumno conserva las demás.`, ok: 'Quitar', peligro: true })) return;
           try { await api.del('ac_domiciliaciones', x.dom.id); doms = doms.filter((d) => d.id !== x.dom.id); calc(); pintarVista(); pintarResumen(); toast('Línea quitada'); } catch (ex) { toast(ex.message, 'error'); } } }, '✕') : null);
-      return h('tr', { class: x.a.estado !== 'inscrito' || (x.rem && !cobraEn(x.rem, mesSel.value)) ? 'ac-baja' : '', title: x.rem && !cobraEn(x.rem, mesSel.value) ? `La remesa ${x.rem.nombre} no se cobra en ${mesSel.value}` : null },
+      return h('tr', { class: (x.a.estado !== 'inscrito' || (x.rem && !cobraEn(x.rem, mesSel.value)) ? 'ac-baja' : '') + (x.a.estado === 'baja' ? ' ac-baja-nueva' : ''), title: x.rem && !cobraEn(x.rem, mesSel.value) ? `La remesa ${x.rem.nombre} no se cobra en ${mesSel.value}` : null },
         h('td', { class: 'num' }, String(x.a.num)), celdaAlumno(x, av), h('td', {}, respTxt(x.a) || '—'), h('td', {}, celdaIban(x)), celdaImporte(x), h('td', {}, celdaNotas(x)), h('td', {}, man), h('td', {}, selR), h('td', {}, acciones));
     };
     return tablaOrd('main', cols, vis, fila, { clase: 'ac-domi', vacio: 'No hay líneas con esos filtros.' });
@@ -769,9 +754,11 @@ export async function renderRemesas(view, ctx) {
     }
     const vis = datosVista();
     clear(listaEl, f.vista === 'pend' ? vistaPend(vis) : f.vista === 'arch' ? vistaArch(vis) : vistaMain(vis));
-    const total = cmp2(vis.filter((x) => x.a.estado === 'inscrito').reduce((s, x) => s + x.importe, 0));
+    const cobra = (x) => x.a.estado === 'inscrito' && (!x.rem || cobraEn(x.rem, mesSel.value)); // lo mismo que cuenta el resumen
+    const total = cmp2(vis.filter(cobra).reduce((s, x) => s + x.importe, 0));
+    const noCobra = f.vista === 'main' ? vis.filter((x) => x.a.estado === 'inscrito' && !cobra(x)).length : 0;
     const aviso = f.vista === 'main' ? main.filter((x) => avisosDe(x).filter((t) => t !== 'Sin remesa').length).length : 0;
-    statsEl.textContent = `${vis.length} líneas · ${fmtEUR2(total)}${cambiosPor.size ? ` · ${cambiosPor.size} con cuota distinta a la última remesa enviada` : ''}${aviso ? ` · ${aviso} con avisos ⚠` : ''}`;
+    statsEl.textContent = `${vis.length} líneas · ${fmtEUR2(total)}${noCobra ? ` (${noCobra} de remesas bimensuales/trimestrales no se cobran en ${mesSel.value}, en gris)` : ''}${cambiosPor.size ? ` · ${cambiosPor.size} con cuota distinta a la última remesa enviada` : ''}${aviso ? ` · ${aviso} con avisos ⚠` : ''}`;
     clear(tabsEl, [['main', 'Remesas', main.length], ['pend', 'Pendientes de procesar', pend.length], ['arch', 'Archivados', arch.length]].map(([k, t, n]) =>
       h('button', { class: `btn small ${f.vista === k ? 'primary' : ''}`, type: 'button', 'aria-pressed': f.vista === k ? 'true' : 'false', onclick: () => { f.vista = k; pintarVista(); } }, `${t} (${n})`)));
     filtrosMain.style.display = f.vista === 'main' ? '' : 'none';
@@ -800,6 +787,9 @@ export async function renderRemesas(view, ctx) {
       const res = await api.insMany('ac_remesa_envio_resumen', rems.map((x) => ({ envio_id: e.id, remesa_nombre: x.r.nombre, banco: x.r.banco, orden: x.r.orden, cobros: x.l.length, total: cmp2(x.l.reduce((s, y) => s + y.importe, 0)) })));
       await api.insMany('ac_remesa_envio_lineas', rems.flatMap((x) => x.l.map((y) => ({ envio_id: e.id, domiciliacion_id: y.dom?.id || null, alumno_id: y.a.id, ...datosLinea(y, x.r.nombre) }))));
       envios = envios.filter((x) => x.id !== previo?.id); envios.push({ ...e, resumen: res });
+      // la base del mes siguiente es lo que se acaba de enviar (importe mensual de cada línea de una remesa mensual)
+      try { const al = await api.alinearMesSiguiente(curso.id, mes, rems.flatMap((x) => x.l.filter((y) => (y.per || 1) === 1).map((y) => ({ alumno_id: y.a.id, importe: cmp2(y.importe) }))));
+        if (al.n) { cuotasPagos = [...await api.cuotas(curso.id).catch(() => cuotasPagos)]; toast(`${capitalizar(al.mes)}: ${al.n} cuota(s) de Pagos igualadas a lo enviado`); } } catch { /* la base se puede igualar a mano en Pagos */ }
       marcarMeses(); await cargarLineas(); await pintarResumen(); pintarVista(); toast(`Envío de ${mes} guardado`);
     } catch (ex) { toast(ex.message, 'error'); } finally { btnEnviadas.disabled = !editor; }
   });

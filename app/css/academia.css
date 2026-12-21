@@ -1424,3 +1424,12 @@ body.prog-v-abierto { overflow: hidden; }
 /* pack del welcome pack en la ficha del taller */
 .ac-tall-pack input[type=text] { width: 100%; margin: 4px 0; }
 .ac-tall-pack.sin h4 { opacity: .6; }
+
+/* Remesas: baja del mes y cuota cambiada, subrayadas en rojo hasta que se envíe la remesa */
+.ac-domi tr.ac-baja-nueva td { opacity: 1; }
+.ac-domi tr.ac-baja-nueva .ac-nom, .ac-domi tr.ac-baja-nueva .ac-nom a, .ac-domi tr.ac-baja-nueva td:nth-child(2) { text-decoration: underline wavy #d6291f; text-underline-offset: 3px; }
+td.ac-cuota-cambio input { text-decoration: underline #d6291f 2px; text-underline-offset: 3px; color: #d6291f; }
+.ac-al-icons { display: inline-flex; gap: 2px; font-size: 1.05em; }
+.ac-al-dias { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; }
+.ac-al-tabla td { padding: 3px 6px; vertical-align: top; }
+.ac-al-h { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-muted); }

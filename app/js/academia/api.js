@@ -273,6 +273,40 @@ export async function delWhere(tabla, col, valor) { chk(await supabase.from(tabl
 export async function guardarPrivados(responsable_id, datos) {
   chk(await supabase.from('ac_responsables_priv').upsert(limpiarNombres('ac_responsables_priv', { responsable_id, ...datos }), { onConflict: 'responsable_id' }));
 }
+// Mensualidades de un alumno que aún no se han pagado, desde un mes del curso (incluido) en adelante: pone ese importe.
+// Sirve para propagar un cambio de cuota (Pagos y listado de Remesas leen de aquí) y para dejar a 0 las de un alumno de baja.
+export const MESES_CURSO = ['septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto'];
+const MESES_CAL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+export const mesDeFecha = (iso) => MESES_CAL[Number(String(iso).slice(5, 7)) - 1];
+export async function cuotasDesde(alumno_id, curso_id, desdeMes, importe, comentario) {
+  const i0 = MESES_CURSO.indexOf(desdeMes); if (i0 < 0) return 0;
+  const parche = { importe }; if (comentario) parche.comentario = comentario;
+  const r = chk(await supabase.from('ac_cuotas').update(parche).eq('alumno_id', alumno_id).eq('curso_id', curso_id).eq('concepto', 'mensualidad').eq('estado', 'pendiente').in('mes', MESES_CURSO.slice(i0)).select('id'));
+  invalidarTabla('ac_cuotas'); return (r || []).length;
+}
+// mes del próximo pago: el siguiente al de la última remesa enviada del curso (o el mes en curso si aún no se ha enviado ninguna)
+export async function mesProximoPago(curso_id) {
+  const envios = await remesaEnvios(curso_id).catch(() => []);
+  const u = [...envios].sort((a, b) => (b.enviado_el || '').localeCompare(a.enviado_el || ''))[0];
+  const hoy = new Date(); const mesHoy = MESES_CAL[hoy.getMonth()];
+  if (!u || MESES_CAL.indexOf(u.mes) < 0) return mesHoy;
+  return MESES_CAL[(MESES_CAL.indexOf(u.mes) + 1) % 12];
+}
+// Tras enviar la remesa de un mes, la base del mes siguiente es lo enviado: las mensualidades pendientes del mes siguiente que nadie ha tocado
+// a mano (sin «updated_by») se igualan al importe mensual enviado. Las que alguien cambió a mano (Pagos, ficha) se respetan.
+export async function alinearMesSiguiente(curso_id, mesEnviado, items) {
+  const sig = MESES_CAL[(MESES_CAL.indexOf(mesEnviado) + 1) % 12];
+  if (!MESES_CURSO.includes(sig) || sig === 'septiembre') return { mes: sig, n: 0 };
+  const porImporte = new Map();
+  for (const it of items) { if (!(it.importe > 0)) continue; const k = it.importe.toFixed(2); (porImporte.get(k) || porImporte.set(k, []).get(k)).push(it.alumno_id); }
+  let n = 0;
+  for (const [imp, ids] of porImporte) for (let i = 0; i < ids.length; i += 100) {
+    const r = chk(await supabase.from('ac_cuotas').update({ importe: Number(imp) }).eq('curso_id', curso_id).eq('concepto', 'mensualidad').eq('mes', sig).eq('estado', 'pendiente').is('updated_by', null)
+      .neq('importe', Number(imp)).in('alumno_id', ids.slice(i, i + 100)).select('id'));
+    n += (r || []).length;
+  }
+  invalidarTabla('ac_cuotas'); return { mes: sig, n };
+}
 export async function generarCuotas(curso, mes) { const r = chk(await supabase.rpc('ac_generar_cuotas', { p_curso: curso, p_mes: mes })); invalidarTabla('ac_cuotas'); return r; }
 export async function updMany(tabla, ids, parche, lote = 100) {
   for (let i = 0; i < ids.length; i += lote) chk(await supabase.from(tabla).update(limpiarNombres(tabla, parche)).in('id', ids.slice(i, i + lote)));

@@ -36,6 +36,24 @@ export function faltantesAlumno(a, priv = null) {
   return m;
 }
 
+
+// Baja de un alumno: sus mensualidades sin pagar pasan a 0 desde el mes de la baja (el listado de Remesas lee el importe de Pagos)
+export async function cuotasDeBaja(a, curso) {
+  try {
+    const mes = api.mesDeFecha(a.fecha_baja || new Date().toISOString().slice(0, 10));
+    const n = await api.cuotasDesde(a.id, curso.id, mes, 0, `Baja desde ${mes}`);
+    toast(n ? `Baja: ${n} mensualidad(es) sin pagar pasan a 0 € desde ${mes}.` : `Baja: no hay mensualidades sin pagar desde ${mes}.`);
+  } catch (ex) { toast('No se han puesto a 0 las cuotas: ' + ex.message, 'error'); }
+}
+// Cambio de cuota en la ficha: pregunta si se aplica también a Pagos (meses sin pagar desde el próximo pago) y al listado de Remesas
+export async function ofrecerCuotaEnPagos(a, curso, antes, nueva) {
+  try {
+    const mes = await api.mesProximoPago(curso.id);
+    if (!await confirmar({ titulo: 'Cambiar la cuota en Pagos y Remesas', texto: `${nombreAlumno(a)}: cuota de ${fmtEUR2(antes)} a ${fmtEUR2(nueva)}.\n\n¿Aplicarla también en Pagos, de ${mes} en adelante (solo los meses sin pagar), y en el listado de Remesas? En Remesas se subraya en rojo hasta que se envíe la remesa de ese mes.`, ok: 'Cambiar en Pagos y Remesas', cancelar: 'Solo en la ficha' })) return;
+    const n = await api.cuotasDesde(a.id, curso.id, mes, nueva);
+    toast(`Cuota actualizada en Pagos (${n} mes(es) desde ${mes}) y en Remesas.`);
+  } catch (ex) { toast('No se ha cambiado en Pagos: ' + ex.message, 'error'); }
+}
 export async function renderAlumnos(view, ctx) {
   if (leerV('alumnos.vista', 'lista') === 'fichas') return renderFichasInscripcion(view, ctx);
   if (leerV('alumnos.vista', 'lista') === 'alergias') return renderAlergias(view, ctx);
@@ -68,7 +86,7 @@ export async function renderAlumnos(view, ctx) {
   async function guardarCampo(a, campo, valor) {
     const v0 = typeof valor === 'string' ? valor.trim() || null : valor; const v = typeof v0 === 'string' ? limpiarNombres('ac_alumnos', { [campo]: v0 })[campo] : v0;
     if ((a[campo] ?? null) === v) return;
-    try { const antes = a[campo]; await api.upd('ac_alumnos', a.id, { [campo]: v }); a[campo] = v; toast('Guardado'); if (campo === 'estado' && v === 'baja' && antes !== 'baja') await ofrecerQuitarDelHorario(a); if ((campo === 'metodo_pago' && esDomi(v) && !esDomi(antes) && a.estado === 'inscrito') || (campo === 'estado' && v === 'inscrito' && antes !== 'inscrito' && esDomi(a.metodo_pago))) await ofrecerRemesas(a, ctx); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+    try { const antes = a[campo]; await api.upd('ac_alumnos', a.id, { [campo]: v }); a[campo] = v; toast('Guardado'); if (campo === 'estado' && v === 'baja' && antes !== 'baja') { await ofrecerQuitarDelHorario(a); if (editaPagos) await cuotasDeBaja(a, curso); } if ((campo === 'metodo_pago' && esDomi(v) && !esDomi(antes) && a.estado === 'inscrito') || (campo === 'estado' && v === 'inscrito' && antes !== 'inscrito' && esDomi(a.metodo_pago))) await ofrecerRemesas(a, ctx); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
   }
   async function guardarInscripcion(a, parche) {
     try {
@@ -268,15 +286,25 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
       }
       const antesDomi = alumno ? esDomi(alumno.metodo_pago) && alumno.estado === 'inscrito' : false;
       const guardado = alumno ? await api.upd('ac_alumnos', alumno.id, fila) : await api.ins('ac_alumnos', fila);
-      if (alumno && fila.estado === 'baja' && alumno.estado !== 'baja') await ofrecerQuitarDelHorario({ ...alumno, ...fila });
+      if (alumno && fila.estado === 'baja' && alumno.estado !== 'baja') { await ofrecerQuitarDelHorario({ ...alumno, ...fila }); if (editaPagos) await cuotasDeBaja({ ...alumno, ...fila }, curso); }
       const cuota = Number(F.cuota.value || 0), wp = Number(F.wp.value || 0);
       if (editaPagos && (miInsc || cuota || wp)) {
         const base = { cuota_mensual: cuota, welcome_pack: wp, descuento: F.desc.value || null };
+        const cuotaAntes = Number(miInsc?.cuota_mensual || 0);
         if (miInsc) await api.upd('ac_inscripciones', miInsc.id, base); else await api.ins('ac_inscripciones', { alumno_id: guardado.id, curso_id: curso.id, ...base });
+        // cambio de cuota en la ficha: se ofrece aplicarlo a Pagos (meses sin pagar desde el próximo pago) y, con ello, al listado de Remesas
+        if (miInsc && alumno && fila.estado === 'inscrito' && Math.abs(cuota - cuotaAntes) > 0.004) await ofrecerCuotaEnPagos(alumno, curso, cuotaAntes, cuota);
       }
       if (editaPagos && respId) {
         const nuevoIban = F.rIban.value.replace(/\s+/g, '').toUpperCase();
-        if ((!alumno && nuevoIban) || nuevoIban !== String(priv?.iban || '').replace(/\s+/g, '').toUpperCase()) { await api.cambiarIban(guardado.id, nuevoIban || null); priv = { ...(priv || {}), iban: nuevoIban || null }; }
+        const viejoIban = String(priv?.iban || '').replace(/\s+/g, '').toUpperCase();
+        if ((!alumno && nuevoIban) || nuevoIban !== viejoIban) {
+          // el IBAN solo se cambia aquí, en la ficha: si el alumno está en Remesas se pregunta si se cambia también allí
+          const enRemesas = alumno && viejoIban && esDomi(fila.metodo_pago) && fila.estado === 'inscrito';
+          const aRemesas = !enRemesas || await confirmar({ titulo: 'Cambiar el IBAN en Remesas', texto: `${nombreAlumno(guardado)}: IBAN de la ficha ···${viejoIban.slice(-4)} → ···${nuevoIban.slice(-4) || '(vacío)'}. ¿Cambiarlo también en Remesas?\n\nSi no, solo cambia en la ficha y queda pendiente en «Cambios del mes» de Remesas.`, ok: 'Cambiar también en Remesas', cancelar: 'Solo en la ficha' });
+          if (aRemesas) await api.cambiarIban(guardado.id, nuevoIban || null); else await api.guardarPrivados(respId, { iban: nuevoIban || null });
+          priv = { ...(priv || {}), iban: nuevoIban || null };
+        }
       }
       toast('Alumno guardado');
       cambio();

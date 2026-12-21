@@ -161,7 +161,8 @@ export async function renderFichasInscripcion(view, ctx) {
     }
   }
   clear(view,
-    cabecera('Alumnos', `Fichas de inscripción del curso ${CURSO_FICHAS} · el archivo manda: si no está en la carpeta, no hay ficha`, segAlumnos('fichas'), btnSync),
+    cabecera('Alumnos', null, segAlumnos('fichas')),
+    h('div', { class: 'section-actions', style: 'margin:4px 0 8px' }, h('span', { class: 'muted small' }, `Fichas de inscripción del curso ${CURSO_FICHAS} · el archivo manda: si no está en la carpeta, no hay ficha`), btnSync),
     nota,
     h('div', { class: 'kpi-row kpi-4', style: 'margin-bottom:6px' },
       kpi('Inscritos', String(inscritos.length), `alumnos de ${curso.nombre}`),
