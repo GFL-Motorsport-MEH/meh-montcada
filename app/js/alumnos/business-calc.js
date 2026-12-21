@@ -2,7 +2,12 @@
 import { corrige, tieneCorrecta } from '../academia/formrender.js';
 export const AREAS = [['uoe', 'Gramática y vocabulario', 20], ['read', 'Comprensión lectora', 8], ['listen', 'Comprensión auditiva', 8], ['writing', 'Expresión escrita', 20], ['speaking', 'Expresión oral', 20]];
 export const MOMENTOS = [['inicial', 'Inicial'], ['t1', '1.er trimestre'], ['t2', '2.º trimestre'], ['final', 'Final de curso']];
-export const momentosDe = (anios) => Array.from({ length: anios }, (_, i) => MOMENTOS.filter(([m]) => i === 0 || m !== 'inicial').map(([m, t]) => ({ anio: i + 1, momento: m, titulo: `Año ${i + 1} · ${t}`, corto: m === 'inicial' ? 'Inicial' : `A${i + 1} ${m === 'final' ? 'Fin' : m.toUpperCase()}` }))).flat();
+// los trimestres se numeran seguidos a lo largo de todo el programa (no se habla de año 1 y año 2)
+const NUM = { t1: 1, t2: 2, final: 3 };
+export const momentosDe = (anios) => Array.from({ length: anios }, (_, i) => MOMENTOS.filter(([m]) => i === 0 || m !== 'inicial').map(([m]) => {
+  const n = i * 3 + NUM[m], ultimo = m === 'final' && i === anios - 1;
+  return { anio: i + 1, momento: m, titulo: m === 'inicial' ? 'Inicial' : ultimo ? 'Final del programa' : `Trimestre ${n}`, corto: m === 'inicial' ? 'Inicial' : ultimo ? 'Final' : `T${n}` };
+})).flat();
 
 const hay = (v) => v !== null && v !== undefined && v !== '';
 export const media = (v) => (v.length && v.every(hay) ? v.reduce((s, x) => s + Number(x), 0) / v.length : null);

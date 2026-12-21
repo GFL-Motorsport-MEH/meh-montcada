@@ -24,12 +24,14 @@ const NIVELES = [['A1 · Acceso', 'Entiende y usa expresiones cotidianas muy bá
 const TEXTOS = {
   presentacion: (n, e) => [`En My English House entendemos la formación en idiomas como una inversión, y toda inversión merece poder medirse. Este informe recoge de forma clara y objetiva el recorrido de ${n || 'nuestro alumno'} en el programa de inglés B2${e ? ` patrocinado por ${e}` : ''}: de dónde parte, a dónde queremos llegar y cómo avanza en cada etapa.`,
     'Nuestro método combina grupos reducidos, práctica comunicativa orientada al entorno profesional y un seguimiento continuo del profesorado. Cada resultado que aparece aquí procede de pruebas, registros de asistencia y observaciones del curso.'],
+  duracion: 'Para obtener cualquier nivel se necesitan dos años, y así está hecha nuestra programación: los objetivos de este informe se plantean para el conjunto de los dos años.',
   mcer: 'El Marco Común Europeo de Referencia para las Lenguas (MCER), del Consejo de Europa, es el estándar con el que se describen los niveles de idiomas en Europa. Define seis niveles, de A1 a C2, según lo que la persona es capaz de hacer con el idioma. Todo nuestro programa, desde las pruebas hasta los objetivos, toma este marco como referencia.',
   inicial: 'Antes de trazar el camino hay que saber desde dónde se sale. La evaluación inicial analiza cinco áreas (gramática y vocabulario, comprensión lectora, comprensión auditiva, expresión escrita y expresión oral) para obtener una fotografía completa del nivel de partida, detectar puntos fuertes y decidir en qué conviene poner el foco.',
-  objetivos: 'El nivel B2 es un salto cualitativo: supone pasar de «defenderse» en inglés a trabajar con él. Por su alcance, el programa se desarrolla en dos cursos, con un hito intermedio al final del primero. Los objetivos se fijan a partir del resultado inicial de cada alumno, para que sean ambiciosos y a la vez alcanzables.',
+  objetivos: 'El nivel B2 es un salto cualitativo: supone pasar de «defenderse» en inglés a trabajar con él. Como cualquier nivel del MCER, requiere dos años de formación, y así está diseñada la programación, con un objetivo intermedio a mitad de camino. Los objetivos se fijan a partir del resultado inicial de cada alumno, para que sean ambiciosos y a la vez alcanzables.',
   seguimiento: 'El progreso no se deja para el final. Cada trimestre revisamos resultados, participación y trabajo autónomo, y ajustamos el plan de acción. Así la empresa y el alumno pueden ver la evolución mientras ocurre.',
   asistencia: 'La constancia es la base del aprendizaje de un idioma. La asistencia se controla por partida doble: en el sistema de la academia y en las hojas de firma que se presentan a FUNDAE.',
-  final: 'La acreditación final compara el punto de partida con los resultados de cierre de cada curso y resume, con datos, el aprovechamiento de la formación.',
+  final: 'La acreditación final compara el punto de partida con los resultados de cierre y resume, con datos, el aprovechamiento de la formación.',
+  sinFinal: 'La acreditación se emite con las pruebas de cierre, al completar los dos años del programa. Hasta entonces, la evolución se recoge en el apartado de seguimiento.',
 };
 const VALORACION = [['participacion', 'Participación'], ['autonomo', 'Trabajo autónomo'], ['evolucion', 'Evolución (MCER)'], ['fuertes', 'Puntos fuertes'], ['mejora', 'Foco de mejora'], ['plan', 'Plan de acción']];
 let anioAsis = 1;
@@ -76,7 +78,7 @@ function miniGrafico(titulo, k, momentos, intentos, meta) {
 function barra(titulo, valor, meta, hito) {
   return h('div', { class: 'bs-barra' }, h('span', {}, titulo),
     h('div', { class: 'bs-pista' }, h('div', { class: 'bs-relleno', style: `width:${valor ?? 0}%` }),
-      hito !== null && hito !== undefined ? h('i', { class: 'bs-hito', style: `left:${hito}%`, title: `Hito año 1: ${hito} %` }) : null,
+      hito !== null && hito !== undefined ? h('i', { class: 'bs-hito', style: `left:${hito}%`, title: `Objetivo intermedio: ${hito} %` }) : null,
       h('i', { class: 'bs-marca', style: `left:${meta}%`, title: `Objetivo: ${meta} %` })),
     h('strong', {}, pc(valor)));
 }
@@ -320,7 +322,7 @@ export async function renderBusiness(view, ctx) {
       b.valoraciones = { ...b.valoraciones, [clave]: { ...b.valoraciones?.[clave], [campoV]: v } };
       try { await api.upd('al_business', b.id, { valoraciones: b.valoraciones }); toast('Guardado'); } catch (ex) { fallo(ex); }
     };
-    const valor = (anio, [t, nombreT]) => {
+    const valor = (anio, [t]) => {
       const clave = `${anio}-${t}`, v = b.valoraciones?.[clave] || {};
       const conDatos = Object.values(v).some((x) => x !== '' && x !== null && x !== undefined);
       const filas = VALORACION.map(([k, titulo]) => {
@@ -331,7 +333,7 @@ export async function renderBusiness(view, ctx) {
         return [titulo, nota, com];
       });
       return h('details', { class: 'bs-trim' + (conDatos ? '' : ' al-noimp'), ...(conDatos || clave === '1-t1' ? { open: '' } : {}) },
-        h('summary', {}, `Año ${anio} · ${nombreT}`), tabHtml(['Aspecto', 'Nota (1–10)', 'Comentario'], filas, 'bs-valor'));
+        h('summary', {}, `Trimestre ${(anio - 1) * 3 + trimestres.findIndex((x) => x[0] === t) + 1}`), tabHtml(['Aspecto', 'Nota (1–10)', 'Comentario'], filas, 'bs-valor'));
     };
 
     // --- asistencia ---
@@ -389,19 +391,20 @@ export async function renderBusiness(view, ctx) {
       editor ? [h('button', { class: 'btn small ghost', type: 'button', onclick: () => archivoFirma.click() }, firma ? 'Cambiar sello y firma' : 'Subir sello y firma (una sola vez)'), archivoFirma] : null);
 
     clear(raiz,
-      cabecera(`Informe de progreso · ${nombre}`, `${b.empresa || 'Empresa sin indicar'} · Inglés B2 (MCER), programa de ${b.anios} cursos · Docente: ${docente} · Coordinación: ${b.coordinacion || '—'}`,
+      h('div', { class: 'bs-membrete' }, h('img', { src: '/logo.png', alt: 'My English House' }), h('strong', {}, 'My English House Montcada')),
+      cabecera(`Informe de progreso · ${nombre}`, `${b.empresa || 'Empresa sin indicar'} · Inglés B2 (MCER), programa de ${b.anios} años · Docente: ${docente} · Coordinación: ${b.coordinacion || '—'}`,
         h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => subcapas.atras(aLista) }, '← Todos'),
           editor ? h('button', { class: 'btn small', type: 'button', onclick: () => datos(b) }, 'Datos') : null,
           h('button', { class: 'btn small primary', type: 'button', onclick: imprimir }, 'Imprimir / PDF'))),
       h('div', { class: 'bs-tiles' }, tile('Nivel inicial', pc(ini.global), banda(ini.global)), tile('Resultado actual', pc(act.global), banda(act.global)),
-        tile('Objetivo a 2 años', pc(obj.global.meta), obj.global.hito === null ? '' : `hito año 1: ${obj.global.hito} %`), tile(`Asistencia año ${anioAsis}`, dec(pctAsis), `${asis.crm.asistidas} de ${asis.crm.registradas} registradas`)),
-      bloque('Presentación', ...TEXTOS.presentacion(nombre, b.empresa).map(intro)),
+        tile('Objetivo a 2 años', pc(obj.global.meta), obj.global.hito === null ? '' : `intermedio: ${obj.global.hito} %`), tile('Asistencia', dec(pctAsis), `${asis.crm.asistidas} de ${asis.crm.registradas} registradas`)),
+      bloque('Presentación', ...TEXTOS.presentacion(nombre, b.empresa).map(intro), h('p', { class: 'bs-duracion' }, TEXTOS.duracion)),
       bloque('El Marco Común Europeo de Referencia (MCER)', intro(TEXTOS.mcer), tabHtml(['Nivel', 'Qué permite hacer'], NIVELES)),
       bloque('1. Evaluación inicial', intro(TEXTOS.inicial), tabHtml(['Área', 'Resultado', 'Nivel orientativo MCER'], [...AREAS.map(([k, t]) => [t, pc(ini[k]), banda(ini[k]) || '—']), ['Global', pc(ini.global), banda(ini.global) || '—']]),
         h('p', { class: 'small muted' }, `Fecha de realización: ${de(momentos[0])?.fecha ? fmtFecha(de(momentos[0]).fecha) : 'pendiente'}. Escala interna: menos de 40 % B1 · 40–59 B1+ · 60–74 B2 en desarrollo · 75 o más B2 consolidado. No equivale a una certificación oficial.`)),
-      bloque('2. Objetivos de aprendizaje (a 2 años)', intro(TEXTOS.objetivos), tabHtml(['Destreza (MCER B2)', 'Al finalizar el segundo curso'], MCER),
-        tabHtml(['Área', 'Inicial', 'Hito fin de año 1', 'Objetivo fin de año 2'], AREAS.map(([k, t]) => [t, pc(ini[k]), pc(obj[k].hito), pc(obj[k].meta)])),
-        h('p', { class: 'small muted' }, 'Objetivo al terminar los dos cursos: 75 % o más en cada área (si ya se parte de ahí, 10 puntos más). El hito del primer año es la mitad del recorrido.')),
+      bloque('2. Objetivos de aprendizaje (a 2 años)', intro(TEXTOS.objetivos), tabHtml(['Destreza (MCER B2)', 'Al finalizar el programa'], MCER),
+        tabHtml(['Área', 'Inicial', 'Objetivo intermedio', 'Objetivo final'], AREAS.map(([k, t]) => [t, pc(ini[k]), pc(obj[k].hito), pc(obj[k].meta)])),
+        h('p', { class: 'small muted' }, 'Objetivo al terminar el programa: 75 % o más en cada área (si ya se parte de ahí, 10 puntos más). El objetivo intermedio es la mitad del recorrido.')),
       bloque('3. Seguimiento', intro(TEXTOS.seguimiento), enlacesSeguimiento(), tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas, 'bs-pr'),
         h('h4', {}, 'Evolución global'), grafico(momentos, intentos, obj.global.meta),
         h('h4', {}, 'Evolución por apartado'), h('div', { class: 'bs-minis' }, AREAS.map(([k, t]) => miniGrafico(t, k, momentos, intentos, obj[k].meta))),
@@ -423,8 +426,8 @@ export async function renderBusiness(view, ctx) {
           h('h4', {}, 'Hojas de firma adjuntas'), (b.hojas || []).length ? [h('ul', { class: 'al-lista' }, b.hojas.map((x) => h('li', {}, h('button', { class: 'link-btn', type: 'button', onclick: () => api.abrir(api.BUCKET_MATERIAL, x.ruta).catch(fallo) }, x.nombre),
             editor ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => quitarHoja(x) }, 'Quitar') : null))),
             h('button', { class: 'btn small primary', type: 'button', onclick: anexo }, 'Descargar Anexo de asistencia (PDF)')] : h('p', { class: 'muted small' }, 'Ninguna todavía: súbelas con «Subir hoja firmada» para generar el anexo.'))),
-      bloque('5. Acreditación del aprovechamiento', intro(TEXTOS.final), tabHtml(['Área', 'Inicial', ultimoFin ? ultimoFin.titulo : 'Final', 'Progresión', 'Objetivo alcanzado'],
-        [...AREAS, ['global', 'Resultado global']].map(([k, t]) => [t, pc(ini[k]), pc(fin[k]), ini[k] === null || fin[k] === null ? '—' : `${fin[k] - ini[k] > 0 ? '+' : ''}${fin[k] - ini[k]} puntos`, fin[k] === null || ini[k] === null ? '—' : fin[k] >= obj[k].meta ? 'Sí' : 'Todavía no'])),
+      bloque('5. Acreditación del aprovechamiento', intro(TEXTOS.final), ultimoFin ? tabHtml(['Área', 'Inicial', ultimoFin ? ultimoFin.titulo : 'Final', 'Progresión', 'Objetivo alcanzado'],
+        [...AREAS, ['global', 'Resultado global']].map(([k, t]) => [t, pc(ini[k]), pc(fin[k]), ini[k] === null || fin[k] === null ? '—' : `${fin[k] - ini[k] > 0 ? '+' : ''}${fin[k] - ini[k]} puntos`, fin[k] === null || ini[k] === null ? '—' : fin[k] >= obj[k].meta ? 'Sí' : 'Todavía no'])) : intro(TEXTOS.sinFinal),
         h('h4', {}, 'Valoración final del docente'), final,
         opcionesFirma,
         h('div', { class: 'bs-firmas' }, h('div', {}, `Docente: ${docente}`), h('div', {}, `Coordinación: ${b.coordinacion || '—'}`), h('div', { class: 'bs-direccion' }, sello, DIRECTORA, h('br'), `Fecha: ${fmtFecha(hoyISO())}`)),

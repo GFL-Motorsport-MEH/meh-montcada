@@ -110,3 +110,11 @@
 .bs-valor td:first-child { width: 22%; } .bs-valor td:nth-child(2) { width: 90px; } .bs-valor textarea { width: 100%; }
 @media print { body.bs-imp .bs-trim { break-inside: avoid; } }
 @media print { body.bs-imp .bs-pr th:last-child, body.bs-imp .bs-pr td:last-child { display: none; } body.bs-imp .bs-trim summary { list-style: none; } body.bs-imp .bs-trim summary::-webkit-details-marker { display: none; } }
+.bs-membrete { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 18px; }
+.bs-membrete img { width: 64px; height: 64px; object-fit: contain; }
+.bs-duracion { font-weight: 600; }
+@media print {
+  body.bs-imp .bs p { max-width: none; }
+  body.bs-imp .bs table, body.bs-imp .bs-minis, body.bs-imp .bs-trim { break-inside: avoid; }
+}
+@media print { body.bs-imp .bs p, body.bs-imp .bs p.small { font-size: 12.5px; line-height: 1.45; } }
