@@ -180,13 +180,10 @@ export async function renderBusiness(view, ctx) {
     const cajaPropuesta = h('div', {});
     const pintaPropuesta = () => {
       const p = it?.propuesta;
-      const pedir = it?.redaccion && it?.definicion?.campos ? h('button', { class: 'btn small primary', type: 'button', onclick: async (e) => {
-        const bt = e.target; bt.disabled = true; bt.textContent = 'Corrigiendo…';
-        try { it.propuesta = await api.proponerCorreccion(it.id); pintaPropuesta(); } catch (ex) { fallo(ex); bt.disabled = false; bt.textContent = 'Proponer corrección'; }
-      } }, p ? 'Proponer otra vez' : 'Proponer corrección') : null;
+      const aviso = !p && it?.redaccion ? h('p', { class: 'small muted' }, 'Claude revisa los Writing pendientes dos veces al día (13:41 y 21:41) y deja aquí su propuesta.') : null;
       clear(cajaPropuesta, p ? h('div', { class: 'bs-propuesta' }, h('strong', {}, `Nota propuesta por Claude: ${(p.writing || []).reduce((a, c) => a + c, 0)} / 20`), h('p', {}, p.comentario || ''),
         h('button', { class: 'btn small', type: 'button', onclick: () => W.forEach(([, x], i) => { x.value = String(p.writing?.[i] ?? ''); }) }, 'Usar esta nota (luego puedes cambiarla)'),
-        p.correccion ? [h('h4', {}, 'Texto corregido propuesto'), h('div', { class: 'bs-redaccion' }, p.correccion), h('button', { class: 'btn small', type: 'button', onclick: () => { F.corr.value = p.correccion; } }, 'Usar esta corrección')] : null) : null, pedir);
+        p.correccion ? [h('h4', {}, 'Texto corregido propuesto'), h('div', { class: 'bs-redaccion' }, p.correccion), h('button', { class: 'btn small', type: 'button', onclick: () => { F.corr.value = p.correccion; } }, 'Usar esta corrección')] : null) : null, aviso);
     };
     pintaPropuesta();
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Fecha real de la prueba', F.fecha, { full: true }),

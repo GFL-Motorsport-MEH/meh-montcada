@@ -50,11 +50,6 @@ export const businessIntentos = async (id) => todo('al_business_intentos', '*', 
 export const businessVinculadas = async () => (await todo('al_business_intentos', 'id,respuesta_id')).map((x) => x.respuesta_id).filter(Boolean);
 export const formulariosBusiness = async () => todo('ac_formularios', '*', (q) => q.eq('familia', 'Business Reports'));
 export const respuestasDe = async (ids) => (ids.length ? todo('ac_formulario_respuestas', '*', (q) => q.in('formulario_id', ids)) : []);
-export async function proponerCorreccion(intento) {
-  const { data, error } = await supabase.functions.invoke('corregir-writing', { body: { intento } });
-  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || 'No se ha podido pedir la corrección.');
-  return data.propuesta;
-}
 export const businessSesiones = async (id) => todo('al_business_sesiones', '*', (q) => q.eq('business_id', id));
 export const gruposDeAlumno = async (id) => chk(await supabase.from('ac_alumno_grupo').select('grupo_id').eq('alumno_id', id).is('fecha_baja', null)).map((x) => x.grupo_id);
 
