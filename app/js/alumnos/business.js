@@ -1,0 +1,260 @@
+// ALUMNOS · Business: alumnos cuya empresa paga el curso. Informe de progreso según el MCER (objetivos a 2 años), pruebas online
+// con enlace personal, asistencia (CRM + hojas de firma FUNDAE) e impresión para la empresa. Todo se recalcula solo (business-calc.js).
+import { h, clear, cargando, toast, confirmar, hoyISO, fmtFecha, leerHojaArchivo } from '../ui.js';
+import * as api from './api.js';
+import { campo, sel, txt, area, fecha, numero, drawer, cabecera, tabla, guardarBoton, buscadorAlumno, nombreAlumno, pill } from '../academia/kit.js';
+import { leerV, guardarV } from '../vista.js';
+import { AREAS, momentosDe, porcentajes, banda, objetivos, actual, cursoDe, resumenAsistencia, fechasDeClase, leerCRM } from './business-calc.js';
+import { FORMULARIOS_URL } from '../config.js';
+
+const pc = (x) => (x === null || x === undefined ? '—' : `${Math.round(x)} %`);
+const dec = (x) => (x === null ? '—' : `${x.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`);
+export const urlPrueba = (i) => `${FORMULARIOS_URL}/prueba.html?t=${i.token}`;
+const MCER = [['Comprensión auditiva', 'Comprende exposiciones extensas y líneas argumentales complejas sobre temas razonablemente conocidos.'],
+  ['Comprensión lectora', 'Lee con autonomía artículos e informes, adaptando la estrategia de lectura a cada texto.'],
+  ['Interacción oral', 'Interactúa con fluidez y espontaneidad suficientes para conversar con hablantes nativos sin esfuerzo para ambas partes.'],
+  ['Expresión oral', 'Presenta descripciones claras y detalladas y defiende un punto de vista con ventajas e inconvenientes.'],
+  ['Expresión escrita', 'Escribe textos claros y detallados (correos, informes) que sintetizan información y argumentan.'],
+  ['Gramática y léxico', 'Buen control gramatical, sin errores que causen malentendidos, y léxico variado.']];
+const VALORACION = [['participacion', 'Participación'], ['autonomo', 'Trabajo autónomo'], ['evolucion', 'Evolución (MCER)'], ['fuertes', 'Puntos fuertes'], ['mejora', 'Foco de mejora'], ['plan', 'Plan de acción']];
+let anioAsis = 1;
+
+const SVG = 'http://www.w3.org/2000/svg';
+const s = (tag, attrs, texto) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (texto !== undefined) e.textContent = texto; return e; };
+function grafico(momentos, intentos, meta) {
+  const W = 760, H = 230, X = (i) => 40 + (i * (W - 70)) / Math.max(1, momentos.length - 1), Y = (v) => 15 + ((100 - v) * (H - 50)) / 100;
+  const g = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'bs-graf', role: 'img', 'aria-label': 'Evolución del resultado global' });
+  for (const v of [0, 25, 50, 75, 100]) g.append(s('line', { x1: 40, x2: W - 30, y1: Y(v), y2: Y(v), class: 'bs-eje' }), s('text', { x: 32, y: Y(v) + 4, 'text-anchor': 'end' }, v));
+  g.append(s('line', { x1: 40, x2: W - 30, y1: Y(meta), y2: Y(meta), class: 'bs-meta' }), s('text', { x: W - 30, y: Y(meta) - 5, 'text-anchor': 'end', class: 'bs-meta-t' }, `objetivo ${meta} %`));
+  const pts = [];
+  momentos.forEach((m, i) => {
+    g.append(s('text', { x: X(i), y: H - 8, 'text-anchor': 'middle' }, m.corto));
+    const it = intentos.find((x) => x.anio === m.anio && x.momento === m.momento), v = it ? porcentajes(it).global : null;
+    if (v !== null) pts.push([X(i), Y(v), v]);
+  });
+  if (pts.length > 1) g.append(s('polyline', { points: pts.map((p) => `${p[0]},${p[1]}`).join(' '), class: 'bs-linea' }));
+  for (const [x, y, v] of pts) g.append(s('circle', { cx: x, cy: y, r: 5, class: 'bs-punto' }), s('text', { x, y: y - 10, 'text-anchor': 'middle', class: 'bs-val' }, `${v} %`));
+  return g;
+}
+function barra(titulo, valor, meta, hito) {
+  return h('div', { class: 'bs-barra' }, h('span', {}, titulo),
+    h('div', { class: 'bs-pista' }, h('div', { class: 'bs-relleno', style: `width:${valor ?? 0}%` }),
+      hito !== null && hito !== undefined ? h('i', { class: 'bs-hito', style: `left:${hito}%`, title: `Hito año 1: ${hito} %` }) : null,
+      h('i', { class: 'bs-marca', style: `left:${meta}%`, title: `Objetivo: ${meta} %` })),
+    h('strong', {}, pc(valor)));
+}
+const tabHtml = (cabeceras, filas, clase = '') => h('div', { class: 'bs-scroll' }, h('table', { class: 'bs-tabla ' + clase },
+  h('thead', {}, h('tr', {}, cabeceras.map((c) => h('th', {}, c)))), h('tbody', {}, filas.map((f) => h('tr', {}, f.map((c) => h('td', {}, c)))))));
+const bloque = (titulo, ...c) => h('section', { class: 'card bs-bloque' }, h('h3', { class: 'sub-titulo' }, titulo), ...c);
+
+export async function renderBusiness(view, ctx) {
+  clear(view, cargando());
+  const [alumnos, profes, lista, pruebas] = await Promise.all([api.alumnos(), api.profesoras(), api.business(), api.businessPruebas()]);
+  const editor = ctx.edita('al_business');
+  const porId = new Map(alumnos.map((a) => [a.id, a]));
+  const raiz = h('div', { class: 'bs' });
+  clear(view, raiz);
+  let id = leerV('al.business', '');
+  const fallo = (ex) => toast(ex.message, 'error');
+
+  async function pintar() {
+    const b = lista.find((x) => x.id === id);
+    if (!b) return pintarLista();
+    const [intentos, sesiones, evals] = await Promise.all([api.businessIntentos(b.id), api.businessSesiones(b.id), api.evaluaciones(b.alumno_id).catch(() => [])]);
+    pintarInforme(b, porId.get(b.alumno_id), intentos, sesiones, evals);
+  }
+
+  async function pintarLista() {
+    const todos = await Promise.all(lista.map(async (b) => ({ b, intentos: await api.businessIntentos(b.id), ses: await api.businessSesiones(b.id) })));
+    clear(raiz, cabecera('Business', 'Alumnos cuya empresa paga el curso', editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => datos(null) }, '+ Añadir alumno') : null),
+      tabla([{ t: 'Alumno', v: (x) => h('strong', {}, nombreAlumno(porId.get(x.b.alumno_id))) }, { t: 'Empresa', v: (x) => x.b.empresa || '—' },
+        { t: 'Resultado actual', v: (x) => { const a = actual(x.intentos, x.b.anios).global; return a === null ? '—' : `${a} % · ${banda(a)}`; } },
+        { t: 'Asistencia (año 1)', v: (x) => dec(resumenAsistencia(x.ses, x.b, 1, hoyISO()).crm.pct) },
+        { t: 'Por corregir', num: true, v: (x) => x.intentos.filter((i) => i.estado === 'entregada').length || '' }],
+      todos, { onClick: (x) => { id = x.b.id; guardarV('al.business', id); pintar().catch(fallo); }, vacio: 'Todavía no hay alumnos de empresa.' }));
+  }
+
+  function datos(b) {
+    const d = drawer({ titulo: b ? 'Datos del informe' : 'Añadir alumno de empresa', ancho: 520 });
+    const F = { al: buscadorAlumno(alumnos, { valorId: b?.alumno_id, soloActivos: true }), emp: txt(b?.empresa), doc: sel(profes.filter((p) => p.activa || p.id === b?.docente_id).map((p) => [p.id, p.nombre]), b?.docente_id, { vacio: '—' }),
+      coord: txt(b?.coordinacion || 'Paula Alcalá'), ini: fecha(b?.inicio || '2026-09-07'), mf: numero(b?.min_fundae ?? 75, { step: '1' }), me: numero(b?.min_empresa ?? 85, { step: '1' }), ses: numero(b?.sesiones_anio ?? 70, { step: '1' }) };
+    d.cuerpo.append(h('div', { class: 'form-section' }, b ? null : campo('Alumno', F.al, { full: true, req: true }), campo('Empresa', F.emp, { full: true }), campo('Docente', F.doc), campo('Coordinación', F.coord), campo('Inicio del curso', F.ini), campo('Sesiones por curso', F.ses), campo('Mínimo FUNDAE (%)', F.mf), campo('Objetivo empresa (%)', F.me)));
+    d.pie.append(guardarBoton('Guardar', async () => {
+      const a = b ? porId.get(b.alumno_id) : F.al.getAlumno();
+      if (!a) { toast('Elige un alumno de la lista.', 'error'); return; }
+      const fila = { alumno_id: a.id, empresa: F.emp.value.trim() || null, docente_id: F.doc.value || null, coordinacion: F.coord.value.trim() || null, inicio: F.ini.value || '2026-09-07', min_fundae: +F.mf.value || 75, min_empresa: +F.me.value || 85, sesiones_anio: +F.ses.value || 70 };
+      try {
+        if (b) Object.assign(b, await api.upd('al_business', b.id, fila));
+        else { const n = await api.ins('al_business', fila); lista.push(n); id = n.id; guardarV('al.business', id); }
+        d.cerrar(); await pintar();
+      } catch (ex) { fallo(ex); }
+    }));
+  }
+
+  function corregir(b, m, it) {
+    const d = drawer({ titulo: `${m.titulo} · resultados`, ancho: 640 });
+    const def = pruebas.find((p) => p.id === it?.prueba_id)?.definicion;
+    const F = { fecha: fecha(it?.fecha || hoyISO()), obs: area(it?.observaciones, { rows: 3 }) };
+    const auto = ['uoe', 'read', 'listen'].map((k) => [k, numero(it?.puntos?.[k] ?? '', { step: '1' })]);
+    const rub = (tipo, criterios) => criterios.map((c, i) => [c, sel([0, 1, 2, 3, 4, 5].map((n) => [String(n), String(n)]), it?.rubricas?.[tipo]?.[i] === undefined ? '' : String(it.rubricas[tipo][i]), { vacio: '—' })]);
+    const W = rub('writing', ['Contenido y tarea', 'Organización', 'Registro y léxico', 'Corrección gramatical']);
+    const S = rub('speaking', ['Fluidez y coherencia', 'Gama y corrección', 'Pronunciación', 'Interacción']);
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Fecha real de la prueba', F.fecha, { full: true }),
+      auto.map(([k, inp]) => { const a = AREAS.find((x) => x[0] === k); return campo(`${a[1]} (0–${a[2]})`, inp); })),
+      h('h3', { class: 'sub-titulo' }, 'Writing (0–5 por criterio)'), def ? h('p', { class: 'small muted' }, def.writing) : null, it?.redaccion ? h('div', { class: 'bs-redaccion' }, it.redaccion) : null,
+      h('div', { class: 'form-section' }, W.map(([c, x]) => campo(c, x))),
+      h('h3', { class: 'sub-titulo' }, 'Speaking (0–5 por criterio)'), def ? h('ul', { class: 'small muted' }, def.speaking.map((t) => h('li', {}, t))) : null,
+      h('div', { class: 'form-section' }, S.map(([c, x]) => campo(c, x)), campo('Observaciones del docente', F.obs, { full: true })));
+    d.pie.append(it && it.estado !== 'pendiente' ? h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
+      if (!await confirmar({ titulo: 'Reabrir la prueba', texto: 'Se borrarán las respuestas y los resultados para que el alumno la repita con el mismo enlace.', ok: 'Borrar y reabrir', peligro: true })) return;
+      try { await api.upd('al_business_intentos', it.id, { estado: 'pendiente', respuestas: null, redaccion: null, puntos: {}, rubricas: {}, fecha: null, entregada_at: null }); d.cerrar(); await pintar(); } catch (ex) { fallo(ex); }
+    } }, 'Reabrir') : null, guardarBoton('Guardar', async () => {
+      const puntos = {}; const rubricas = {};
+      for (const [k, inp] of auto) if (inp.value !== '') { const max = AREAS.find((x) => x[0] === k)[2]; const v = Number(inp.value); if (!(v >= 0 && v <= max)) { toast(`Puntos fuera de rango (0–${max}).`, 'error'); return; } puntos[k] = v; }
+      for (const [tipo, lst] of [['writing', W], ['speaking', S]]) {
+        const v = lst.map(([, x]) => x.value);
+        if (v.every((x) => x !== '')) { rubricas[tipo] = v.map(Number); puntos[tipo] = rubricas[tipo].reduce((a, c) => a + c, 0); }
+        else if (v.some((x) => x !== '')) { toast(`Completa los 4 criterios de ${tipo === 'writing' ? 'Writing' : 'Speaking'}.`, 'error'); return; }
+      }
+      const completa = AREAS.every(([k]) => puntos[k] !== undefined);
+      const fila = { puntos, rubricas, fecha: F.fecha.value || null, observaciones: F.obs.value.trim() || null, estado: completa ? 'corregida' : it?.estado === 'entregada' ? 'entregada' : 'pendiente' };
+      try {
+        if (it) await api.upd('al_business_intentos', it.id, fila);
+        else await api.ins('al_business_intentos', { ...fila, business_id: b.id, alumno_id: b.alumno_id, anio: m.anio, momento: m.momento });
+        d.cerrar(); await pintar();
+      } catch (ex) { fallo(ex); }
+    }));
+  }
+
+  async function enlace(b, m, it, pruebaId) {
+    if (!it) await api.ins('al_business_intentos', { business_id: b.id, alumno_id: b.alumno_id, anio: m.anio, momento: m.momento, prueba_id: pruebaId });
+    else await api.upd('al_business_intentos', it.id, { prueba_id: pruebaId });
+    await pintar();
+  }
+  const copiar = async (t) => { try { await navigator.clipboard.writeText(t); toast('Enlace copiado'); } catch { window.prompt('Copia el enlace', t); } };
+
+  async function guardarSesiones(b, filas) {
+    // filas: [{fecha, crm?, firmada?}] — crea o actualiza sin borrar lo que no venga
+    const hay = new Map((await api.businessSesiones(b.id)).map((x) => [x.fecha, x]));
+    const nuevas = [];
+    for (const f of filas) {
+      const x = hay.get(f.fecha);
+      if (!x) nuevas.push({ business_id: b.id, alumno_id: b.alumno_id, fecha: f.fecha, crm: f.crm ?? null, firmada: null });
+      else if (f.crm !== undefined && f.crm !== x.crm) await api.upd('al_business_sesiones', x.id, { crm: f.crm });
+    }
+    if (nuevas.length) await api.insMany('al_business_sesiones', nuevas);
+    return nuevas.length;
+  }
+
+  async function calendario(b, anio) {
+    const curso = ctx.cursoActual();
+    if (cursoDe(b.inicio) + anio - 1 !== Number(String(curso.nombre).slice(0, 4))) { toast('Elige arriba el curso de ese año para generar su calendario.', 'error'); return; }
+    const [grupos, marcas, rel] = await Promise.all([api.grupos(curso.id), api.calendarioDias(curso.id), api.gruposDeAlumno(b.alumno_id)]);
+    const dias = [...new Set(grupos.filter((g) => rel.includes(g.id)).flatMap((g) => (g.sesiones || []).map((x) => x.dia)))];
+    if (!dias.length) { toast('El alumno no tiene grupo con horario en este curso.', 'error'); return; }
+    const y = cursoDe(b.inicio) + anio - 1;
+    const centro = porId.get(b.alumno_id)?.centro_id;
+    const fechas = fechasDeClase(anio === 1 ? b.inicio : `${y}-09-07`, `${y + 1}-06-20`, dias, marcas.filter((m) => !m.centro_id || m.centro_id === centro)).slice(0, b.sesiones_anio);
+    const n = await guardarSesiones(b, fechas.map((f) => ({ fecha: f })));
+    toast(`${n} sesiones añadidas al calendario`); await pintar();
+  }
+
+  function pintarInforme(b, al, intentos, sesiones, evals) {
+    const momentos = momentosDe(b.anios);
+    const de = (m) => intentos.find((i) => i.anio === m.anio && i.momento === m.momento);
+    const ini = porcentajes(de(momentos[0]));
+    const obj = objetivos(ini), act = actual(intentos, b.anios);
+    const asis = resumenAsistencia(sesiones, b, anioAsis, hoyISO());
+    const nombre = al ? `${al.nombre || ''} ${al.apellidos || ''}`.trim() : '';
+    const docente = profes.find((p) => p.id === b.docente_id)?.nombre || '—';
+    const tile = (t, v, sub) => h('div', { class: 'bs-tile' }, h('span', {}, t), h('strong', {}, v), sub ? h('small', {}, sub) : null);
+
+    const imprimir = () => {
+      document.body.classList.add('bs-imp');
+      window.addEventListener('afterprint', () => document.body.classList.remove('bs-imp'), { once: true });
+      window.print();
+    };
+
+    // --- pruebas ---
+    const filasPruebas = momentos.map((m) => {
+      const it = de(m), p = porcentajes(it);
+      const estado = !it ? pill('sin preparar', 'off') : it.estado === 'corregida' ? pill('corregida', 'ok') : it.estado === 'entregada' ? pill('falta corregir', 'warn') : pill('pendiente', 'off');
+      const acciones = h('span', { class: 'al-noimp bs-acciones' });
+      if (editor) {
+        if (!it || (it.estado === 'pendiente' && !it.prueba_id)) {
+          const sp = sel(pruebas.filter((x) => x.activa).map((x) => [x.id, x.titulo]), '', { vacio: 'Prueba online…', 'aria-label': 'Prueba para ' + m.titulo, onchange: (e) => e.target.value && enlace(b, m, it, e.target.value).catch(fallo) });
+          acciones.append(sp);
+        } else if (it.estado === 'pendiente' && it.prueba_id) acciones.append(h('button', { class: 'btn small', type: 'button', onclick: () => copiar(urlPrueba(it)) }, 'Copiar enlace'));
+        acciones.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => corregir(b, m, it) }, it?.estado === 'entregada' ? 'Corregir' : 'Resultados'));
+      }
+      return [m.titulo, it?.fecha ? fmtFecha(it.fecha) : '—', ...AREAS.map(([k]) => pc(p[k])), h('strong', {}, pc(p.global)), h('span', {}, estado, acciones)];
+    });
+
+    // --- valoración trimestral ---
+    const trimestres = [['t1', '1.er trimestre'], ['t2', '2.º trimestre'], ['final', '3.er trimestre']];
+    const valor = (anio) => tabHtml(['Año ' + anio, ...trimestres.map((t) => t[1])], VALORACION.map(([k, titulo]) => [titulo, ...trimestres.map(([t]) => {
+      const clave = `${anio}-${t}`;
+      const inp = area(b.valoraciones?.[clave]?.[k] || '', { rows: 2, disabled: !editor, 'aria-label': `${titulo} año ${anio} ${t}` });
+      inp.addEventListener('change', async () => {
+        b.valoraciones = { ...b.valoraciones, [clave]: { ...b.valoraciones?.[clave], [k]: inp.value.trim() } };
+        try { await api.upd('al_business', b.id, { valoraciones: b.valoraciones }); toast('Guardado'); } catch (ex) { fallo(ex); }
+      });
+      return inp;
+    })]), 'bs-valor');
+
+    // --- asistencia ---
+    const tri = (x, campoS, etiqueta) => sel([['si', 'Sí'], ['no', 'No']], x[campoS] === null ? '' : x[campoS] ? 'si' : 'no', { vacio: '—', disabled: !editor, 'aria-label': `${etiqueta} ${x.fecha}`,
+      onchange: async (e) => { try { x[campoS] = e.target.value === '' ? null : e.target.value === 'si'; await api.upd('al_business_sesiones', x.id, { [campoS]: x[campoS] }); await pintar(); } catch (ex) { fallo(ex); } } });
+    const archivoCRM = h('input', { type: 'file', accept: '.xlsx,.xls', hidden: true, onchange: async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const reg = leerCRM(await leerHojaArchivo(f), al.num);
+        if (!reg.length) { toast(`El reporte no tiene asistencias del alumno nº ${al.num}.`, 'error'); return; }
+        await guardarSesiones(b, reg.map((r) => ({ fecha: r.fecha, crm: r.asiste }))); toast(`${reg.length} asistencias importadas`); await pintar();
+      } catch (ex) { fallo(ex); }
+    } });
+    const archivoHoja = h('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png', hidden: true, onchange: async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const ruta = await api.subir(api.BUCKET_MATERIAL, b.alumno_id, f); b.hojas = [...(b.hojas || []), { ruta, nombre: f.name, fecha: hoyISO() }]; await api.upd('al_business', b.id, { hojas: b.hojas }); toast('Hoja subida'); await pintar(); } catch (ex) { fallo(ex); }
+    } });
+    const pctAsis = asis.crm.pct;
+    const final = area(b.valoracion_final || '', { rows: 4, disabled: !editor, 'aria-label': 'Valoración final' });
+    final.addEventListener('change', async () => { try { b.valoracion_final = final.value.trim() || null; await api.upd('al_business', b.id, { valoracion_final: b.valoracion_final }); toast('Guardado'); } catch (ex) { fallo(ex); } });
+    const ultimoFin = [...momentos].reverse().find((m) => m.momento === 'final' && porcentajes(de(m)).global !== null);
+    const fin = porcentajes(ultimoFin ? de(ultimoFin) : null);
+
+    clear(raiz,
+      cabecera(`Informe de progreso · ${nombre}`, `${b.empresa || 'Empresa sin indicar'} · Inglés B2 (MCER), programa de ${b.anios} cursos · Docente: ${docente} · Coordinación: ${b.coordinacion || '—'}`,
+        h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { id = ''; guardarV('al.business', ''); pintar().catch(fallo); } }, '← Todos'),
+          editor ? h('button', { class: 'btn small', type: 'button', onclick: () => datos(b) }, 'Datos') : null,
+          h('button', { class: 'btn small primary', type: 'button', onclick: imprimir }, 'Imprimir / PDF'))),
+      h('div', { class: 'bs-tiles' }, tile('Nivel inicial', pc(ini.global), banda(ini.global)), tile('Resultado actual', pc(act.global), banda(act.global)),
+        tile('Objetivo a 2 años', pc(obj.global.meta), obj.global.hito === null ? '' : `hito año 1: ${obj.global.hito} %`), tile(`Asistencia año ${anioAsis}`, dec(pctAsis), `${asis.crm.asistidas} de ${asis.crm.registradas} registradas`)),
+      bloque('1. Evaluación inicial', tabHtml(['Área', 'Resultado', 'Nivel orientativo MCER'], [...AREAS.map(([k, t]) => [t, pc(ini[k]), banda(ini[k]) || '—']), ['Global', pc(ini.global), banda(ini.global) || '—']]),
+        h('p', { class: 'small muted' }, `Fecha de realización: ${de(momentos[0])?.fecha ? fmtFecha(de(momentos[0]).fecha) : 'pendiente'}. Escala interna: menos de 40 % B1 · 40–59 B1+ · 60–74 B2 en desarrollo · 75 o más B2 consolidado. No equivale a una certificación oficial.`)),
+      bloque('2. Objetivos de aprendizaje (a 2 años)', tabHtml(['Destreza (MCER B2)', 'Al finalizar el segundo curso'], MCER),
+        tabHtml(['Área', 'Inicial', 'Hito fin de año 1', 'Objetivo fin de año 2'], AREAS.map(([k, t]) => [t, pc(ini[k]), pc(obj[k].hito), pc(obj[k].meta)])),
+        h('p', { class: 'small muted' }, 'Objetivo al terminar los dos cursos: 75 % o más en cada área (si ya se parte de ahí, 10 puntos más). El hito del primer año es la mitad del recorrido.')),
+      bloque('3. Seguimiento', tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas),
+        h('h4', {}, 'Evolución global'), grafico(momentos, intentos, obj.global.meta),
+        h('h4', {}, 'Progreso hacia el objetivo'), ...AREAS.map(([k, t]) => barra(t, act[k], obj[k].meta, obj[k].hito)),
+        h('h4', {}, 'Otras pruebas del curso'), evals.length ? tabHtml(['Fecha', 'Periodo', 'Área', 'Nota', 'Valoración'], evals.map((e) => [fmtFecha(e.fecha), e.periodo, e.area, e.nota ?? '—', e.valoracion || ''])) : h('p', { class: 'muted small' }, 'Sin notas todavía (se añaden en Alumnos › Notas y aparecen aquí).'),
+        h('h4', {}, 'Valoración trimestral'), ...Array.from({ length: b.anios }, (_, i) => { const t = valor(i + 1); if (i && !Object.keys(b.valoraciones || {}).some((k) => k.startsWith(`${i + 1}-`))) t.classList.add('al-noimp'); return t; })),
+      bloque('4. Asistencia',
+        h('div', { class: 'al-barra al-noimp' }, Array.from({ length: b.anios }, (_, i) => h('button', { class: 'btn small' + (anioAsis === i + 1 ? ' primary' : ''), type: 'button', onclick: () => { anioAsis = i + 1; pintar().catch(fallo); } }, `Año ${i + 1}`)),
+          editor ? [h('button', { class: 'btn small', type: 'button', onclick: () => archivoCRM.click() }, 'Importar reporte CRM'), h('button', { class: 'btn small', type: 'button', onclick: () => calendario(b, anioAsis).catch(fallo) }, 'Generar calendario'), h('button', { class: 'btn small', type: 'button', onclick: () => archivoHoja.click() }, 'Subir hoja firmada'), archivoCRM, archivoHoja] : null),
+        barra(`Asistencia (CRM) · empresa ${b.min_empresa} %`, pctAsis === null ? null : Math.round(pctAsis), b.min_empresa, b.min_fundae),
+        tabHtml(['', 'Registradas', 'Asistidas', 'Faltas', '% asistencia'], [['CRM de la academia', asis.crm.registradas, asis.crm.asistidas, asis.crm.faltas, dec(asis.crm.pct)], ['Hojas de firma FUNDAE', asis.firmas.registradas, asis.firmas.asistidas, asis.firmas.faltas, dec(asis.firmas.pct)]]),
+        h('p', { class: 'small' }, `Faltas máximas en el curso (${b.sesiones_anio} sesiones): ${asis.maxFaltasEmpresa} para el ${b.min_empresa} % y ${asis.maxFaltasFundae} para el ${b.min_fundae} % de FUNDAE.`),
+        asis.sinRegistro || asis.descuadres ? h('p', { class: 'small al-baja al-noimp' }, [asis.sinRegistro ? `${asis.sinRegistro} clases pasadas sin registro en el CRM. ` : '', asis.descuadres ? `${asis.descuadres} días no coinciden entre CRM y firma.` : '']) : null,
+        asis.lista.length ? tabHtml(['Fecha', 'CRM: asiste', 'Hoja FUNDAE: firmada'], asis.lista.map((x) => [fmtFecha(x.fecha), tri(x, 'crm', 'CRM'), tri(x, 'firmada', 'Firma')]), 'bs-ses') : h('p', { class: 'muted small' }, 'Sin sesiones todavía: genera el calendario o importa el reporte del CRM.'),
+        h('h4', {}, 'Hojas de firma adjuntas'), (b.hojas || []).length ? h('ul', { class: 'al-lista' }, b.hojas.map((x) => h('li', {}, h('button', { class: 'link-btn', type: 'button', onclick: () => api.abrir(api.BUCKET_MATERIAL, x.ruta).catch(fallo) }, x.nombre)))) : h('p', { class: 'muted small' }, 'Ninguna todavía.')),
+      bloque('5. Acreditación del aprovechamiento', tabHtml(['Área', 'Inicial', ultimoFin ? ultimoFin.titulo : 'Final', 'Progresión', 'Objetivo alcanzado'],
+        [...AREAS, ['global', 'Resultado global']].map(([k, t]) => [t, pc(ini[k]), pc(fin[k]), ini[k] === null || fin[k] === null ? '—' : `${fin[k] - ini[k] > 0 ? '+' : ''}${fin[k] - ini[k]} puntos`, fin[k] === null || ini[k] === null ? '—' : fin[k] >= obj[k].meta ? 'Sí' : 'Todavía no'])),
+        h('h4', {}, 'Valoración final del docente'), final,
+        h('div', { class: 'bs-firmas' }, h('div', {}, `Docente: ${docente}`), h('div', {}, `Coordinación: ${b.coordinacion || '—'}`), h('div', {}, 'Sello y fecha')),
+        h('p', { class: 'small muted' }, 'Informe de aprovechamiento de My English House. No sustituye a una certificación oficial de nivel.')));
+  }
+
+  await pintar();
+}

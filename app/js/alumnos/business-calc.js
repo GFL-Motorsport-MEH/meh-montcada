@@ -1,0 +1,76 @@
+// Cálculos de ALUMNOS · Business (sin DOM; probado en test/test_business.mjs).
+export const AREAS = [['uoe', 'Gramática y vocabulario', 20], ['read', 'Comprensión lectora', 8], ['listen', 'Comprensión auditiva', 8], ['writing', 'Expresión escrita', 20], ['speaking', 'Expresión oral', 20]];
+export const MOMENTOS = [['inicial', 'Inicial'], ['t1', '1.er trimestre'], ['t2', '2.º trimestre'], ['final', 'Final de curso']];
+export const momentosDe = (anios) => Array.from({ length: anios }, (_, i) => MOMENTOS.filter(([m]) => i === 0 || m !== 'inicial').map(([m, t]) => ({ anio: i + 1, momento: m, titulo: `Año ${i + 1} · ${t}`, corto: m === 'inicial' ? 'Inicial' : `A${i + 1} ${m === 'final' ? 'Fin' : m.toUpperCase()}` }))).flat();
+
+const hay = (v) => v !== null && v !== undefined && v !== '';
+export const media = (v) => (v.length && v.every(hay) ? v.reduce((s, x) => s + Number(x), 0) / v.length : null);
+export function porcentajes(intento) {
+  const r = {};
+  for (const [k, , max] of AREAS) r[k] = hay(intento?.puntos?.[k]) ? Math.round((100 * Number(intento.puntos[k])) / max) : null;
+  r.global = media(AREAS.map(([k]) => r[k]));
+  if (r.global !== null) r.global = Math.round(r.global);
+  return r;
+}
+export const banda = (x) => (!hay(x) ? '' : x < 40 ? 'B1' : x < 60 ? 'B1+' : x < 75 ? 'B2 en desarrollo' : 'B2 consolidado');
+// Objetivo al final de los 2 años: 75 % (B2 consolidado) o, si ya se parte de ahí, inicial + 10 (máx. 95). Hito del año 1: la mitad del camino.
+export function objetivos(inicial) {
+  const r = {};
+  for (const [k] of AREAS) {
+    const x = inicial?.[k];
+    const meta = hay(x) ? Math.min(95, Math.max(75, x + 10)) : 75;
+    r[k] = { meta, hito: hay(x) ? Math.round(x + (meta - x) / 2) : null };
+  }
+  const m = media(AREAS.map(([k]) => r[k].meta)); const h = media(AREAS.map(([k]) => r[k].hito));
+  r.global = { meta: Math.round(m), hito: h === null ? null : Math.round(h) };
+  return r;
+}
+// último resultado disponible de cada área, siguiendo el orden de los momentos
+export function actual(intentos, anios) {
+  const r = {};
+  const orden = momentosDe(anios).map((m) => intentos.find((i) => i.anio === m.anio && i.momento === m.momento)).filter(Boolean).map(porcentajes);
+  for (const k of [...AREAS.map((a) => a[0]), 'global']) r[k] = orden.map((p) => p[k]).filter(hay).pop() ?? null;
+  return r;
+}
+
+export const cursoDe = (iso) => { const [a, m] = iso.split('-').map(Number); return m >= 9 ? a : a - 1; };
+export function resumenAsistencia(sesiones, b, anio, hoy) {
+  const curso = cursoDe(b.inicio) + anio - 1;
+  const lista = sesiones.filter((s) => cursoDe(s.fecha) === curso).sort((x, y) => x.fecha.localeCompare(y.fecha));
+  const cuenta = (campo) => {
+    const reg = lista.filter((s) => s[campo] === true || s[campo] === false);
+    const si = reg.filter((s) => s[campo]).length;
+    return { registradas: reg.length, asistidas: si, faltas: reg.length - si, pct: reg.length ? (100 * si) / reg.length : null };
+  };
+  const max = (min) => b.sesiones_anio - Math.ceil((b.sesiones_anio * min) / 100);
+  return { lista, crm: cuenta('crm'), firmas: cuenta('firmada'),
+    sinRegistro: lista.filter((s) => s.fecha < hoy && s.crm === null).length,
+    descuadres: lista.filter((s) => s.crm !== null && s.firmada !== null && s.crm !== s.firmada).length,
+    maxFaltasFundae: max(b.min_fundae), maxFaltasEmpresa: max(b.min_empresa) };
+}
+// fechas de clase entre dos días según los días de la semana del grupo (1 = lunes), sin festivos ni camps del calendario
+export function fechasDeClase(desde, hasta, dias, marcas) {
+  const fuera = new Set(marcas.filter((m) => ['festivo', 'camp'].includes(String(m.tipo).toLowerCase())).map((m) => m.fecha));
+  const r = [];
+  for (let d = new Date(desde + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= hasta; d.setUTCDate(d.getUTCDate() + 1)) {
+    const iso = d.toISOString().slice(0, 10);
+    if (dias.includes(d.getUTCDay()) && !fuera.has(iso)) r.push(iso);
+  }
+  return r;
+}
+// reporte de asistencia del CRM (filas de Excel): solo las del alumno (numero_referencia)
+export function leerCRM(filas, numero) {
+  const cab = (filas[0] || []).map((x) => String(x || '').trim().toLowerCase());
+  const [iN, iF, iA] = ['numero_referencia', 'fecha_asistencia', 'asistencia'].map((c) => cab.indexOf(c));
+  if (iN < 0 || iF < 0 || iA < 0) throw new Error('No parece el reporte de asistencia del CRM (faltan columnas).');
+  const r = new Map();
+  for (const f of filas.slice(1)) {
+    if (Number(f[iN]) !== Number(numero)) continue;
+    let fecha = null;
+    if (f[iF] instanceof Date) fecha = new Date(f[iF].getTime() + 43200000).toISOString().slice(0, 10);
+    else { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(f[iF] || '').trim()); if (m) fecha = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+    const t = String(f[iA] || '').trim().toLowerCase();
+    if (fecha && t) r.set(fecha, !t.startsWith('no'));
+  }
+  return [...r].map(([fecha, asiste]) => ({ fecha, asiste }));
+}

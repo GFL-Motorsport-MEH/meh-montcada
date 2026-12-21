@@ -64,7 +64,7 @@ try:
         pg.locator(".modulos .modulo", has_text="Alumnos").click(); pg.wait_for_timeout(600)
         check(pg.evaluate("document.body.dataset.modulo") == "alumnos", "se abre el módulo Alumnos")
         tt = [t.strip() for t in pg.locator(".tabs .tab").all_inner_texts()]
-        check(tt == ["Ficha", "Notas", "Tareas y material", "Informes y notas", "Comunicaciones", "Documentación", "Actividades", "Study Club", "TEENS Championship", "Configuración"], f"pestañas {tt}")
+        check(tt == ["Ficha", "Notas", "Tareas y material", "Informes y notas", "Comunicaciones", "Documentación", "Actividades", "Study Club", "TEENS Championship", "Business", "Configuración"], f"pestañas {tt}")
         for r in ["al_ficha", "al_notas", "al_tareas", "al_informes", "al_comunicaciones", "al_documentos", "al_actividades", "al_teens"]:
             ir(pg, r); check(pg.locator(".banner.error").count() == 0, f"{r} carga sin errores")
 
@@ -216,7 +216,7 @@ try:
         print("10. profesora: ve las pestañas de lo suyo y no la documentación")
         pg = abrir(b, "profesora", "al_ficha")
         tt = [t.strip() for t in pg.locator(".tabs .tab").all_inner_texts()]
-        check(tt == ["Ficha", "Notas", "Tareas y material", "Informes y notas", "Comunicaciones", "Actividades", "Study Club", "TEENS Championship", "Configuración"], f"profesora: pestañas {tt}")
+        check(tt == ["Ficha", "Notas", "Tareas y material", "Informes y notas", "Comunicaciones", "Actividades", "Study Club", "TEENS Championship", "Business", "Configuración"], f"profesora: pestañas {tt}")
         ir(pg, "al_documentos")
         check(pg.locator(".tabs .tab[aria-current=page]").inner_text().strip() == "Ficha" and pg.get_by_role("heading", name="Documentación de familias").count() == 0, "la profesora no puede abrir Documentación (vuelve a su primera pantalla)")
         ir(pg, "al_actividades")

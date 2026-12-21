@@ -47,3 +47,42 @@
 .teens-scroll { overflow-x: auto; }
 .teens-tabla td, .teens-tabla th { white-space: nowrap; }
 .teens-nota { width: 56px; text-align: right; }
+
+/* Business · informe de progreso */
+.bs { display: flex; flex-direction: column; gap: 12px; }
+.bs-bloque { display: flex; flex-direction: column; gap: 10px; }
+.bs-bloque h4 { margin: 8px 0 0; }
+.bs-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.bs-tile { border: 1px solid var(--border, #e3e1da); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; }
+.bs-tile span, .bs-tile small { color: var(--text-muted); font-size: 12.5px; }
+.bs-tile strong { font-size: 24px; }
+.bs-scroll { overflow-x: auto; }
+.bs-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bs-tabla th, .bs-tabla td { border: 1px solid var(--border, #e3e1da); padding: 4px 8px; text-align: left; vertical-align: top; }
+.bs-valor textarea { width: 100%; min-width: 140px; }
+.bs-acciones { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; }
+.bs-barra { display: grid; grid-template-columns: 210px 1fr 52px; gap: 10px; align-items: center; font-size: 13px; }
+.bs-pista { position: relative; height: 16px; border-radius: 8px; background: rgba(120, 130, 150, .2); }
+.bs-relleno { height: 100%; border-radius: 8px; background: #2a4d7c; }
+.bs-marca, .bs-hito { position: absolute; top: -3px; width: 3px; height: 22px; background: #e8590c; }
+.bs-hito { background: #e8a50c; width: 2px; opacity: .8; }
+.bs-graf { width: 100%; max-width: 900px; font-size: 11px; fill: currentColor; }
+.bs-eje { stroke: rgba(120, 130, 150, .3); }
+.bs-meta { stroke: #e8590c; stroke-dasharray: 6 4; }
+.bs-meta-t { fill: #e8590c; }
+.bs-linea { fill: none; stroke: #2a4d7c; stroke-width: 3; }
+.bs-punto { fill: #2a4d7c; }
+.bs-val { font-weight: 700; }
+.bs-redaccion { white-space: pre-wrap; border: 1px solid var(--border, #e3e1da); border-radius: 6px; padding: 8px 10px; font-size: 13.5px; }
+.bs-firmas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 8px; }
+.bs-firmas div { border-top: 1px solid currentColor; padding-top: 4px; margin-top: 48px; font-size: 12.5px; }
+@media (max-width: 700px) { .bs-tiles { grid-template-columns: repeat(2, 1fr); } .bs-barra { grid-template-columns: 1fr 1fr 48px; } }
+@media print {
+  body.bs-imp .topbar, body.bs-imp nav, body.bs-imp .al-noimp { display: none !important; }
+  body.bs-imp * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.bs-imp .bs-scroll { overflow: visible; }
+  body.bs-imp .bs tr, body.bs-imp .bs-barra, body.bs-imp .bs-graf, body.bs-imp .bs-firmas { break-inside: avoid; }
+  body.bs-imp .bs h3, body.bs-imp .bs h4 { break-after: avoid; }
+  body.bs-imp .bs-ses { width: 60%; }
+  body.bs-imp select, body.bs-imp textarea { border: 0; background: none; appearance: none; resize: none; color: inherit; }
+}

@@ -43,6 +43,13 @@ export const scGenerar = async (desde, hasta) => chk(await supabase.rpc('studycl
 export const scNuevoToken = async (profesoraId) => chk(await supabase.from('al_studyclub_ics').upsert({ profesora_id: profesoraId, token: crypto.randomUUID() }).select().single());
 export const inscritos = async ({ alumnoId, actividadId } = {}) => (await delCentro(await todo('al_actividad_inscritos', '*', (q) => (alumnoId ? q.eq('alumno_id', alumnoId) : actividadId ? q.eq('actividad_id', actividadId) : q))));
 
+// Business (alumnos de empresa)
+export const business = async () => delCentro(await todo('al_business'));
+export const businessPruebas = async () => todo('al_business_pruebas');
+export const businessIntentos = async (id) => todo('al_business_intentos', '*', (q) => q.eq('business_id', id));
+export const businessSesiones = async (id) => todo('al_business_sesiones', '*', (q) => q.eq('business_id', id));
+export const gruposDeAlumno = async (id) => chk(await supabase.from('ac_alumno_grupo').select('grupo_id').eq('alumno_id', id).is('fecha_baja', null)).map((x) => x.grupo_id);
+
 // ---------- escrituras ----------
 export async function ins(tabla, fila) { return chk(await supabase.from(tabla).insert(fila).select().single()); }
 export async function insMany(tabla, filas, lote = 200) {
