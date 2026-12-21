@@ -171,6 +171,16 @@ try:
         check("0 / 1" in page.locator("table tbody tr").first.inner_text(), "la lista muestra la columna Nota")
         page.locator("table tbody tr").first.click(); page.wait_for_timeout(400)
         check("Nota: 0 / 1" in page.locator(".drawer").inner_text() and "✗ (correcta: No)" in page.locator(".drawer").inner_text(), "la ficha marca los fallos y la respuesta correcta")
+        check("Respuestas correctas: 0 de 1" in page.locator(".drawer").inner_text(), "la ficha dice cuántas acertó de cuántas")
+        page.keyboard.press("Escape"); page.wait_for_timeout(200)
+        check(page.locator("thead", has_text="CORRECTAS").count() + page.locator("thead", has_text="Correctas").count() >= 1, "la lista tiene la columna Correctas")
+        # balance económico: se quita y se pone por formulario
+        check(page.locator(".fm-resumen", has_text="Balance").count() == 1, "por defecto lleva balance")
+        page.get_by_role("button", name="💶 Con balance").click(); page.locator(".overlay, .modal, [role=dialog]").last.get_by_role("button", name="Quitar balance").click(); page.wait_for_timeout(500)
+        check(page.locator(".fm-resumen", has_text="Balance").count() == 0 and page.get_by_role("button", name="💶 Sin balance").count() == 1, "sin balance no se ven ingresos, gastos ni balance")
+        check([x["config"].get("balance") for x in db("ac_formularios") if x["slug"] == "plantilla-campamento"] == [False], "se guarda en el formulario")
+        page.get_by_role("button", name="💶 Sin balance").click(); page.locator(".overlay, .modal, [role=dialog]").last.get_by_role("button", name="Poner balance").click(); page.wait_for_timeout(500)
+        check(page.locator(".fm-resumen", has_text="Balance").count() == 1, "y se vuelve a poner")
         print("5. plantillas guardadas en la base de datos (copias de Google)"); page.keyboard.press("Escape")
         TEST_CAMPOS = [{"id": "nombre", "tipo": "texto", "etiqueta": "Nombre", "requerido": True},
                        {"id": "q1", "tipo": "radio", "etiqueta": "I ___ here", "opciones": ["am", "is"], "correcta": "am", "puntos": 1},
