@@ -178,12 +178,26 @@ export async function renderBusiness(view, ctx) {
     const W = rub('writing', ['Contenido y tarea', 'Organización', 'Registro y léxico', 'Corrección gramatical']);
     const S = rub('speaking', ['Fluidez y coherencia', 'Gama y corrección', 'Pronunciación', 'Interacción']);
     const cajaPropuesta = h('div', {});
+    let pedida = false;
     const pintaPropuesta = () => {
       const p = it?.propuesta;
-      const aviso = !p && it?.redaccion ? h('p', { class: 'small muted' }, 'Claude revisa los Writing pendientes dos veces al día (13:41 y 21:41) y deja aquí su propuesta.') : null;
+      const boton = (texto, accion, clase = '') => h('button', { class: 'btn small ' + clase, type: 'button', onclick: async (e) => {
+        const bt = e.target; bt.disabled = true;
+        try { await accion(); } catch (ex) { fallo(ex); }
+        bt.disabled = false;
+      } }, texto);
+      const pedir = async () => { await api.pedirCorreccion(it.id); it.propuesta = null; pedida = true; pintaPropuesta(); };
+      const comprobar = async () => {
+        const nuevo = (await api.businessIntentos(b.id)).find((x) => x.id === it.id);
+        if (!nuevo?.propuesta) { toast('Todavía no está. Suele tardar unos minutos.'); return; }
+        it.propuesta = nuevo.propuesta; pedida = false; pintaPropuesta();
+      };
+      const peticion = !it?.redaccion || !editor ? null : pedida
+        ? h('div', {}, h('p', { class: 'small muted' }, 'Claude está corrigiendo. Puedes cerrar este panel: la propuesta quedará guardada.'), boton('Comprobar si ya está', comprobar))
+        : boton(p ? 'Proponer otra vez' : 'Proponer corrección', pedir, 'primary');
       clear(cajaPropuesta, p ? h('div', { class: 'bs-propuesta' }, h('strong', {}, `Nota propuesta por Claude: ${(p.writing || []).reduce((a, c) => a + c, 0)} / 20`), h('p', {}, p.comentario || ''),
         h('button', { class: 'btn small', type: 'button', onclick: () => W.forEach(([, x], i) => { x.value = String(p.writing?.[i] ?? ''); }) }, 'Usar esta nota (luego puedes cambiarla)'),
-        p.correccion ? [h('h4', {}, 'Texto corregido propuesto'), h('div', { class: 'bs-redaccion' }, p.correccion), h('button', { class: 'btn small', type: 'button', onclick: () => { F.corr.value = p.correccion; } }, 'Usar esta corrección')] : null) : null, aviso);
+        p.correccion ? [h('h4', {}, 'Texto corregido propuesto'), h('div', { class: 'bs-redaccion' }, p.correccion), h('button', { class: 'btn small', type: 'button', onclick: () => { F.corr.value = p.correccion; } }, 'Usar esta corrección')] : null) : null, peticion);
     };
     pintaPropuesta();
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Fecha real de la prueba', F.fecha, { full: true }),
@@ -232,6 +246,10 @@ export async function renderBusiness(view, ctx) {
     if (nuevas.length) await api.insMany('al_business_sesiones', nuevas);
     return nuevas.length;
   }
+
+  // enlaces de las pruebas a mano en el seguimiento de cada alumno (no salen en el informe impreso)
+  const enlacesSeguimiento = () => (formularios.length ? h('div', { class: 'al-barra al-noimp bs-enlaces' }, h('span', { class: 'small muted' }, 'Enviar prueba:'),
+    formularios.map((f) => h('button', { class: 'btn small', type: 'button', title: enlaceForm(f), onclick: () => copiar(enlaceForm(f)) }, `Copiar enlace · ${f.titulo}`))) : null);
 
   async function calendario(b, anio) {
     const curso = ctx.cursoActual();
@@ -332,7 +350,7 @@ export async function renderBusiness(view, ctx) {
       bloque('2. Objetivos de aprendizaje (a 2 años)', intro(TEXTOS.objetivos), tabHtml(['Destreza (MCER B2)', 'Al finalizar el segundo curso'], MCER),
         tabHtml(['Área', 'Inicial', 'Hito fin de año 1', 'Objetivo fin de año 2'], AREAS.map(([k, t]) => [t, pc(ini[k]), pc(obj[k].hito), pc(obj[k].meta)])),
         h('p', { class: 'small muted' }, 'Objetivo al terminar los dos cursos: 75 % o más en cada área (si ya se parte de ahí, 10 puntos más). El hito del primer año es la mitad del recorrido.')),
-      bloque('3. Seguimiento', intro(TEXTOS.seguimiento), tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas),
+      bloque('3. Seguimiento', intro(TEXTOS.seguimiento), enlacesSeguimiento(), tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas),
         h('h4', {}, 'Evolución global'), grafico(momentos, intentos, obj.global.meta),
         h('h4', {}, 'Progreso hacia el objetivo'), ...AREAS.map(([k, t]) => barra(t, act[k], obj[k].meta, obj[k].hito)),
         h('h4', {}, 'Otras pruebas del curso'), evals.length ? tabHtml(['Fecha', 'Periodo', 'Área', 'Nota', 'Valoración'], evals.map((e) => [fmtFecha(e.fecha), e.periodo, e.area, e.nota ?? '—', e.valoracion || ''])) : h('p', { class: 'muted small' }, 'Sin notas todavía (se añaden en Alumnos › Notas y aparecen aquí).'),
