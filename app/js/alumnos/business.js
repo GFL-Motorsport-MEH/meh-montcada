@@ -61,7 +61,7 @@ function grafico(momentos, intentos, meta) {
 }
 // gráfico pequeño de un área, con la misma escala y los mismos momentos que el global
 function miniGrafico(titulo, k, momentos, intentos, meta) {
-  const W = 250, H = 150, X = (i) => 30 + (i * (W - 45)) / Math.max(1, momentos.length - 1), Y = (v) => 16 + ((100 - v) * (H - 40)) / 100;
+  const W = 240, H = 120, X = (i) => 30 + (i * (W - 45)) / Math.max(1, momentos.length - 1), Y = (v) => 16 + ((100 - v) * (H - 40)) / 100;
   const g = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'bs-graf', role: 'img', 'aria-label': `Evolución de ${titulo}` });
   for (const v of [0, 50, 100]) g.append(s('line', { x1: 30, x2: W - 10, y1: Y(v), y2: Y(v), class: 'bs-eje' }), s('text', { x: 24, y: Y(v) + 4, 'text-anchor': 'end' }, v));
   g.append(s('line', { x1: 30, x2: W - 10, y1: Y(meta), y2: Y(meta), class: 'bs-meta' }));
@@ -419,7 +419,7 @@ export async function renderBusiness(view, ctx) {
         tabHtml(['', 'Registradas', 'Asistidas', 'Faltas', '% asistencia'], [['CRM de la academia', asis.crm.registradas, asis.crm.asistidas, asis.crm.faltas, dec(asis.crm.pct)], ['Hojas de firma FUNDAE', asis.firmas.registradas, asis.firmas.asistidas, asis.firmas.faltas, dec(asis.firmas.pct)]]),
         h('p', { class: 'small' }, `Faltas máximas en el curso (${b.sesiones_anio} sesiones): ${asis.maxFaltasEmpresa} para el ${b.min_empresa} % y ${asis.maxFaltasFundae} para el ${b.min_fundae} % de FUNDAE.`),
         asis.sinRegistro || asis.descuadres ? h('p', { class: 'small al-baja al-noimp' }, [asis.sinRegistro ? `${asis.sinRegistro} clases pasadas sin registro en el CRM. ` : '', asis.descuadres ? `${asis.descuadres} días no coinciden entre CRM y firma.` : '']) : null,
-        h('p', { class: 'small muted' }, 'El detalle diario, con las hojas de firma, se entrega como Anexo de asistencia en documento aparte.'),
+        h('p', { class: 'small muted bs-ses-nota' }, 'El detalle diario, con las hojas de firma, se entrega como Anexo de asistencia en documento aparte.'),
         h('div', { class: 'al-noimp' },
           asis.lista.length ? h('details', { class: 'bs-dias', ...(verDias ? { open: '' } : {}), ontoggle: (e) => { verDias = e.target.open; } }, h('summary', {}, `Detalle día a día (${asis.lista.length} sesiones)`),
             tabHtml(['Fecha', 'CRM: asiste', 'Hoja FUNDAE: firmada'], asis.lista.map((x) => [fmtFecha(x.fecha), tri(x, 'crm', 'CRM'), tri(x, 'firmada', 'Firma')]), 'bs-ses')) : h('p', { class: 'muted small' }, 'Sin sesiones todavía: genera el calendario o importa el reporte del CRM.'),

@@ -118,3 +118,9 @@
   body.bs-imp .bs table, body.bs-imp .bs-minis, body.bs-imp .bs-trim { break-inside: avoid; }
 }
 @media print { body.bs-imp .bs p, body.bs-imp .bs p.small { font-size: 12.5px; line-height: 1.45; } }
+@media print {
+  body.bs-imp .bs-graf { width: 58%; margin: 0 auto; display: block; }
+  body.bs-imp .bs-mini .bs-graf { width: 100%; max-height: 112px; }
+  body.bs-imp .bs-mini { padding: 3px 6px; } body.bs-imp .bs-minis { gap: 6px; }
+  body.bs-imp .bs-ses-nota { break-before: avoid; }
+}
