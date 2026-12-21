@@ -2,12 +2,25 @@
 import { corrige, tieneCorrecta } from '../academia/formrender.js';
 export const AREAS = [['uoe', 'Gramática y vocabulario', 20], ['read', 'Comprensión lectora', 8], ['listen', 'Comprensión auditiva', 8], ['writing', 'Expresión escrita', 20], ['speaking', 'Expresión oral', 20]];
 export const MOMENTOS = [['inicial', 'Inicial'], ['t1', '1.er trimestre'], ['t2', '2.º trimestre'], ['final', 'Final de curso']];
-// los trimestres se numeran seguidos a lo largo de todo el programa (no se habla de año 1 y año 2)
+// El curso va de «inicio» a «fin». Anual: inicial, trimestres (seguidos si dura varios cursos) y final (= último trimestre).
+// Periodo concreto: solo inicial y final.
+export const finDe = (b) => b.fin || `${cursoDe(b.inicio) + 1}-06-20`;
+export const aniosDe = (b) => (b.tipo === 'periodo' ? 1 : Math.max(1, cursoDe(finDe(b)) - cursoDe(b.inicio) + 1));
 const NUM = { t1: 1, t2: 2, final: 3 };
-export const momentosDe = (anios) => Array.from({ length: anios }, (_, i) => MOMENTOS.filter(([m]) => i === 0 || m !== 'inicial').map(([m]) => {
-  const n = i * 3 + NUM[m], ultimo = m === 'final' && i === anios - 1;
-  return { anio: i + 1, momento: m, titulo: m === 'inicial' ? 'Inicial' : ultimo ? 'Final del programa' : `Trimestre ${n}`, corto: m === 'inicial' ? 'Inicial' : ultimo ? 'Final' : `T${n}` };
-})).flat();
+export const momentosDe = (anios, tipo = 'anual') => {
+  if (tipo === 'periodo') return [{ anio: 1, momento: 'inicial', titulo: 'Inicial', corto: 'Inicial' }, { anio: 1, momento: 'final', titulo: 'Final', corto: 'Final' }];
+  return Array.from({ length: anios }, (_, i) => MOMENTOS.filter(([m]) => i === 0 || m !== 'inicial').map(([m]) => {
+    const n = i * 3 + NUM[m], ultimo = m === 'final' && i === anios - 1;
+    return { anio: i + 1, momento: m, titulo: m === 'inicial' ? 'Inicial' : ultimo ? `Trimestre ${n} · Final` : `Trimestre ${n}`, corto: m === 'inicial' ? 'Inicial' : ultimo ? 'Final' : `T${n}` };
+  })).flat();
+};
+// hasta qué día cuenta la asistencia en el informe de un momento: 31-dic, 31-mar o el fin del curso
+export function corteDe(b, m) {
+  if (m.momento === 'inicial') return b.inicio;
+  const y = cursoDe(b.inicio) + m.anio - 1;
+  const d = m.momento === 't1' ? `${y}-12-31` : m.momento === 't2' ? `${y + 1}-03-31` : finDe(b);
+  return d < finDe(b) ? d : finDe(b);
+}
 
 const hay = (v) => v !== null && v !== undefined && v !== '';
 export const media = (v) => (v.length && v.every(hay) ? v.reduce((s, x) => s + Number(x), 0) / v.length : null);
@@ -32,17 +45,17 @@ export function objetivos(inicial) {
   return r;
 }
 // último resultado disponible de cada área, siguiendo el orden de los momentos
-export function actual(intentos, anios) {
+export function actual(intentos, momentos) {
   const r = {};
-  const orden = momentosDe(anios).map((m) => intentos.find((i) => i.anio === m.anio && i.momento === m.momento)).filter(Boolean).map(porcentajes);
+  const orden = momentos.map((m) => intentos.find((i) => i.anio === m.anio && i.momento === m.momento)).filter(Boolean).map(porcentajes);
   for (const k of [...AREAS.map((a) => a[0]), 'global']) r[k] = orden.map((p) => p[k]).filter(hay).pop() ?? null;
   return r;
 }
 
 export const cursoDe = (iso) => { const [a, m] = iso.split('-').map(Number); return m >= 9 ? a : a - 1; };
-export function resumenAsistencia(sesiones, b, anio, hoy) {
-  const curso = cursoDe(b.inicio) + anio - 1;
-  const lista = sesiones.filter((s) => cursoDe(s.fecha) === curso).sort((x, y) => x.fecha.localeCompare(y.fecha));
+export function resumenAsistencia(sesiones, b, hasta, hoy) {
+  const tope = hasta || finDe(b);
+  const lista = sesiones.filter((s) => s.fecha >= b.inicio && s.fecha <= tope).sort((x, y) => x.fecha.localeCompare(y.fecha));
   const cuenta = (campo) => {
     const reg = lista.filter((s) => s[campo] === true || s[campo] === false);
     const si = reg.filter((s) => s[campo]).length;

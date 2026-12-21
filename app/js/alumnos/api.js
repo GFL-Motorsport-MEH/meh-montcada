@@ -82,10 +82,11 @@ export async function abrir(bucket, ruta) {
   window.open(data.signedUrl, '_blank', 'noopener');
 }
 export async function quitarArchivo(bucket, ruta) { if (ruta) await supabase.storage.from(bucket).remove([ruta]); }
-// sello y firma de dirección (bucket privado)
-const FIRMA = ['academia-firmas', 'sello-firma.png'];
-export async function firmaURL() { const { data } = await supabase.storage.from(FIRMA[0]).download(FIRMA[1]); return data && data.type.startsWith('image/') ? URL.createObjectURL(data) : null; }
-export async function subirFirma(file) { const { error } = await supabase.storage.from(FIRMA[0]).upload(FIRMA[1], file, { contentType: 'image/png', upsert: true }); if (error) throw new Error(traducirError(error)); }
+// sello y firma de dirección y firmas del profesorado (bucket privado)
+const FIRMAS = 'academia-firmas';
+const rutaFirma = (profeId) => (profeId ? `docente-${profeId}.png` : 'sello-firma.png');
+export async function firmaURL(profeId) { const { data } = await supabase.storage.from(FIRMAS).download(rutaFirma(profeId)); return data && data.type.startsWith('image/') ? URL.createObjectURL(data) : null; }
+export async function subirFirma(file, profeId) { const { error } = await supabase.storage.from(FIRMAS).upload(rutaFirma(profeId), file, { contentType: 'image/png', upsert: true }); if (error) throw new Error(traducirError(error)); }
 export async function descargar(bucket, ruta) { const { data, error } = await supabase.storage.from(bucket).download(ruta); if (error) throw new Error(traducirError(error)); return data; }
 export const BUCKET_DOCS = 'alumnos-docs';
 export const BUCKET_MATERIAL = 'alumnos-material';

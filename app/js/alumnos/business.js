@@ -5,9 +5,10 @@ import * as api from './api.js';
 import { campo, sel, txt, area, fecha, numero, drawer, cabecera, tabla, guardarBoton, buscadorAlumno, nombreAlumno, pill } from '../academia/kit.js';
 import { leerV, guardarV } from '../vista.js';
 import * as subcapas from '../subcapas.js';
-import { AREAS, momentosDe, porcentajes, banda, objetivos, actual, cursoDe, resumenAsistencia, fechasDeClase, leerCRM, notasDeRespuesta, redaccionDe, enunciadoWriting } from './business-calc.js';
+import { AREAS, momentosDe, porcentajes, banda, objetivos, actual, cursoDe, resumenAsistencia, fechasDeClase, leerCRM, notasDeRespuesta, redaccionDe, enunciadoWriting, finDe, aniosDe, corteDe } from './business-calc.js';
 import { FORMULARIOS_URL } from '../config.js';
 import { crearAnexo } from './business-anexo.js';
+import { prepararFirma } from './business-firma.js';
 
 const pc = (x) => (x === null || x === undefined ? '—' : `${Math.round(x)} %`);
 const dec = (x) => (x === null ? '—' : `${x.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`);
@@ -31,10 +32,12 @@ const TEXTOS = {
   seguimiento: 'El progreso no se deja para el final. Cada trimestre revisamos resultados, participación y trabajo autónomo, y ajustamos el plan de acción. Así la empresa y el alumno pueden ver la evolución mientras ocurre.',
   asistencia: 'La constancia es la base del aprendizaje de un idioma. La asistencia se controla por partida doble: en el sistema de la academia y en las hojas de firma que se presentan a FUNDAE.',
   final: 'La acreditación final compara el punto de partida con los resultados de cierre y resume, con datos, el aprovechamiento de la formación.',
-  sinFinal: 'La acreditación se emite con las pruebas de cierre, al completar los dos años del programa. Hasta entonces, la evolución se recoge en el apartado de seguimiento.',
+  sinFinal: 'La acreditación se emite con las pruebas de cierre. Hasta entonces, la evolución se recoge en el apartado de seguimiento.',
+  duracionPeriodo: 'Para obtener cualquier nivel se necesitan dos años, y así está hecha nuestra programación. Este curso cubre un periodo concreto y el informe mide el avance dentro de él.',
+  objetivosPeriodo: 'El nivel B2 es un salto cualitativo: supone pasar de «defenderse» en inglés a trabajar con él. Como cualquier nivel del MCER, requiere dos años de formación. Este curso cubre una parte de ese camino: se parte del resultado inicial y al final se mide cuánto se ha avanzado.',
 };
 const VALORACION = [['participacion', 'Participación'], ['autonomo', 'Trabajo autónomo'], ['evolucion', 'Evolución (MCER)'], ['fuertes', 'Puntos fuertes'], ['mejora', 'Foco de mejora'], ['plan', 'Plan de acción']];
-let anioAsis = 1;
+let informe = null; // qué informe se está viendo/imprimiendo (índice del momento); null = el último con resultados
 let verDias = false;
 let conFirma = true;
 const DIRECTORA = 'María Gómez Peñafiel · Directora';
@@ -97,7 +100,7 @@ export async function renderBusiness(view, ctx) {
   clear(view, raiz);
   let id = leerV('al.business', '');
   const fallo = (ex) => toast(ex.message, 'error');
-  const aLista = () => { id = ''; guardarV('al.business', ''); pintar().catch(fallo); };
+  const aLista = () => { informe = null; id = ''; guardarV('al.business', ''); pintar().catch(fallo); };
   subcapas.alOrigen(aLista); // pinchar otra vez «Business»: a la lista
 
   async function pintar() {
@@ -180,24 +183,47 @@ export async function renderBusiness(view, ctx) {
     const todos = await Promise.all(lista.map(async (b) => ({ b, intentos: await api.businessIntentos(b.id), ses: await api.businessSesiones(b.id) })));
     clear(raiz, cabecera('Business', 'Alumnos cuya empresa paga el curso', editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => datos(null) }, '+ Añadir alumno') : null),
       tabla([{ t: 'Alumno', v: (x) => h('strong', {}, nombreAlumno(porId.get(x.b.alumno_id))) }, { t: 'Empresa', v: (x) => x.b.empresa || '—' },
-        { t: 'Resultado actual', v: (x) => { const a = actual(x.intentos, x.b.anios).global; return a === null ? '—' : `${a} % · ${banda(a)}`; } },
-        { t: 'Asistencia (año 1)', v: (x) => dec(resumenAsistencia(x.ses, x.b, 1, hoyISO()).crm.pct) },
+        { t: 'Resultado actual', v: (x) => { const a = actual(x.intentos, momentosDe(aniosDe(x.b), x.b.tipo)).global; return a === null ? '—' : `${a} % · ${banda(a)}`; } },
+        { t: 'Asistencia', v: (x) => dec(resumenAsistencia(x.ses, x.b, null, hoyISO()).crm.pct) },
         { t: 'Por corregir', num: true, v: (x) => x.intentos.filter((i) => i.estado === 'entregada').length || '' }],
       todos, { onClick: (x) => { id = x.b.id; guardarV('al.business', id); subcapas.entrar(aLista); pintar().catch(fallo); }, vacio: 'Todavía no hay alumnos de empresa.' }),
-      tablaPruebas());
+      tablaPruebas(), bloqueFirmas());
+  }
+
+  // firmas: se suben una vez y salen en los informes donde esa persona es docente
+  const subeFirma = (texto, profeId, alTerminar, clase = 'btn small ghost') => {
+    const inp = h('input', { type: 'file', accept: '.png,.jpg,.jpeg', hidden: true, 'aria-label': texto, onchange: async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { await api.subirFirma(await prepararFirma(f), profeId); toast('Firma guardada'); await alTerminar(); } catch (ex) { fallo(ex); }
+    } });
+    return [h('button', { class: clase, type: 'button', onclick: () => inp.click() }, texto), inp];
+  };
+  function bloqueFirmas() {
+    if (!ctx.edita('al_business')) return null;
+    const filas = profes.filter((p) => p.activa).map((p) => {
+      const caja = h('span', { class: 'bs-acciones' });
+      const pinta = async () => {
+        const url = await api.firmaURL(p.id).catch(() => null);
+        clear(caja, url ? h('img', { class: 'bs-firma-mini', src: url, alt: `Firma de ${p.nombre}` }) : h('span', { class: 'small muted' }, 'Sin firma'), subeFirma(url ? 'Cambiar' : 'Subir firma', p.id, pinta));
+      };
+      pinta();
+      return h('li', {}, h('strong', {}, p.nombre), caja);
+    });
+    return bloque('Firmas del profesorado', intro('Sube una foto o escaneado de cada firma sobre papel blanco (PNG o JPG); el fondo se quita solo.'), h('ul', { class: 'al-lista' }, filas));
   }
 
   function datos(b) {
     const d = drawer({ titulo: b ? 'Datos del informe' : 'Añadir alumno de empresa', ancho: 520 });
     const F = { al: buscadorAlumno(alumnos, { valorId: b?.alumno_id, soloActivos: true }), emp: txt(b?.empresa), doc: sel(profes.filter((p) => p.activa || p.id === b?.docente_id).map((p) => [p.id, p.nombre]), b?.docente_id, { vacio: '—' }),
-      coord: txt(b?.coordinacion || 'Paula Alcalá'), ini: fecha(b?.inicio || '2026-09-07'), mf: numero(b?.min_fundae ?? 75, { step: '1' }), me: numero(b?.min_empresa ?? 85, { step: '1' }), ses: numero(b?.sesiones_anio ?? 70, { step: '1' }) };
-    d.cuerpo.append(h('div', { class: 'form-section' }, b ? null : campo('Alumno', F.al, { full: true, req: true }), campo('Empresa', F.emp, { full: true }), campo('Docente', F.doc), campo('Coordinación', F.coord), campo('Inicio del curso', F.ini), campo('Sesiones por curso', F.ses), campo('Mínimo FUNDAE (%)', F.mf), campo('Objetivo empresa (%)', F.me)));
+      coord: txt(b?.coordinacion || 'Paula Alcalá'), ini: fecha(b?.inicio || '2026-09-07'), fin: fecha(b ? finDe(b) : '2027-06-20'), tipo: sel([['anual', 'Anual (inicial, trimestres y final)'], ['periodo', 'Periodo concreto (solo inicial y final)']], b?.tipo || 'anual'), mf: numero(b?.min_fundae ?? 75, { step: '1' }), me: numero(b?.min_empresa ?? 85, { step: '1' }), ses: numero(b?.sesiones_anio ?? 70, { step: '1' }) };
+    d.cuerpo.append(h('div', { class: 'form-section' }, b ? null : campo('Alumno', F.al, { full: true, req: true }), campo('Empresa', F.emp, { full: true }), campo('Docente', F.doc), campo('Coordinación', F.coord), campo('Tipo de curso', F.tipo, { full: true }), campo('Inicio del curso', F.ini), campo('Fin del curso', F.fin), campo('Sesiones del curso', F.ses), campo('Mínimo FUNDAE (%)', F.mf), campo('Objetivo empresa (%)', F.me)));
     d.pie.append(guardarBoton('Guardar', async () => {
       const a = b ? porId.get(b.alumno_id) : F.al.getAlumno();
       if (!a) { toast('Elige un alumno de la lista.', 'error'); return; }
-      const fila = { alumno_id: a.id, empresa: F.emp.value.trim() || null, docente_id: F.doc.value || null, coordinacion: F.coord.value.trim() || null, inicio: F.ini.value || '2026-09-07', min_fundae: +F.mf.value || 75, min_empresa: +F.me.value || 85, sesiones_anio: +F.ses.value || 70 };
+      if (F.fin.value && F.fin.value <= (F.ini.value || '2026-09-07')) { toast('El fin del curso tiene que ser posterior al inicio.', 'error'); return; }
+      const fila = { tipo: F.tipo.value || 'anual', fin: F.fin.value || null, alumno_id: a.id, empresa: F.emp.value.trim() || null, docente_id: F.doc.value || null, coordinacion: F.coord.value.trim() || null, inicio: F.ini.value || '2026-09-07', min_fundae: +F.mf.value || 75, min_empresa: +F.me.value || 85, sesiones_anio: +F.ses.value || 70 };
       try {
-        if (b) Object.assign(b, await api.upd('al_business', b.id, fila));
+        if (b) { Object.assign(b, await api.upd('al_business', b.id, fila)); informe = null; }
         else { const n = await api.ins('al_business', fila); lista.push(n); id = n.id; guardarV('al.business', id); subcapas.entrar(aLista); }
         d.cerrar(); await pintar();
       } catch (ex) { fallo(ex); }
@@ -278,25 +304,39 @@ export async function renderBusiness(view, ctx) {
   const enlacesSeguimiento = () => (formularios.length ? h('div', { class: 'al-barra al-noimp bs-enlaces' }, h('span', { class: 'small muted' }, 'Enviar prueba:'),
     formularios.map((f) => h('button', { class: 'btn small', type: 'button', title: enlaceForm(f), onclick: () => copiar(enlaceForm(f)) }, `Copiar enlace · ${f.titulo}`))) : null);
 
-  async function calendario(b, anio) {
+  // fechas de clase entre el inicio y el fin, según el horario del grupo y los festivos del curso elegido arriba
+  async function calendario(b) {
     const curso = ctx.cursoActual();
-    if (cursoDe(b.inicio) + anio - 1 !== Number(String(curso.nombre).slice(0, 4))) { toast('Elige arriba el curso de ese año para generar su calendario.', 'error'); return; }
+    const y = Number(String(curso.nombre).slice(0, 4));
+    const desde = b.inicio > `${y}-09-01` ? b.inicio : `${y}-09-07`;
+    const hasta = finDe(b) < `${y + 1}-08-31` ? finDe(b) : `${y + 1}-06-20`;
+    if (y < cursoDe(b.inicio) || y > cursoDe(finDe(b)) || desde > hasta) { toast('Elige arriba un curso escolar que esté dentro de las fechas de este alumno.', 'error'); return; }
     const [grupos, marcas, rel] = await Promise.all([api.grupos(curso.id), api.calendarioDias(curso.id), api.gruposDeAlumno(b.alumno_id)]);
     const dias = [...new Set(grupos.filter((g) => rel.includes(g.id)).flatMap((g) => (g.sesiones || []).map((x) => x.dia)))];
     if (!dias.length) { toast('El alumno no tiene grupo con horario en este curso.', 'error'); return; }
-    const y = cursoDe(b.inicio) + anio - 1;
     const centro = porId.get(b.alumno_id)?.centro_id;
-    const fechas = fechasDeClase(anio === 1 ? b.inicio : `${y}-09-07`, `${y + 1}-06-20`, dias, marcas.filter((m) => !m.centro_id || m.centro_id === centro)).slice(0, b.sesiones_anio);
+    const fechas = fechasDeClase(desde, hasta, dias, marcas.filter((m) => !m.centro_id || m.centro_id === centro));
     const n = await guardarSesiones(b, fechas.map((f) => ({ fecha: f })));
-    toast(`${n} sesiones añadidas al calendario`); await pintar();
+    if (cursoDe(b.inicio) === cursoDe(finDe(b)) && fechas.length) { await api.upd('al_business', b.id, { sesiones_anio: fechas.length }); b.sesiones_anio = fechas.length; }
+    toast(`${n} sesiones añadidas · ${b.sesiones_anio} en el curso`); await pintar();
   }
 
   function pintarInforme(b, al, intentos, sesiones, evals) {
-    const momentos = momentosDe(b.anios);
+    const anios = aniosDe(b), periodo = b.tipo === 'periodo';
+    const momentos = momentosDe(anios, b.tipo);
     const de = (m) => intentos.find((i) => i.anio === m.anio && i.momento === m.momento);
+    // informe elegido: solo cuenta lo que había hasta ese momento
+    const conResultado = momentos.map((m, i) => (porcentajes(de(m)).global === null ? -1 : i));
+    const corte = Math.min(informe ?? Math.max(0, ...conResultado), momentos.length - 1);
+    const esInicial = corte === 0, esFinal = corte === momentos.length - 1;
+    const hasta = momentos.slice(0, corte + 1);
+    const hechos = intentos.filter((i) => hasta.some((m) => m.anio === i.anio && m.momento === i.momento));
     const ini = porcentajes(de(momentos[0]));
-    const obj = objetivos(ini), act = actual(intentos, b.anios);
-    const asis = resumenAsistencia(sesiones, b, anioAsis, hoyISO());
+    const obj = objetivos(ini), act = actual(hechos, momentos);
+    const asis = resumenAsistencia(sesiones, b, esInicial ? null : corteDe(b, momentos[corte]), hoyISO());
+    const nombreInforme = esInicial ? 'Informe inicial' : esFinal ? 'Informe final' : `Informe del ${momentos[corte].titulo.toLowerCase()}`;
+    const evalsInforme = evals.filter((e) => e.fecha <= (esFinal ? finDe(b) : corteDe(b, momentos[corte])));
+    const sinImp = (no) => (no ? ' al-noimp' : '');
     const nombre = al ? `${al.nombre || ''} ${al.apellidos || ''}`.trim() : '';
     const docente = profes.find((p) => p.id === b.docente_id)?.nombre || '—';
     const tile = (t, v, sub) => h('div', { class: 'bs-tile' }, h('span', {}, t), h('strong', {}, v), sub ? h('small', {}, sub) : null);
@@ -312,7 +352,8 @@ export async function renderBusiness(view, ctx) {
         if (it?.respuesta_id && ctx.edita('ac_formularios')) acciones.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => desvincular(it).catch(fallo) }, 'Desvincular'));
       }
       const sinResultados = AREAS.every(([k]) => p[k] === null || p[k] === undefined);
-      return Object.assign([m.titulo, it?.fecha ? fmtFecha(it.fecha) : '—', ...AREAS.map(([k]) => pc(p[k])), h('strong', {}, pc(p.global)), h('span', {}, h('span', { class: 'al-noimp' }, estado), acciones)], sinResultados ? { clase: 'al-noimp' } : {});
+      const fuera = sinResultados || momentos.indexOf(m) > corte;
+      return Object.assign([m.titulo, it?.fecha ? fmtFecha(it.fecha) : '—', ...AREAS.map(([k]) => pc(p[k])), h('strong', {}, pc(p.global)), h('span', {}, h('span', { class: 'al-noimp' }, estado), acciones)], fuera ? { clase: 'al-noimp' } : {});
     });
 
     // --- valoración trimestral ---
@@ -337,14 +378,15 @@ export async function renderBusiness(view, ctx) {
     const valor = (anio, [t]) => {
       const clave = `${anio}-${t}`, v = b.valoraciones?.[clave] || {};
       const evo = evolucion(anio, t);
-      const conDatos = !!evo || VALORACION.some(([k]) => v[k]);
+      const pos = momentos.findIndex((m) => m.anio === anio && m.momento === t);
+      const conDatos = pos <= corte && (!!evo || VALORACION.some(([k]) => v[k]));
       const filas = VALORACION.map(([k, titulo]) => {
         const com = area(v[k] || '', { rows: 2, disabled: !editor, 'aria-label': `${titulo} año ${anio} ${t}` });
         com.addEventListener('change', () => guardarVal(clave, k, com.value.trim()));
         return [titulo, com];
       });
       return h('details', { class: 'bs-trim' + (conDatos ? '' : ' al-noimp'), ...(conDatos || clave === '1-t1' ? { open: '' } : {}) },
-        h('summary', {}, `Trimestre ${(anio - 1) * 3 + trimestres.findIndex((x) => x[0] === t) + 1}`), evo, tabHtml(['Aspecto', 'Comentario'], filas, 'bs-valor'));
+        h('summary', {}, periodo ? 'Valoración del curso' : momentos[pos].titulo), evo, tabHtml(['Aspecto', 'Comentario'], filas, 'bs-valor'));
     };
 
     // --- asistencia ---
@@ -369,7 +411,7 @@ export async function renderBusiness(view, ctx) {
       const bt = e.target; bt.disabled = true;
       try {
         const blob = await crearAnexo({ titulo: 'Anexo de asistencia · Hojas de firma FUNDAE', hojas: b.hojas, bajar: (ruta) => api.descargar(api.BUCKET_MATERIAL, ruta),
-          lineas: [`Alumno: ${nombre}`, `Empresa: ${b.empresa || '—'}`, `Programa: Inglés B2 (MCER) · ${b.anios} cursos`, `Hojas adjuntas: ${b.hojas.length} documento(s)`, `Fecha: ${fmtFecha(hoyISO())}`, ENTIDAD] });
+          lineas: [`Alumno: ${nombre}`, `Empresa: ${b.empresa || '—'}`, `Programa: Inglés B2 (MCER) · del ${fmtFecha(b.inicio)} al ${fmtFecha(finDe(b))}`, `Hojas adjuntas: ${b.hojas.length} documento(s)`, `Fecha: ${fmtFecha(hoyISO())}`, ENTIDAD] });
         const a = h('a', { href: URL.createObjectURL(blob), download: `Anexo asistencia ${nombre}.pdf` }); document.body.append(a); a.click(); a.remove();
       } catch (ex) { fallo(ex); }
       bt.disabled = false;
@@ -390,41 +432,51 @@ export async function renderBusiness(view, ctx) {
     };
     const final = area(b.valoracion_final || '', { rows: 4, disabled: !editor, 'aria-label': 'Valoración final' });
     final.addEventListener('change', async () => { try { b.valoracion_final = final.value.trim() || null; await api.upd('al_business', b.id, { valoracion_final: b.valoracion_final }); toast('Guardado'); } catch (ex) { fallo(ex); } });
-    const ultimoFin = [...momentos].reverse().find((m) => m.momento === 'final' && porcentajes(de(m)).global !== null);
+    const cierre = momentos[momentos.length - 1];
+    const ultimoFin = porcentajes(de(cierre)).global !== null ? cierre : null;
     const fin = porcentajes(ultimoFin ? de(ultimoFin) : null);
+    // si el programa sigue (curso anual de un solo año), al cerrar se compara con el objetivo intermedio
+    const metaCierre = anios === 1 ? 'hito' : 'meta';
+    final.rows = 12;
+    const finalImp = h('div', { class: 'bs-solo-imp bs-redaccion' }, b.valoracion_final || '');
+    final.addEventListener('input', () => { finalImp.textContent = final.value; });
 
-    const archivoFirma = h('input', { type: 'file', accept: '.png', hidden: true, onchange: async (e) => {
-      const f = e.target.files[0]; if (!f) return;
-      try { await api.subirFirma(f); firma = await api.firmaURL(); toast('Sello y firma guardados'); await pintar(); } catch (ex) { fallo(ex); }
-    } });
     const sello = firma ? h('img', { class: 'bs-sello' + (conFirma ? '' : ' oculto'), src: firma, alt: 'Sello y firma de dirección' }) : null;
-    const opcionesFirma = h('div', { class: 'al-barra al-noimp' }, firma ? h('label', {}, h('input', { type: 'checkbox', ...(conFirma ? { checked: '' } : {}), onchange: (e) => { conFirma = e.target.checked; sello.classList.toggle('oculto', !conFirma); } }), ' Incluir sello y firma') : null,
-      editor ? [h('button', { class: 'btn small ghost', type: 'button', onclick: () => archivoFirma.click() }, firma ? 'Cambiar sello y firma' : 'Subir sello y firma (una sola vez)'), archivoFirma] : null);
+    const selloDoc = h('span', {});
+    const pintaDoc = async () => {
+      const url = b.docente_id ? await api.firmaURL(b.docente_id).catch(() => null) : null;
+      clear(selloDoc, url ? h('img', { class: 'bs-sello' + (conFirma ? '' : ' oculto'), src: url, alt: `Firma de ${docente}` }) : null);
+    };
+    pintaDoc();
+    const opcionesFirma = h('div', { class: 'al-barra al-noimp' }, h('label', {}, h('input', { type: 'checkbox', ...(conFirma ? { checked: '' } : {}), onchange: (e) => { conFirma = e.target.checked; raiz.querySelectorAll('.bs-firmas .bs-sello').forEach((x) => x.classList.toggle('oculto', !conFirma)); } }), ' Incluir sello y firmas'),
+      editor && b.docente_id ? subeFirma(`Subir firma de ${docente}`, b.docente_id, pintaDoc) : null,
+      editor ? subeFirma(firma ? 'Cambiar sello de dirección' : 'Subir sello y firma de dirección', null, async () => { firma = await api.firmaURL(); await pintar(); }) : null);
 
     clear(raiz,
       h('div', { class: 'bs-membrete' }, h('img', { src: '/logo.png', alt: 'My English House' }), h('strong', {}, 'My English House Montcada')),
-      cabecera(`Informe de progreso · ${nombre}`, `${b.empresa || 'Empresa sin indicar'} · Inglés B2 (MCER), programa de ${b.anios} años · Docente: ${docente} · Coordinación: ${b.coordinacion || '—'}`,
+      cabecera(`${nombreInforme} · ${nombre}`, `${b.empresa || 'Empresa sin indicar'} · Inglés B2 (MCER) · Curso del ${fmtFecha(b.inicio)} al ${fmtFecha(finDe(b))} · Docente: ${docente} · Coordinación: ${b.coordinacion || '—'}`,
         h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => subcapas.atras(aLista) }, '← Todos'),
           editor ? h('button', { class: 'btn small', type: 'button', onclick: () => datos(b) }, 'Datos') : null,
           h('button', { class: 'btn small primary', type: 'button', onclick: imprimir }, 'Imprimir / PDF'))),
+      h('div', { class: 'al-barra al-noimp bs-informes' }, h('span', { class: 'small muted' }, 'Informe a preparar:'), momentos.map((m, i) => h('button', { class: 'btn small' + (i === corte ? ' primary' : ''), type: 'button', onclick: () => { informe = i; pintar().catch(fallo); } }, i === 0 ? 'Inicial' : i === momentos.length - 1 ? 'Final' : m.titulo))),
       h('div', { class: 'bs-tiles' }, tile('Nivel inicial', pc(ini.global), banda(ini.global)), tile('Resultado actual', pc(act.global), banda(act.global)),
-        tile('Objetivo a 2 años', pc(obj.global.meta), obj.global.hito === null ? '' : `intermedio: ${obj.global.hito} %`), tile('Asistencia', dec(pctAsis), `${asis.crm.asistidas} de ${asis.crm.registradas} registradas`)),
-      bloque('Presentación', ...TEXTOS.presentacion(nombre, b.empresa).map(intro), h('p', { class: 'bs-duracion' }, TEXTOS.duracion)),
+        tile(periodo ? 'Objetivo del nivel' : 'Objetivo a 2 años', pc(obj.global.meta), periodo || obj.global.hito === null ? '' : `intermedio: ${obj.global.hito} %`), Object.assign(tile('Asistencia', dec(pctAsis), `${asis.crm.asistidas} de ${asis.crm.registradas} registradas`), { className: 'bs-tile' + sinImp(esInicial) })),
+      bloque('Presentación', ...TEXTOS.presentacion(nombre, b.empresa).map(intro), h('p', { class: 'bs-duracion' }, periodo ? TEXTOS.duracionPeriodo : TEXTOS.duracion)),
       bloque('El Marco Común Europeo de Referencia (MCER)', intro(TEXTOS.mcer), tabHtml(['Nivel', 'Qué permite hacer'], NIVELES)),
       bloque('1. Evaluación inicial', intro(TEXTOS.inicial), tabHtml(['Área', 'Resultado', 'Nivel orientativo MCER'], [...AREAS.map(([k, t]) => [t, pc(ini[k]), banda(ini[k]) || '—']), ['Global', pc(ini.global), banda(ini.global) || '—']]),
         h('p', { class: 'small muted' }, `Fecha de realización: ${de(momentos[0])?.fecha ? fmtFecha(de(momentos[0]).fecha) : 'pendiente'}. Escala interna: menos de 40 % B1 · 40–59 B1+ · 60–74 B2 en desarrollo · 75 o más B2 consolidado. No equivale a una certificación oficial.`)),
-      bloque('2. Objetivos de aprendizaje (a 2 años)', intro(TEXTOS.objetivos), tabHtml(['Destreza (MCER B2)', 'Al finalizar el programa'], MCER),
-        tabHtml(['Área', 'Inicial', 'Objetivo intermedio', 'Objetivo final'], AREAS.map(([k, t]) => [t, pc(ini[k]), pc(obj[k].hito), pc(obj[k].meta)])),
-        h('p', { class: 'small muted' }, 'Objetivo al terminar el programa: 75 % o más en cada área (si ya se parte de ahí, 10 puntos más). El objetivo intermedio es la mitad del recorrido.')),
-      bloque('3. Seguimiento', intro(TEXTOS.seguimiento), enlacesSeguimiento(), tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas, 'bs-pr'),
-        h('h4', {}, 'Evolución global'), grafico(momentos, intentos, obj.global.meta),
-        h('h4', {}, 'Evolución por apartado'), h('div', { class: 'bs-minis' }, AREAS.map(([k, t]) => miniGrafico(t, k, momentos, intentos, obj[k].meta))),
-        h('h4', {}, 'Progreso hacia el objetivo'), ...AREAS.map(([k, t]) => barra(t, act[k], obj[k].meta, obj[k].hito)),
-        h('h4', {}, 'Otras pruebas del curso'), evals.length ? tabHtml(['Fecha', 'Periodo', 'Área', 'Nota', 'Valoración'], evals.map((e) => [fmtFecha(e.fecha), e.periodo, e.area, e.nota ?? '—', e.valoracion || ''])) : h('p', { class: 'muted small' }, 'Sin notas todavía (se añaden en Alumnos › Notas y aparecen aquí).'),
-        h('h4', {}, 'Valoración trimestral'), ...Array.from({ length: b.anios }, (_, i) => trimestres.map((tr) => valor(i + 1, tr))).flat()),
-      bloque('4. Asistencia', intro(TEXTOS.asistencia),
-        h('div', { class: 'al-barra al-noimp' }, Array.from({ length: b.anios }, (_, i) => h('button', { class: 'btn small' + (anioAsis === i + 1 ? ' primary' : ''), type: 'button', onclick: () => { anioAsis = i + 1; pintar().catch(fallo); } }, `Año ${i + 1}`)),
-          editor ? [h('button', { class: 'btn small', type: 'button', onclick: () => archivoCRM.click() }, 'Importar reporte CRM'), h('button', { class: 'btn small', type: 'button', onclick: () => calendario(b, anioAsis).catch(fallo) }, 'Generar calendario'), h('button', { class: 'btn small', type: 'button', onclick: () => archivoHoja.click() }, 'Subir hoja firmada'), archivoCRM, archivoHoja] : null),
+      bloque(periodo ? '2. Objetivos de aprendizaje' : '2. Objetivos de aprendizaje (a 2 años)', intro(periodo ? TEXTOS.objetivosPeriodo : TEXTOS.objetivos), tabHtml(['Destreza (MCER B2)', 'Al finalizar el nivel'], MCER),
+        periodo ? tabHtml(['Área', 'Inicial', 'Objetivo del nivel'], AREAS.map(([k, t]) => [t, pc(ini[k]), pc(obj[k].meta)]))
+          : tabHtml(['Área', 'Inicial', 'Objetivo intermedio', 'Objetivo final'], AREAS.map(([k, t]) => [t, pc(ini[k]), pc(obj[k].hito), pc(obj[k].meta)])),
+        h('p', { class: 'small muted' }, `Objetivo del nivel: 75 % o más en cada área (si ya se parte de ahí, 10 puntos más).${periodo ? '' : ' El objetivo intermedio es la mitad del recorrido.'}`)),
+      h('div', { class: esInicial ? 'al-noimp' : '' }, bloque('3. Seguimiento', intro(periodo ? 'El avance se comprueba comparando la prueba inicial con la final.' : TEXTOS.seguimiento), enlacesSeguimiento(), tabHtml(['Prueba', 'Fecha', ...AREAS.map((a) => a[1]), 'Global', 'Estado'], filasPruebas, 'bs-pr'),
+        h('h4', {}, 'Evolución global'), grafico(momentos, hechos, obj.global.meta),
+        h('h4', {}, 'Evolución por apartado'), h('div', { class: 'bs-minis' }, AREAS.map(([k, t]) => miniGrafico(t, k, momentos, hechos, obj[k].meta))),
+        h('h4', {}, 'Progreso hacia el objetivo'), ...AREAS.map(([k, t]) => barra(t, act[k], obj[k].meta, periodo ? null : obj[k].hito)),
+        h('h4', {}, 'Otras pruebas del curso'), evalsInforme.length ? tabHtml(['Fecha', 'Periodo', 'Área', 'Nota', 'Valoración'], evalsInforme.map((e) => [fmtFecha(e.fecha), e.periodo, e.area, e.nota ?? '—', e.valoracion || ''])) : h('p', { class: 'muted small' }, 'Sin notas todavía (se añaden en Alumnos › Notas y aparecen aquí).'),
+        h('h4', {}, periodo ? 'Valoración' : 'Valoración trimestral'), ...(periodo ? [valor(1, ['final'])] : Array.from({ length: anios }, (_, i) => trimestres.map((tr) => valor(i + 1, tr))).flat()))),
+      h('div', { class: esInicial ? 'al-noimp' : '' }, bloque('4. Asistencia', intro(TEXTOS.asistencia),
+        h('div', { class: 'al-barra al-noimp' }, editor ? [h('button', { class: 'btn small', type: 'button', onclick: () => archivoCRM.click() }, 'Importar reporte CRM'), h('button', { class: 'btn small', type: 'button', onclick: () => calendario(b).catch(fallo) }, 'Generar calendario'), h('button', { class: 'btn small', type: 'button', onclick: () => archivoHoja.click() }, 'Subir hoja firmada'), archivoCRM, archivoHoja] : null),
         h('div', { class: 'al-barra al-noimp bs-minimos' }, minimo('min_empresa', 'Mínimo exigido por la empresa'), minimo('min_fundae', 'Mínimo FUNDAE')),
         barra(`Asistencia (CRM) · empresa ${b.min_empresa} %`, pctAsis === null ? null : Math.round(pctAsis), b.min_empresa, b.min_fundae),
         tabHtml(['', 'Registradas', 'Asistidas', 'Faltas', '% asistencia'], [['CRM de la academia', asis.crm.registradas, asis.crm.asistidas, asis.crm.faltas, dec(asis.crm.pct)], ['Hojas de firma FUNDAE', asis.firmas.registradas, asis.firmas.asistidas, asis.firmas.faltas, dec(asis.firmas.pct)]]),
@@ -436,12 +488,12 @@ export async function renderBusiness(view, ctx) {
             tabHtml(['Fecha', 'CRM: asiste', 'Hoja FUNDAE: firmada'], asis.lista.map((x) => [fmtFecha(x.fecha), tri(x, 'crm', 'CRM'), tri(x, 'firmada', 'Firma')]), 'bs-ses')) : h('p', { class: 'muted small' }, 'Sin sesiones todavía: genera el calendario o importa el reporte del CRM.'),
           h('h4', {}, 'Hojas de firma adjuntas'), (b.hojas || []).length ? [h('ul', { class: 'al-lista' }, b.hojas.map((x) => h('li', {}, h('button', { class: 'link-btn', type: 'button', onclick: () => api.abrir(api.BUCKET_MATERIAL, x.ruta).catch(fallo) }, x.nombre),
             editor ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => quitarHoja(x) }, 'Quitar') : null))),
-            h('button', { class: 'btn small primary', type: 'button', onclick: anexo }, 'Descargar Anexo de asistencia (PDF)')] : h('p', { class: 'muted small' }, 'Ninguna todavía: súbelas con «Subir hoja firmada» para generar el anexo.'))),
-      bloque('5. Acreditación del aprovechamiento', intro(TEXTOS.final), ultimoFin ? tabHtml(['Área', 'Inicial', ultimoFin ? ultimoFin.titulo : 'Final', 'Progresión', 'Objetivo alcanzado'],
-        [...AREAS, ['global', 'Resultado global']].map(([k, t]) => [t, pc(ini[k]), pc(fin[k]), ini[k] === null || fin[k] === null ? '—' : `${fin[k] - ini[k] > 0 ? '+' : ''}${fin[k] - ini[k]} puntos`, fin[k] === null || ini[k] === null ? '—' : fin[k] >= obj[k].meta ? 'Sí' : 'Todavía no'])) : intro(TEXTOS.sinFinal),
-        h('h4', {}, 'Valoración final del docente'), final,
-        opcionesFirma,
-        h('div', { class: 'bs-firmas' }, h('div', {}, `Docente: ${docente}`), h('div', {}, `Coordinación: ${b.coordinacion || '—'}`), h('div', { class: 'bs-direccion' }, sello, DIRECTORA, h('br'), `Fecha: ${fmtFecha(hoyISO())}`)),
+            h('button', { class: 'btn small primary', type: 'button', onclick: anexo }, 'Descargar Anexo de asistencia (PDF)')] : h('p', { class: 'muted small' }, 'Ninguna todavía: súbelas con «Subir hoja firmada» para generar el anexo.')))),
+      h('div', { class: 'al-salto' + sinImp(!esFinal) }, bloque('5. Acreditación del aprovechamiento', intro(TEXTOS.final), ultimoFin ? tabHtml(['Área', 'Inicial', 'Final', 'Progresión', ...(periodo ? [] : [metaCierre === 'hito' ? 'Objetivo intermedio alcanzado' : 'Objetivo alcanzado'])],
+        [...AREAS, ['global', 'Resultado global']].map(([k, t]) => [t, pc(ini[k]), pc(fin[k]), ini[k] === null || fin[k] === null ? '—' : `${fin[k] - ini[k] > 0 ? '+' : ''}${fin[k] - ini[k]} puntos`, ...(periodo ? [] : [fin[k] === null || ini[k] === null ? '—' : fin[k] >= obj[k][metaCierre] ? 'Sí' : 'Todavía no'])])) : intro(TEXTOS.sinFinal),
+        h('h4', {}, 'Resumen del curso (profesorado)'), h('p', { class: 'small muted al-noimp' }, 'Resumen amplio de todo lo trabajado y conseguido; sale en el informe final.'), final, finalImp)),
+      bloque('Firmas', opcionesFirma,
+        h('div', { class: 'bs-firmas' }, h('div', { class: 'bs-docente' }, selloDoc, `Docente: ${docente}`), h('div', {}, `Coordinación: ${b.coordinacion || '—'}`), h('div', { class: 'bs-direccion' }, sello, DIRECTORA, h('br'), `Fecha: ${fmtFecha(hoyISO())}`)),
         h('p', { class: 'small muted' }, 'Informe de aprovechamiento de My English House Montcada. No sustituye a una certificación oficial de nivel.'),
         h('p', { class: 'small muted' }, `Entidad que imparte la formación: ${ENTIDAD}`)),
       h('div', { class: 'al-noimp' }, tablaPruebas()));
