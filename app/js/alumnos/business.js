@@ -4,6 +4,7 @@ import { h, clear, cargando, toast, confirmar, hoyISO, fmtFecha, leerHojaArchivo
 import * as api from './api.js';
 import { campo, sel, txt, area, fecha, numero, drawer, cabecera, tabla, guardarBoton, buscadorAlumno, nombreAlumno, pill } from '../academia/kit.js';
 import { leerV, guardarV } from '../vista.js';
+import * as subcapas from '../subcapas.js';
 import { AREAS, momentosDe, porcentajes, banda, objetivos, actual, cursoDe, resumenAsistencia, fechasDeClase, leerCRM, notasDeRespuesta, redaccionDe, enunciadoWriting } from './business-calc.js';
 import { FORMULARIOS_URL } from '../config.js';
 
@@ -92,6 +93,8 @@ export async function renderBusiness(view, ctx) {
   clear(view, raiz);
   let id = leerV('al.business', '');
   const fallo = (ex) => toast(ex.message, 'error');
+  const aLista = () => { id = ''; guardarV('al.business', ''); pintar().catch(fallo); };
+  subcapas.alOrigen(aLista); // pinchar otra vez «Business»: a la lista
 
   async function pintar() {
     const b = lista.find((x) => x.id === id);
@@ -113,7 +116,7 @@ export async function renderBusiness(view, ctx) {
         h('ul', {}, (c.opciones || []).map((o) => h('li', { class: o === c.correcta ? 'bs-ok' : o === r ? 'bs-mal' : '' }, o, o === r ? ' ← respuesta del alumno' : '', o === c.correcta ? ' ✓' : ''))));
     });
     clear(raiz, cabecera(titulo, 'Examen del alumno',
-      h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => pintar().catch(fallo) }, '← Volver'),
+      h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => subcapas.atras(() => pintar().catch(fallo)) }, '← Volver'),
         h('button', { class: 'btn small primary', type: 'button', onclick: imprimir }, 'Imprimir / PDF'))),
       bloque(titulo, h('div', { class: 'bs-examen' }, preguntas, h('h3', {}, 'Writing'), h('p', {}, enunciadoWriting(it.definicion?.campos)),
         texto('Texto del alumno', it.redaccion || 'Sin texto.'), texto('Texto corregido', it.correccion), texto('Comentarios del docente', it.observaciones))));
@@ -163,7 +166,7 @@ export async function renderBusiness(view, ctx) {
         { t: 'Resultado actual', v: (x) => { const a = actual(x.intentos, x.b.anios).global; return a === null ? '—' : `${a} % · ${banda(a)}`; } },
         { t: 'Asistencia (año 1)', v: (x) => dec(resumenAsistencia(x.ses, x.b, 1, hoyISO()).crm.pct) },
         { t: 'Por corregir', num: true, v: (x) => x.intentos.filter((i) => i.estado === 'entregada').length || '' }],
-      todos, { onClick: (x) => { id = x.b.id; guardarV('al.business', id); pintar().catch(fallo); }, vacio: 'Todavía no hay alumnos de empresa.' }),
+      todos, { onClick: (x) => { id = x.b.id; guardarV('al.business', id); subcapas.entrar(aLista); pintar().catch(fallo); }, vacio: 'Todavía no hay alumnos de empresa.' }),
       tablaPruebas());
   }
 
@@ -178,7 +181,7 @@ export async function renderBusiness(view, ctx) {
       const fila = { alumno_id: a.id, empresa: F.emp.value.trim() || null, docente_id: F.doc.value || null, coordinacion: F.coord.value.trim() || null, inicio: F.ini.value || '2026-09-07', min_fundae: +F.mf.value || 75, min_empresa: +F.me.value || 85, sesiones_anio: +F.ses.value || 70 };
       try {
         if (b) Object.assign(b, await api.upd('al_business', b.id, fila));
-        else { const n = await api.ins('al_business', fila); lista.push(n); id = n.id; guardarV('al.business', id); }
+        else { const n = await api.ins('al_business', fila); lista.push(n); id = n.id; guardarV('al.business', id); subcapas.entrar(aLista); }
         d.cerrar(); await pintar();
       } catch (ex) { fallo(ex); }
     }));
@@ -214,7 +217,7 @@ export async function renderBusiness(view, ctx) {
     pintaPropuesta();
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Fecha real de la prueba', F.fecha, { full: true }),
       auto.map(([k, inp]) => { const a = AREAS.find((x) => x[0] === k); return campo(`${a[1]} (0–${a[2]})${k === 'listen' ? ' · a mano' : ' · automática'}`, inp); })),
-      it?.respuestas && def?.campos ? h('p', {}, h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); verExamen(m.titulo, it); } }, 'Ver examen respondido / imprimir')) : null,
+      it?.respuestas && def?.campos ? h('p', {}, h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); subcapas.entrar(() => pintar().catch(fallo)); verExamen(m.titulo, it); } }, 'Ver examen respondido / imprimir')) : null,
       h('h3', { class: 'sub-titulo' }, 'Writing (0–5 por criterio)'), consigna ? h('p', { class: 'small muted' }, consigna) : null, it?.redaccion ? h('div', { class: 'bs-redaccion' }, it.redaccion) : null,
       it?.redaccion ? campo('Corrige aquí sobre el texto del alumno (el original se conserva)', F.corr, { full: true }) : null,
       cajaPropuesta,
@@ -350,7 +353,7 @@ export async function renderBusiness(view, ctx) {
 
     clear(raiz,
       cabecera(`Informe de progreso · ${nombre}`, `${b.empresa || 'Empresa sin indicar'} · Inglés B2 (MCER), programa de ${b.anios} cursos · Docente: ${docente} · Coordinación: ${b.coordinacion || '—'}`,
-        h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { id = ''; guardarV('al.business', ''); pintar().catch(fallo); } }, '← Todos'),
+        h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => subcapas.atras(aLista) }, '← Todos'),
           editor ? h('button', { class: 'btn small', type: 'button', onclick: () => datos(b) }, 'Datos') : null,
           h('button', { class: 'btn small primary', type: 'button', onclick: imprimir }, 'Imprimir / PDF'))),
       h('div', { class: 'bs-tiles' }, tile('Nivel inicial', pc(ini.global), banda(ini.global)), tile('Resultado actual', pc(act.global), banda(act.global)),

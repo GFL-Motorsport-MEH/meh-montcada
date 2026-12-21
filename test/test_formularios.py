@@ -270,6 +270,14 @@ try:
         check(page.get_by_role("button", name="← PREMATRICULAS BASE").count() == 1, "desde la edición se vuelve a su plantilla")
         page.get_by_role("button", name="← PREMATRICULAS BASE").click(); page.wait_for_timeout(300)
         page.get_by_role("button", name="← Formularios").click(); page.wait_for_timeout(300)
+        # subcapas: la flecha ← del navegador vuelve a la pantalla anterior; pinchar otra vez la pestaña, a las familias
+        page.locator(".fm-card[data-form]").first.click(); page.wait_for_timeout(300)
+        check(page.get_by_role("button", name=re.compile("^← ")).count() >= 1 and page.get_by_role("button", name="+ Nuevo formulario").count() == 0, "dentro de un formulario")
+        page.go_back(); page.wait_for_timeout(400)
+        check(page.get_by_role("button", name="+ Nuevo formulario").count() == 1 and "ac_formularios" in page.url, "la flecha ← del navegador vuelve a la lista sin salir de Formularios")
+        page.locator(".fm-card[data-form]").first.click(); page.wait_for_timeout(300)
+        page.locator("nav.tabs a.tab[href='#/ac_formularios']").click(); page.wait_for_timeout(400)
+        check(page.locator(".fm-carpeta").count() >= 1, "pinchar otra vez la pestaña Formularios vuelve a las familias")
         print("7. formularios por centro, plantillas compartidas")
         vis = page.evaluate("""async () => { const api = await import('/js/academia/api.js'); const m = window.__mock.db;
           m.ac_formularios.push({ id: 'fc-mont', slug: 'camp-mont', titulo: 'Camp Montcada', centro_id: 'c-mont', plantilla: false, activo: true, campos: [], columnas: [] },

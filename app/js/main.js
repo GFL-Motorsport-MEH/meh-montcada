@@ -38,6 +38,7 @@ import './views/factcheck.js';
 import './views/notas-datos.js';
 import './views/gestoria.js';
 import './views/historial.js';
+import * as subcapas from './subcapas.js';
 
 const root = document.getElementById('app');
 const LS_CURSO = 'meh.curso';
@@ -192,6 +193,14 @@ function pintarShell() {
   cursoSel = h('select', { class: 'select-inline', 'aria-label': 'Curso', onchange: () => { state.cursoId = cursoSel.value; guardarCurso(); rutaPintada = null; pintarVista(); } },
     [...state.cursosVisibles].reverse().map((c) => h('option', { value: c.id, selected: c.id === state.cursoId }, `Curso ${c.nombre}`)));
   tabsEl = h('nav', { class: 'tabs', 'aria-label': 'Secciones' });
+  // pinchar la pestaña en la que ya estás: vuelve a su origen (sale de informes, grupos, carpetas…) y sube arriba
+  tabsEl.addEventListener('click', (e) => {
+    const a = e.target.closest('a.tab'); if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (a.getAttribute('href') !== `#/${rutaActual()}`) return;
+    e.preventDefault();
+    window.scrollTo(0, 0);
+    if (!subcapas.irAlOrigen()) pintarVista();
+  });
   subTabsEl = h('nav', { class: 'subtabs', 'aria-label': 'Ingresos', hidden: true });
   modulosEl = h('nav', { class: 'modulos', 'aria-label': 'Módulos' });
   viewEl = h('main', { id: 'view', style: 'display:flex; flex-direction:column; gap:12px' }); obsCabV?.disconnect(); obsCabV = null;
@@ -516,6 +525,7 @@ function recuperarVista(f) {
 }
 async function pintarVista() {
   const r = rutaActual();
+  subcapas.pestana(r);
   pintarTabs(r);
   document.title = `${RUTAS[r].titulo} · MIMAG English`;
   document.body.dataset.modulo = RUTAS[r].modulo;

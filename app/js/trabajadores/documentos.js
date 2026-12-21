@@ -3,6 +3,7 @@
 // Cada persona ve solo SUS documentos; quien gestiona el portal (permiso «Portal del trabajador» con alcance «todo») elige a la persona,
 // sube documentos y puede quitarlos. Los archivos están en OneDrive (od:…) o en el bucket privado; se abren con un enlace temporal.
 import { leerV, guardarV } from '../vista.js';
+import * as subcapas from '../subcapas.js';
 import { h, clear, cargando, toast, confirmar, fmtFecha } from '../ui.js';
 import * as api from './api.js';
 import { campo, sel, txt, cabecera, refrescar } from '../academia/kit.js';
@@ -60,6 +61,8 @@ export async function renderDocumentos(view, ctx) {
   let quien = leerV('trab.documentos.persona', yo.id); if (!personas.some((u) => u.id === quien)) quien = yo.id;
   let grupo = leerV('trab.documentos.grupo', ''); if (grupo && !GRUPOS.some((g) => g.k === grupo)) grupo = '';
   const cont = h('div', { class: 'tr-docs' });
+  const aGrupos = () => { grupo = ''; pintar(); };
+  subcapas.alOrigen(aGrupos); // pinchar otra vez «Documentos»: a los grupos
 
   const quitar = (d) => h('button', { class: 'tr-doc-quitar', type: 'button', title: 'Quitar del portal', 'aria-label': `Quitar ${d.titulo}`, onclick: async (e) => {
     e.stopPropagation();
@@ -121,7 +124,7 @@ export async function renderDocumentos(view, ctx) {
       const tarjeta = (g) => { const l = mios.filter((d) => d.tipo === g.k); const fs = l.map(fechaDoc).filter((f) => f.anio);
         const ult = g.k === 'nomina' ? l.filter((d) => fechaDoc(d).mes).sort((a, b) => { const fa = fechaDoc(a), fb = fechaDoc(b); return fb.anio - fa.anio || fb.mes - fa.mes; })[0] : null;
         const anios = [...new Set(fs.map((f) => f.anio))].sort();
-        return h('button', { class: 'fm-card tr-grupo', type: 'button', disabled: !l.length && !gestiona, onclick: () => { grupo = g.k; pintar(); } },
+        return h('button', { class: 'fm-card tr-grupo', type: 'button', disabled: !l.length && !gestiona, onclick: () => { grupo = g.k; subcapas.entrar(aGrupos); pintar(); } },
           h('div', { class: 'fm-card-top' }, h('span', { class: 'tr-grupo-ic' }, g.icono), h('span', { class: 'pill' + (l.length ? ' ok' : ' off') }, `${l.length} ${l.length === 1 ? 'documento' : 'documentos'}`)),
           h('strong', { class: 'fm-tit' }, g.t), h('span', { class: 'small muted' }, g.sub),
           h('div', { class: 'fm-badges' }, anios.length ? h('span', { class: 'fm-b' }, anios.length > 1 ? `${anios[0]}–${anios[anios.length - 1]}` : String(anios[0])) : null,
@@ -132,7 +135,7 @@ export async function renderDocumentos(view, ctx) {
       return;
     }
     const g = GRUPOS.find((x) => x.k === grupo); const l = mios.filter((d) => d.tipo === grupo);
-    clear(cont, h('div', { class: 'tr-docs-barra' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { grupo = ''; pintar(); } }, '← Grupos'),
+    clear(cont, h('div', { class: 'tr-docs-barra' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => subcapas.atras(aGrupos) }, '← Grupos'),
       h('h3', { class: 'sub-titulo' }, `${g.icono} ${g.t}`, h('span', { class: 'muted small' }, ` · ${nombre.replace(/^Documentos de /, '')} · ${l.length}`)), selP),
       l.length ? (grupo === 'nomina' ? calendario(l) : porAnio(l)) : h('p', { class: 'muted' }, 'No hay documentos en este grupo.'));
   }

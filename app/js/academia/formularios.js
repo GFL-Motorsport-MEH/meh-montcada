@@ -4,6 +4,7 @@
 import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO, normalizar } from '../ui.js';
 import { FORMULARIOS_URL } from '../config.js';
 import * as api from './api.js';
+import * as subcapas from '../subcapas.js';
 import { campo, area, fecha, sel, drawer, cabecera, tabla, pill, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 import { abrirEditor, slugDe } from './formeditor.js';
 import { PLANTILLAS, FAMILIAS } from './formplantillas.js';
@@ -159,7 +160,7 @@ export async function renderFormularios(vista, ctx) {
   const nuevas = (f) => (respPorForm.get(f.id) || []).filter((r) => r.estado === 'nueva' && !r.visto_at).length;
   const st = { estado: sessionStorage.getItem('ac_form_estado') ?? '', familia: sessionStorage.getItem('ac_form_fam') || '', anio: sessionStorage.getItem('ac_form_anio') || '', ver: sessionStorage.getItem('ac_form_ver') || 'agrupado' };
   let actual = forms.find((f) => f.id === sessionStorage.getItem('ac_form_abierto')) || null; // null = cuadrícula
-  const abrirForm = (f) => { actual = f; if (f) sessionStorage.setItem('ac_form_abierto', f.id); else sessionStorage.removeItem('ac_form_abierto'); pintarTodo(); };
+  const abrirForm = (f) => { paso(f, st.familia); actual = f; if (f) sessionStorage.setItem('ac_form_abierto', f.id); else sessionStorage.removeItem('ac_form_abierto'); pintarTodo(); };
 
   const enFamilia = (f) => !st.familia || st.familia === TODAS || (st.familia === SIN_FAMILIA ? !f.familia : f.familia === st.familia);
   const enAnio = (f) => !st.anio || (st.anio === SIN_FAMILIA ? !f.anio : String(f.anio) === st.anio);
@@ -169,12 +170,17 @@ export async function renderFormularios(vista, ctx) {
   const enFiltros = (f) => enFamilia(f) && (st.ver === 'agrupado' ? (f.plantilla ? (!st.anio || ediciones(f).some(enAnio)) : esSuelto(f) && enAnio(f))
     : !f.plantilla && enAnio(f) && (st.ver !== 'activos' || f.activo));
   const deTarjeta = (f) => (f.plantilla ? ediciones(f).filter(enAnio) : [f]); // formularios cuyas respuestas suma la tarjeta
+  // subcapas (familias → familia → formulario → edición): la flecha ← del navegador vuelve a la pantalla anterior; pinchar la pestaña, a las familias
+  const ponerSt = (a, fam) => { actual = a; if (a) sessionStorage.setItem('ac_form_abierto', a.id); else sessionStorage.removeItem('ac_form_abierto'); st.familia = fam; sessionStorage.setItem('ac_form_fam', fam); pintarTodo(); };
+  // cada cambio de pantalla es un paso del historial (como en un navegador); la vuelta atrás no añade pasos
+  function paso(a2, fam2) { const a = actual, fam = st.familia; if ((a?.id || '') === (a2?.id || '') && fam === fam2) return; subcapas.entrar(() => ponerSt(a, fam)); }
+  subcapas.alOrigen(() => ponerSt(null, ''));
   const guardaSt = (k, ses) => (e) => { st[k] = e.target.value; sessionStorage.setItem(ses, st[k]); pintarTodo(); };
 
   function pintarTodo() { if (!actual) { if (st.familia) pintarRejilla(); else pintarFamilias(); } else if (actual.plantilla) pintarPlantilla(); else pintarRespuestas(); }
 
   // --- familias (primer nivel) ---
-  const irFamilia = (fam) => { st.familia = fam; sessionStorage.setItem('ac_form_fam', fam); pintarTodo(); };
+  const irFamilia = (fam) => { paso(actual, fam); st.familia = fam; sessionStorage.setItem('ac_form_fam', fam); pintarTodo(); };
   function pintarFamilias() {
     const de = (fam) => forms.filter((f) => (fam === TODAS ? true : fam === SIN_FAMILIA ? !f.familia : f.familia === fam));
     const nombres = [...new Set([...FAMILIAS, ...forms.map((f) => f.familia).filter(Boolean)])].filter((x) => de(x).length);

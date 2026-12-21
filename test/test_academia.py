@@ -1761,7 +1761,17 @@ try:
         page.screenshot(path=str(SHOTS / "tr_documentos_nominas.png"), full_page=True)
         page.get_by_role("button", name="← Grupos").click(); page.locator(".tr-grupos .fm-card", has_text="Contratos").click(); page.wait_for_timeout(300)
         check(page.locator(".tr-anio h4").first.inner_text().startswith("2025") and page.locator(".tr-doc").count() == 1, "Contratos por año")
-        page.get_by_role("button", name="← Grupos").click()
+        page.get_by_role("button", name="← Grupos").click(); page.wait_for_timeout(200)
+        # subcapas: la flecha ← del navegador vuelve a los grupos (sin salir de la pestaña) y pinchar la pestaña otra vez, también
+        page.locator(".tr-grupos .fm-card", has_text="Contratos").click(); page.wait_for_timeout(300)
+        check(page.locator(".tr-grupos").count() == 0, "dentro de un grupo")
+        page.go_back(); page.wait_for_timeout(400)
+        check(page.locator(".tr-grupos .fm-card").count() == 4 and "tr_documentos" in page.url, "la flecha ← del navegador vuelve a los grupos sin cambiar de pestaña")
+        page.locator(".tr-grupos .fm-card", has_text="Contratos").click(); page.wait_for_timeout(300)
+        page.locator("nav.tabs a.tab[href='#/tr_documentos']").click(); page.wait_for_timeout(500)
+        check(page.locator(".tr-grupos .fm-card").count() == 4, "pinchar otra vez la pestaña vuelve a su origen")
+        page.go_back(); page.wait_for_timeout(500)
+        check("tr_documentos" not in page.url, "y la flecha ← ya va a la pestaña anterior (no a la subcapa)")
         # Horarios › Por profesora: el 1to1 sale aparte y no cuenta en el contrato
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_horarios"); page.get_by_role("tab", name="Por profesora").click(); page.wait_for_timeout(800)

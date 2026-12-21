@@ -9,6 +9,7 @@ import { supabase } from '../db.js';
 import * as od from '../onedrive.js';
 import * as api from './api.js';
 import { cabecera } from './kit.js';
+import * as subcapas from '../subcapas.js';
 
 // carpetas principales: icono y color (por nombre; las que no estén aquí cogen un color de la paleta)
 const PRINCIPALES = [
@@ -57,7 +58,10 @@ export async function renderProgramaciones(view, ctx) {
   const btnVista = (v, ico, t) => h('button', { type: 'button', class: 'btn small' + (S.vista === v ? ' primary' : ''), title: t, 'aria-label': t, onclick: () => { S.vista = v; guardarV('prog.vista', v); barra(); pintar(); } }, ico);
   const barraEl = h('div', { class: 'prog-barra' });
 
-  const ir = (migas) => { S.migas = migas; S.q = ''; buscador.value = ''; guardarV('prog.migas', migas); barra(); pintar(); };
+  const irSin = (migas) => { S.migas = migas; S.q = ''; buscador.value = ''; guardarV('prog.migas', migas); barra(); pintar(); };
+  // como un explorador de archivos: cada carpeta abierta es un paso del historial (flecha ← del navegador = carpeta anterior)
+  const ir = (migas) => { const antes = S.migas; if (JSON.stringify(antes) !== JSON.stringify(migas)) subcapas.entrar(() => irSin(antes)); irSin(migas); };
+  subcapas.alOrigen(() => irSin(migasIni())); // pinchar otra vez «Programaciones»: a la carpeta inicial
   const abrirCarpeta = (it) => ir([...S.migas, { id: it.id, nombre: it.nombre }]);
   async function abrirPorId(id, nombre) {
     estadoTxt.textContent = 'Abriendo carpeta…';
@@ -200,7 +204,7 @@ export async function renderProgramaciones(view, ctx) {
       clear(zona, ...partes);
       estadoTxt.textContent = raiz ? '' : `${carp.length} carpeta${carp.length === 1 ? '' : 's'} · ${arch.length} archivo${arch.length === 1 ? '' : 's'}`;
     } catch (ex) {
-      if (S.migas.length > 1 && /no está en Programaciones|no es una carpeta|404/i.test(ex.message)) { toast('Esa carpeta ya no existe en OneDrive; vuelvo al inicio.', 'error'); ir(migasIni()); return; }
+      if (S.migas.length > 1 && /no está en Programaciones|no es una carpeta|404/i.test(ex.message)) { toast('Esa carpeta ya no existe en OneDrive; vuelvo al inicio.', 'error'); irSin(migasIni()); return; }
       clear(zona, h('div', { class: 'card prog-error' }, h('strong', {}, '⚠ No se puede leer OneDrive. '), ex.message,
         h('div', { class: 'small muted' }, 'Si dice que no está conectado, un administrador tiene que conectarlo en Configuración › OneDrive.'),
         h('button', { type: 'button', class: 'btn small', onclick: () => pintar(true) }, '↻ Reintentar')));
