@@ -191,6 +191,24 @@ export function createClient() {
     },
     async rpc(fn, args) {
       window.__mock.calls.push({ rpc: fn, args });
+      // Gastos ↔ formularios (0202): el servidor aplica la privacidad; aquí se imita (window.__mock.propietario, por defecto sí)
+      const esProp = () => window.__mock.propietario !== false;
+      const esNom = (t) => /^n[oó]mina/i.test(String(t || ''));
+      if (fn === 'es_propietario') return { data: esProp(), error: null };
+      if (fn === 'form_buscar_gastos') {
+        const t = String(args.p_texto || '').toLowerCase(), imp = args.p_importe;
+        const tx = (g) => !t || [g.empresa, g.concepto, g.factura_nr].some((v) => String(v || '').toLowerCase().includes(t));
+        const l = (db.gastos || []).filter((g) => esProp() ? (tx(g) && (imp == null || Math.abs(Number(g.cantidad) - imp) < 0.005)) : (imp != null && imp !== 0 && Math.abs(Number(g.cantidad) - imp) < 0.005 && !esNom(g.tipo) && tx(g)));
+        return { data: (esProp() && !t && imp == null) ? [] : l.slice(0, 15), error: null };
+      }
+      if (fn === 'form_gastos_enlazados_seguro') {
+        const out = (db.ac_formulario_gastos || []).filter((x) => x.formulario_id === args.p_formulario && x.gasto_id).map((x) => {
+          const g = (db.gastos || []).find((y) => y.id === x.gasto_id); if (!g) return null;
+          const vis = esProp() || !esNom(g.tipo) || x.creado_por_propietario;
+          return vis ? { linea_id: x.id, gasto_id: g.id, visible: true, empresa: g.empresa, concepto: g.concepto, cantidad: g.cantidad, fecha_factura: g.fecha_factura, factura_nr: g.factura_nr, link_factura: g.link_factura } : { linea_id: x.id, gasto_id: g.id, visible: false };
+        }).filter(Boolean);
+        return { data: out, error: null };
+      }
       if (fn === 'ac_cambiar_iban') {
         const al = db.ac_alumnos.find((x) => x.id === args.p_alumno); if (!al) return { data: null, error: null };
         const T = (t) => (db[t] = db[t] || []);

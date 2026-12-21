@@ -381,19 +381,21 @@ export const tareasGrupos = () => memo('tareas_grupos', () => all('ac_tareas_gru
 export const reunionPlantilla = () => memo('reunion_plantilla', () => all('ac_reunion_plantilla'));
 // gastos de los formularios (0183) y búsqueda de gastos ya registrados en Gastos para enlazarlos
 export const formGastos = () => memo('formgastos', () => all('ac_formulario_gastos'));
-// gastos de Gastos enlazados desde otros sitios (p. ej. los gastos de un formulario): concepto y factura para enseñarlos y abrirlos
-export async function gastosPorIds(ids) {
-  ids = [...new Set((ids || []).filter(Boolean))];
-  if (!ids.length) return [];
-  const { data, error } = await supabase.from('gastos').select('id, empresa, concepto, cantidad, fecha_factura, factura_nr, link_factura').in('id', ids);
+// Gastos ↔ formularios (0202): todo pasa por funciones del servidor que aplican la privacidad.
+//   El propietario (Gustavo) busca libremente. Los demás solo ven gastos con el MISMO importe y nunca nóminas.
+//   Los datos de una nómina enlazada solo salen si la enlazó el propietario.
+// sin caché: si alguien cierra sesión y entra otra persona en la misma pestaña, no debe heredar la respuesta
+export const esPropietario = () => supabase.rpc('es_propietario').then(({ data }) => data === true, () => false);
+export async function buscarGastos(texto, importe) {
+  const t = String(texto || '').trim();
+  const imp = importe === '' || importe === null || importe === undefined || Number.isNaN(Number(importe)) ? null : Number(importe);
+  if (t.length < 2 && imp === null) return [];
+  const { data, error } = await supabase.rpc('form_buscar_gastos', { p_texto: t || null, p_importe: imp });
   if (error) throw new Error(traducirError(error));
   return data || [];
 }
-export async function buscarGastos(texto) {
-  const t = String(texto || '').trim().replace(/[%,()]/g, ' ');
-  if (t.length < 2) return [];
-  const { data, error } = await supabase.from('gastos').select('id, empresa, concepto, cantidad, fecha_factura, factura_nr, link_factura')
-    .or(`empresa.ilike.%${t}%,concepto.ilike.%${t}%,factura_nr.ilike.%${t}%`).order('fecha_factura', { ascending: false }).limit(15);
+export async function gastosEnlazadosForm(formularioId) {
+  const { data, error } = await supabase.rpc('form_gastos_enlazados_seguro', { p_formulario: formularioId });
   if (error) throw new Error(traducirError(error));
   return data || [];
 }

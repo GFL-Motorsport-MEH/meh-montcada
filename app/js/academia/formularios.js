@@ -342,18 +342,18 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
   const d = drawer({ titulo: `🧾 Gastos · ${form.titulo}`, ancho: 720, onCerrar: () => alCambiar() });
   const mios = () => gastos.filter((g) => g.formulario_id === form.id).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')) || String(a.created_at).localeCompare(String(b.created_at)));
   let enlace = null; // gasto de Gastos elegido para enlazar
-  const vinc = new Map(); // gasto_id -> gasto de Gastos (concepto, nº de factura y enlace a la factura)
+  const vinc = new Map(); // id de la línea -> gasto de Gastos enlazado (concepto, nº de factura, enlace) o { visible: false }
+  let prop = false; // ¿propietario? (busca libremente; los demás, solo mismo importe y sin nóminas: lo decide el servidor)
   async function cargarVinc() {
-    const faltan = mios().map((g) => g.gasto_id).filter((id) => id && !vinc.has(id));
-    if (!faltan.length) return;
-    try { (await api.gastosPorIds(faltan)).forEach((x) => vinc.set(x.id, x)); faltan.forEach((id) => { if (!vinc.has(id)) vinc.set(id, null); }); pintar(); } catch { /* sin permiso para ver Gastos: se queda solo el 🔗 */ }
+    if (!mios().some((g) => g.gasto_id && !vinc.has(g.id))) return;
+    try { (await api.gastosEnlazadosForm(form.id)).forEach((x) => vinc.set(x.linea_id, x)); mios().forEach((g) => { if (g.gasto_id && !vinc.has(g.id)) vinc.set(g.id, null); }); pintar(); } catch { mios().forEach((g) => { if (g.gasto_id && !vinc.has(g.id)) vinc.set(g.id, null); }); pintar(); }
   }
   // línea bajo el concepto: de qué gasto de Gastos sale, con su concepto, y botón para abrir la factura
   function lineaVinc(g) {
     if (!g.gasto_id) return null;
-    const x = vinc.get(g.gasto_id);
+    const x = vinc.get(g.id);
     if (x === undefined) return h('div', { class: 'fm-gvinc muted' }, '🔗 Enlazado con Gastos…');
-    if (x === null) return h('div', { class: 'fm-gvinc muted' }, '🔗 Enlazado con un gasto de Gastos');
+    if (x === null || x.visible === false) return h('div', { class: 'fm-gvinc muted' }, '🔗 Enlazado con un gasto de Gastos');
     const link = String(x.link_factura || '').trim();
     return h('div', { class: 'fm-gvinc' },
       h('span', { class: 'fm-gvinc-txt', title: [x.empresa, x.concepto, x.factura_nr ? `Fra. ${x.factura_nr}` : '', x.fecha_factura ? fmtFecha(x.fecha_factura) : ''].filter(Boolean).join(' · ') },
@@ -366,22 +366,31 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
   const fFecha = h('input', { type: 'date', value: hoyISO(), 'aria-label': 'Fecha del gasto' });
   const fImp = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00 €', 'aria-label': 'Importe del gasto' });
   const fBus = h('input', { type: 'search', placeholder: '🔎 O busca un gasto ya registrado en Gastos (empresa, concepto, nº factura)', 'aria-label': 'Buscar en Gastos' });
+  const ayudaBus = h('p', { class: 'small muted fm-gayuda' });
+  api.esPropietario().then((p) => { prop = p; if (!p) { fBus.placeholder = '🔎 Busca su factura en Gastos (escribe antes el importe)'; ayudaBus.textContent = 'Solo salen las facturas de Gastos con el mismo importe que escribas.'; } });
   const resBus = h('div', { class: 'fm-gbus' });
   const chipEnlace = h('div');
   let tBus = null;
-  fBus.addEventListener('input', () => { clearTimeout(tBus); tBus = setTimeout(async () => {
-    try { const l = await api.buscarGastos(fBus.value);
+  const buscar = () => { clearTimeout(tBus); tBus = setTimeout(async () => {
+    const imp = fImp.value.trim() === '' ? null : num(fImp.value);
+    if (!prop && !imp) { clear(resBus, fBus.value.trim() ? h('p', { class: 'small muted' }, 'Escribe primero el importe del gasto: solo salen las facturas con ese mismo importe.') : null); return; }
+    if (!prop && !fBus.value.trim() && document.activeElement !== fBus) return; // con solo el importe, se busca al usar el buscador
+    try { const l = await api.buscarGastos(fBus.value, prop && fBus.value.trim().length >= 2 ? null : imp);
       clear(resBus, l.length ? l.map((g) => h('button', { type: 'button', class: 'fm-gres', onclick: () => {
         enlace = g; fConcepto.value = [g.concepto, g.factura_nr ? `(fra. ${g.factura_nr})` : ''].filter(Boolean).join(' ') || g.empresa || 'Gasto'; fProv.value = g.empresa || ''; fFecha.value = g.fecha_factura || fFecha.value; fImp.value = num(g.cantidad);
         clear(resBus); fBus.value = ''; clear(chipEnlace, h('span', { class: 'pill ok' }, `🔗 Enlazado con Gastos: ${g.empresa || ''} ${euros(num(g.cantidad))}`), h('button', { class: 'btn ghost small', type: 'button', onclick: () => { enlace = null; clear(chipEnlace); } }, 'Quitar enlace')); } },
-        h('strong', {}, g.empresa || '—'), ` · ${g.concepto || ''}`, h('span', { class: 'muted' }, ` · ${g.fecha_factura ? fmtFecha(g.fecha_factura) : ''} · ${euros(num(g.cantidad))}`))) : (fBus.value.trim().length > 1 ? h('p', { class: 'small muted' }, 'No hay gastos con ese texto (o no tienes permiso para ver Gastos).') : null));
+        h('strong', {}, g.empresa || '—'), ` · ${g.concepto || ''}`, h('span', { class: 'muted' }, ` · ${g.fecha_factura ? fmtFecha(g.fecha_factura) : ''} · ${euros(num(g.cantidad))}`))) : h('p', { class: 'small muted' }, prop ? 'No hay gastos con ese texto.' : 'No hay ninguna factura en Gastos con ese importe.'));
     } catch (ex) { clear(resBus, h('p', { class: 'small muted' }, 'No se puede buscar en Gastos: ' + ex.message)); }
-  }, 300); });
+  }, 300); };
+  fBus.addEventListener('input', buscar);
+  fBus.addEventListener('focus', () => { if (!prop) buscar(); });
+  // si cambias el importe después de elegir la factura, el enlace se quita (solo se enlaza con el mismo importe)
+  fImp.addEventListener('input', () => { if (enlace && !prop && Math.abs(num(fImp.value) - num(enlace.cantidad)) >= 0.005) { enlace = null; clear(chipEnlace); toast('Has cambiado el importe: se quita el enlace con la factura.'); } });
   async function anadir() {
     if (!fConcepto.value.trim() || fImp.value === '') { toast('Pon el concepto y el importe.', 'error'); return; }
     try {
       const n = await api.ins('ac_formulario_gastos', { formulario_id: form.id, concepto: fConcepto.value.trim(), proveedor: fProv.value.trim() || null, fecha: fFecha.value || null, importe: num(fImp.value), gasto_id: enlace?.id || null });
-      if (enlace) vinc.set(enlace.id, enlace);
+      if (enlace) vinc.set(n.id, { ...enlace, visible: true });
       gastos.push(n); fConcepto.value = ''; fProv.value = ''; fImp.value = ''; enlace = null; clear(chipEnlace); toast('Gasto añadido'); pintar(); fConcepto.focus();
     } catch (ex) { toast(ex.message, 'error'); }
   }
@@ -407,7 +416,7 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
   d.cuerpo.append(
     h('p', { class: 'small muted' }, 'Lo que ha costado esta actividad (material, monitores, comida…). Sale en la tarjeta del formulario, en su plantilla y en el balance (cobrado − gastos). Si el gasto ya está en Gastos, búscalo y quedará enlazado: no se cuenta dos veces en la contabilidad.'),
     lista,
-    editor ? h('div', { class: 'fm-gnuevo' }, h('h3', { class: 'sub-titulo' }, '＋ Añadir gasto'), fBus, resBus, chipEnlace,
+    editor ? h('div', { class: 'fm-gnuevo' }, h('h3', { class: 'sub-titulo' }, '＋ Añadir gasto'), fBus, ayudaBus, resBus, chipEnlace,
       h('div', { class: 'fm-gform' }, fConcepto, fProv, fFecha, fImp), h('button', { class: 'btn primary', type: 'button', onclick: anadir }, 'Añadir gasto')) : null);
   fImp.setAttribute('enterkeyhint', 'done'); fImp.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });
 }
