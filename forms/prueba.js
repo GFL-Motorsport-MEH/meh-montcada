@@ -60,6 +60,7 @@ function pintar(d) {
   });
   tarjeta.replaceChildren(el('div', { class: 'pr' },
     el('h1', { text: d.titulo }), el('p', { class: 'sub', text: `Hello ${d.nombre}! You have about 60 minutes. Do not use dictionaries or translators.` }),
+    el('p', { text: 'Welcome to your My English House assessment. This test follows the Common European Framework of Reference for Languages (CEFR) and helps us understand what you can already do in English, so that we can plan your next steps. It is not a pass or fail exam: just answer as naturally as you can. It has four parts, and your teacher will do the speaking part with you.' }),
     el('h2', { text: 'Part 1 · Use of English' }), ...preguntas(d.uoe),
     el('h2', { text: 'Part 2 · Reading' }), el('h3', { text: d.read.titulo }), ...d.read.texto.map((p) => el('p', { text: p })), ...preguntas(d.read.preguntas),
     el('h2', { text: 'Part 3 · Listening' }), el('p', { class: 'sub', text: 'You can hear each recording twice.' }), ...d.listen.flatMap(audio),
