@@ -278,6 +278,21 @@ try:
         page.locator(".fm-card[data-form]").first.click(); page.wait_for_timeout(300)
         page.locator("nav.tabs a.tab[href='#/ac_formularios']").click(); page.wait_for_timeout(400)
         check(page.locator(".fm-carpeta").count() >= 1, "pinchar otra vez la pestaña Formularios vuelve a las familias")
+        # cambiar el nombre de una carpeta (solo el nombre: los formularios no se mueven) y de una plantilla
+        antes = sorted((x["slug"], x.get("familia")) for x in db("ac_formularios"))
+        page.get_by_role("button", name="✎ Cambiar nombres").click(); page.wait_for_timeout(200)
+        page.locator(".drawer").last.locator(".field", has_text="Camps").locator("input").fill("Campamentos")
+        page.locator(".drawer").last.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(500)
+        check(page.locator(".fm-carpeta", has_text="Campamentos").count() == 1 and page.locator(".fm-carpeta[data-familia='Camps']").count() == 1, "la carpeta se ve con el nombre nuevo")
+        check(sorted((x["slug"], x.get("familia")) for x in db("ac_formularios")) == antes and [x["nombre"] for x in db("ac_form_familias") if x["clave"] == "Camps"] == ["Campamentos"], "los formularios siguen en su carpeta (no se toca ninguno)")
+        page.locator(".fm-carpeta[data-familia='*']").click(); page.wait_for_timeout(300)
+        slug_pl = page.locator(".fm-card.plantilla").first.get_attribute("data-form")
+        page.locator(".fm-card.plantilla").first.click(); page.wait_for_timeout(300)
+        page.get_by_role("button", name="✎ Cambiar nombre").click(); page.wait_for_timeout(200)
+        page.locator(".drawer").last.locator("input").first.fill("Campamento (base)")
+        page.locator(".drawer").last.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(500)
+        check([x["titulo"] for x in db("ac_formularios") if x["slug"] == slug_pl] == ["Campamento (base)"] and page.locator("h2, h1", has_text="Campamento (base)").count() >= 1, "la plantilla cambia de nombre")
+        page.locator("nav.tabs a.tab[href='#/ac_formularios']").click(); page.wait_for_timeout(300)
         print("7. formularios por centro, plantillas compartidas")
         vis = page.evaluate("""async () => { const api = await import('/js/academia/api.js'); const m = window.__mock.db;
           m.ac_formularios.push({ id: 'fc-mont', slug: 'camp-mont', titulo: 'Camp Montcada', centro_id: 'c-mont', plantilla: false, activo: true, campos: [], columnas: [] },

@@ -7,7 +7,7 @@ import * as api from './api.js';
 import * as subcapas from '../subcapas.js';
 import { campo, area, fecha, sel, drawer, cabecera, tabla, pill, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 import { abrirEditor, slugDe } from './formeditor.js';
-import { PLANTILLAS, FAMILIAS } from './formplantillas.js';
+import { PLANTILLAS, FAMILIAS, nomFam, cargarFamilias, renombrarFamilia } from './formplantillas.js';
 import { corrige, tieneCorrecta } from './formrender.js';
 
 const ABREV = { Lunes: 'Lun', Martes: 'Mar', 'Miércoles': 'Mié', Jueves: 'Jue', Viernes: 'Vie', 'Sábado': 'Sáb', Domingo: 'Dom' };
@@ -24,11 +24,11 @@ export function duplicarBase(f) {
 }
 // estadísticas por familia y año: ediciones, respuestas, estado y nota media (útil para comparar un año con otro)
 function estadisticas(forms, respPorForm, { familia }) {
-  const d = drawer({ titulo: `Estadísticas${FAMILIAS.includes(familia) ? ' · ' + familia : ''}`, ancho: 760 });
+  const d = drawer({ titulo: `Estadísticas${FAMILIAS.includes(familia) ? ' · ' + nomFam(familia) : ''}`, ancho: 760 });
   const grupos = new Map();
   for (const f of forms.filter((x) => !x.plantilla)) {
     const k = `${f.familia || 'Sin familia'}|${f.anio || ''}`;
-    const g = grupos.get(k) || { fam: f.familia || 'Sin familia', anio: f.anio || null, forms: 0, resp: 0, proc: 0, desc: 0, nuevas: 0, pts: 0, max: 0, tests: 0 };
+    const g = grupos.get(k) || { fam: nomFam(f.familia) || 'Sin familia', anio: f.anio || null, forms: 0, resp: 0, proc: 0, desc: 0, nuevas: 0, pts: 0, max: 0, tests: 0 };
     g.forms++;
     for (const r of respPorForm.get(f.id) || []) { g.resp++; if (r.estado === 'procesada') g.proc++; else if (r.estado === 'descartada') g.desc++; else g.nuevas++; if (r.puntuacion_max) { g.pts += r.puntuacion / r.puntuacion_max; g.tests++; } }
     grupos.set(k, g);
@@ -143,7 +143,7 @@ export async function renderFormularios(vista, ctx) {
   const view = h('div'); clear(vista, view);
   clear(view, cargando());
   const curso = ctx.cursoActual();
-  const [forms, alumnos, profes] = await Promise.all([api.formularios(), api.alumnos(), api.profesoras()]);
+  const [forms, alumnos, profes] = await Promise.all([api.formularios(), api.alumnos(), api.profesoras(), cargarFamilias()]);
   const editor = ctx.edita('ac_formularios');
   const recargar = () => { api.invalidar(); refrescar(); };
   const volver = (guardado) => { if (guardado) api.invalidar(); refrescar(); };
@@ -192,8 +192,9 @@ export async function renderFormularios(vista, ctx) {
           h('span', { class: 'fm-b' }, `${fs.length} ${fs.length === 1 ? 'formulario' : 'formularios'}`), h('span', { class: 'fm-b' }, `${activos} ${activos === 1 ? 'activo' : 'activos'}`)));
     };
     clear(view, cabecera('Formularios', 'Elige una familia',
-      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: '' }) }, '+ Nuevo formulario') : null),
-      h('div', { class: 'fm-rejilla' }, nombres.map((x) => tarjeta(x, x)), de(SIN_FAMILIA).length ? tarjeta(SIN_FAMILIA, 'Sin familia') : null, tarjeta(TODAS, 'Todos los formularios')));
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: '' }) }, '+ Nuevo formulario') : null,
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => renombrarCarpetas(FAMILIAS.filter((x) => nombres.includes(x)), recargar) }, '✎ Cambiar nombres') : null),
+      h('div', { class: 'fm-rejilla' }, nombres.map((x) => tarjeta(x, nomFam(x))), de(SIN_FAMILIA).length ? tarjeta(SIN_FAMILIA, 'Sin familia') : null, tarjeta(TODAS, 'Todos los formularios')));
   }
 
   // --- cuadrícula ---
@@ -201,7 +202,7 @@ export async function renderFormularios(vista, ctx) {
     const cuentaFam = (fam) => forms.filter((f) => (fam === SIN_FAMILIA ? !f.familia : f.familia === fam)).length;
     const anios = [...new Set(forms.map((f) => f.anio).filter(Boolean))].sort((a, b) => b - a);
     const cuentaAnio = (a) => forms.filter((f) => (a === SIN_FAMILIA ? !f.anio : String(f.anio) === String(a))).length;
-    const selFamilia = sel([[TODAS, `Todas las familias (${forms.length})`], ...FAMILIAS.map((x) => [x, `${x} (${cuentaFam(x)})`]), ...(forms.some((f) => !f.familia) ? [[SIN_FAMILIA, `Sin familia (${cuentaFam(SIN_FAMILIA)})`]] : [])], st.familia, { onchange: guardaSt('familia', 'ac_form_fam'), 'aria-label': 'Familia' });
+    const selFamilia = sel([[TODAS, `Todas las familias (${forms.length})`], ...FAMILIAS.map((x) => [x, `${nomFam(x)} (${cuentaFam(x)})`]), ...(forms.some((f) => !f.familia) ? [[SIN_FAMILIA, `Sin familia (${cuentaFam(SIN_FAMILIA)})`]] : [])], st.familia, { onchange: guardaSt('familia', 'ac_form_fam'), 'aria-label': 'Familia' });
     const selAnio = sel([['', 'Todos los años'], ...anios.map((a) => [String(a), `${a} (${cuentaAnio(a)})`]), ...(forms.some((f) => !f.anio) && anios.length ? [[SIN_FAMILIA, `Sin año (${cuentaAnio(SIN_FAMILIA)})`]] : [])], st.anio, { onchange: guardaSt('anio', 'ac_form_anio'), 'aria-label': 'Año' });
     const selVer = sel([['agrupado', 'Plantillas con sus ediciones'], ['ediciones', 'Todas las ediciones'], ['activos', 'Solo los activos']], st.ver, { onchange: guardaSt('ver', 'ac_form_ver'), 'aria-label': 'Qué ver' });
     const nuevasT = (f) => deTarjeta(f).reduce((t, x) => t + nuevas(x), 0);
@@ -212,7 +213,7 @@ export async function renderFormularios(vista, ctx) {
       const tp = tps.length ? { previsto: tps.reduce((t, x) => t + x.previsto, 0), cobrado: tps.some((x) => x.cobrado !== null) ? tps.reduce((t, x) => t + (x.cobrado || 0), 0) : null, pagados: tps.reduce((t, x) => t + (x.pagados || 0), 0), total: tps.reduce((t, x) => t + x.total, 0) } : null;
       const activa = f.plantilla && eds.some((x) => x.activo);
       return h('button', { class: 'fm-card' + (f.plantilla ? ' plantilla' : '') + (n ? ' hay-nuevas' : ''), type: 'button', 'data-form': f.slug, onclick: () => abrirForm(f) },
-        h('div', { class: 'fm-card-top' }, h('span', { class: 'fm-fam' }, [f.familia || 'Sin familia', f.anio].filter(Boolean).join(' · ')),
+        h('div', { class: 'fm-card-top' }, h('span', { class: 'fm-fam' }, [nomFam(f.familia) || 'Sin familia', f.anio].filter(Boolean).join(' · ')),
           f.plantilla ? h('span', { class: 'pill' + (activa ? ' ok' : '') }, `${eds.length} ${eds.length === 1 ? 'edición' : 'ediciones'}${activa ? ' · activa' : ''}`) : (f.activo ? h('span', { class: 'pill ok' }, 'Activo') : h('span', { class: 'pill off' }, 'Desactivado'))),
         h('strong', { class: 'fm-tit' }, f.titulo),
         h('div', { class: 'fm-badges' },
@@ -226,6 +227,7 @@ export async function renderFormularios(vista, ctx) {
     clear(view, cabecera('Formularios', st.ver === 'agrupado' ? 'Pulsa una plantilla para ver todas sus ediciones (por fecha) y luego sus respuestas' : 'Pulsa un formulario para ver sus respuestas',
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => nuevoDesdePlantilla(view, forms.filter((f) => f.plantilla), { ctx, volver, familia: FAMILIAS.includes(st.familia) ? st.familia : '' }) }, '+ Nuevo formulario') : null,
       h('button', { class: 'btn small', type: 'button', onclick: () => irFamilia('') }, '← Familias'),
+      editor && FAMILIAS.includes(st.familia) ? h('button', { class: 'btn small', type: 'button', onclick: () => renombrarCarpetas([st.familia], recargar) }, '✎ Cambiar nombre de la carpeta') : null,
       h('button', { class: 'btn small', type: 'button', onclick: () => estadisticas(forms.filter(enFiltros), respPorForm, { familia: st.familia }) }, 'Estadísticas')),
       h('div', { class: 'filters filters-3' }, selFamilia, selAnio, selVer),
       vis.length ? h('div', { class: 'fm-rejilla' }, vis.map(tarjeta)) : h('p', { class: 'muted' }, forms.length ? 'No hay formularios con estos filtros.' : 'Crea el primer formulario con «+ Nuevo formulario».'));
@@ -276,7 +278,7 @@ export async function renderFormularios(vista, ctx) {
     }
     const selEstado = sel([['', 'Todas'], ['nueva', 'Nuevas'], ['procesada', 'Procesadas'], ['descartada', 'Descartadas']], st.estado, { onchange: (e) => { st.estado = e.target.value; sessionStorage.setItem('ac_form_estado', st.estado); pintar(); }, 'aria-label': 'Estado' });
     const copiar = async () => { if (f.plantilla) { toast('Es una plantilla: no tiene enlace público. Crea un formulario a partir de ella.', 'error'); return; } const u = urlFormulario(f); try { await navigator.clipboard.writeText(u); toast('Enlace copiado: ' + u); } catch { window.prompt('Copia este enlace:', u); } };
-    clear(view, cabecera(f.titulo, [f.familia, f.anio, f.plantilla ? 'plantilla' : (f.activo ? 'activo' : 'desactivado')].filter(Boolean).join(' · '),
+    clear(view, cabecera(f.titulo, [nomFam(f.familia), f.anio, f.plantilla ? 'plantilla' : (f.activo ? 'activo' : 'desactivado')].filter(Boolean).join(' · '),
       (() => { const pl = forms.find((x) => x.id === f.plantilla_id && x.plantilla); return h('button', { class: 'btn small', type: 'button', onclick: () => abrirForm(st.ver === 'agrupado' && pl ? pl : null) }, st.ver === 'agrupado' && pl ? `← ${pl.titulo}` : '← Formularios'); })(),
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: f, base: f, ctx, volver }) }, 'Editar formulario') : null,
       h('button', { class: 'btn small', type: 'button', onclick: () => elegirVisibles(f, { editor, alCambiar: pintar }) }, 'Qué columnas ver'),
@@ -294,10 +296,11 @@ export async function renderFormularios(vista, ctx) {
     const fechaResp = (x, fn) => { const l = (respPorForm.get(x.id) || []).map((r) => r.created_at).sort(); return l.length ? fmtFecha((fn === 'max' ? l[l.length - 1] : l[0]).slice(0, 10)) : '—'; };
     const ultima = (x) => { const l = (respPorForm.get(x.id) || []).map((r) => r.created_at).sort(); return l[l.length - 1] || x.created_at || ''; };
     const eds = ediciones(pl).filter(enAnio).sort((a, b) => (b.anio || 0) - (a.anio || 0) || ultima(b).localeCompare(ultima(a)));
-    clear(view, cabecera(pl.titulo, ['Plantilla', pl.familia].filter(Boolean).join(' · ') + ` · ${eds.length} ${eds.length === 1 ? 'edición' : 'ediciones'}`,
+    clear(view, cabecera(pl.titulo, ['Plantilla', nomFam(pl.familia)].filter(Boolean).join(' · ') + ` · ${eds.length} ${eds.length === 1 ? 'edición' : 'ediciones'}`,
       h('button', { class: 'btn small', type: 'button', onclick: () => abrirForm(null) }, '← Formularios'),
       editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: null, base: duplicarBase(pl), ctx, volver }) }, '+ Nueva edición') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirEditor(document.getElementById('view') || view, { existente: pl, base: pl, ctx, volver }) }, 'Editar plantilla') : null,
+      editor ? h('button', { class: 'btn small', type: 'button', onclick: () => renombrarPlantilla(pl, recargar) }, '✎ Cambiar nombre') : null,
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => editarColumnas(pl, { recargar }) }, 'Columnas de la plantilla') : null),
       h('p', { class: 'small muted' }, 'Cada edición es un formulario propio (con su enlace y sus respuestas) hecho a partir de esta plantilla. Pulsa una para ver sus respuestas y sus gastos.'),
       eds.length ? h('div', { class: 'fm-resumen fm-resumen-pl' }, h('span', {}, `💶 Ingresos ${euros(ingresosDe(eds))}`), h('span', {}, `🧾 Gastos ${euros(totalGastos(eds.map((x) => x.id)))}`),
@@ -467,6 +470,32 @@ function abrir(r, { form, alumnos, profes, curso, recargar, editor }) {
 // ---------- crear / editar la definición: editor visual (formeditor.js) ----------
 const EN_BLANCO = { titulo: '', slug: '', familia: '', tipo: 'generico', activo: true, plantilla: false, campos: [], columnas: [] };
 const resumenPlantilla = (p) => `${p.campos.filter((c) => !['info', 'imagen', 'seccion'].includes(c.tipo)).length} preguntas${p.campos.some((c) => c.tipo === 'seccion') ? ' · varias páginas' : ''}${p.campos.some(tieneCorrecta) ? ' · con corrección' : ''}`;
+// cambiar el nombre de las carpetas: solo cambia el nombre que se ve; los formularios siguen en su carpeta (la clave no cambia)
+function renombrarCarpetas(claves, recargar) {
+  const d = drawer({ titulo: claves.length === 1 ? 'Cambiar el nombre de la carpeta' : 'Cambiar el nombre de las carpetas', ancho: 480 });
+  const inps = claves.map((k) => [k, h('input', { type: 'text', value: nomFam(k), maxlength: 60 })]);
+  d.cuerpo.append(h('p', { class: 'muted small' }, 'Los formularios no se mueven: siguen en su carpeta con el nombre nuevo.'),
+    ...inps.map(([k, inp]) => campo(k === nomFam(k) ? k : `${nomFam(k)} (antes ${k})`, inp, { full: true })));
+  d.pie.append(h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cancelar'), guardarBoton('Guardar', async () => { try {
+    const cambios = inps.map(([k, inp]) => [k, inp.value.trim()]).filter(([k, n]) => n !== nomFam(k));
+    if (cambios.some(([, n]) => !n)) throw new Error('El nombre no puede quedar vacío');
+    for (const [k, n] of cambios) await renombrarFamilia(k, n);
+    toast(cambios.length ? 'Nombre cambiado' : 'Sin cambios'); d.cerrar(); recargar();
+  } catch (ex) { toast(ex.message, 'error'); } }));
+}
+
+// cambiar solo el nombre de la plantilla (el formulario base); sus ediciones conservan el suyo, las nuevas lo copian
+function renombrarPlantilla(pl, recargar) {
+  const d = drawer({ titulo: 'Cambiar el nombre de la plantilla', ancho: 480 });
+  const inp = h('input', { type: 'text', value: pl.titulo, maxlength: 150 });
+  d.cuerpo.append(campo('Nombre', inp, { full: true }), h('p', { class: 'muted small' }, 'Solo cambia la plantilla. Las ediciones ya hechas mantienen su nombre (y su enlace); las nuevas ediciones empezarán con este nombre.'));
+  d.pie.append(h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cancelar'), guardarBoton('Guardar', async () => { try {
+    const t = inp.value.trim(); if (!t) throw new Error('El nombre no puede quedar vacío');
+    if (t !== pl.titulo) { await api.upd('ac_formularios', pl.id, { titulo: t }); pl.titulo = t; }
+    toast('Nombre cambiado'); d.cerrar(); recargar();
+  } catch (ex) { toast(ex.message, 'error'); } }));
+}
+
 function nuevoDesdePlantilla(view, plantillas, { ctx, volver, familia }) {
   const d = drawer({ titulo: 'Nuevo formulario', ancho: 560 });
   const tarjeta = (titulo, sub, base) => h('button', { class: 'fe-plantilla', type: 'button', onclick: () => { d.cerrar(); abrirEditor(document.getElementById('view') || view, { existente: null, base: { ...base, familia: base.familia || familia || '' }, ctx, volver }); } }, h('strong', {}, titulo), h('span', { class: 'small muted' }, sub));
@@ -474,10 +503,10 @@ function nuevoDesdePlantilla(view, plantillas, { ctx, volver, familia }) {
   const todas = [...PLANTILLAS.map(({ clave, ...p }) => ({ ...p, _propia: false })), ...plantillas.map((p) => ({ ...p, slug: '', plantilla: false, id: undefined, plantilla_id: p.id, activo: true, _propia: true }))];
   const orden = [...(familia ? [familia] : []), ...FAMILIAS.filter((x) => x !== familia), ''];
   d.cuerpo.append(h('p', { class: 'muted small' }, 'Empieza desde cero o copia una plantilla (Prematrículas, Camps, Encuesta, Prueba de nivel…). Podrás cambiarlo todo, también la familia.'),
-    tarjeta('Formulario en blanco', familia ? `Sin preguntas · familia ${familia}` : 'Sin preguntas', EN_BLANCO),
+    tarjeta('Formulario en blanco', familia ? `Sin preguntas · familia ${nomFam(familia)}` : 'Sin preguntas', EN_BLANCO),
     ...orden.flatMap((fam) => {
       const g = todas.filter((p) => (p.familia || '') === fam); if (!g.length) return [];
-      return [h('h3', { style: 'font-size:14px;margin:8px 0 0' }, fam || 'Otras plantillas'), ...g.map((p) => tarjeta(p.titulo, `${resumenPlantilla(p)}`, p))];
+      return [h('h3', { style: 'font-size:14px;margin:8px 0 0' }, nomFam(fam) || 'Otras plantillas'), ...g.map((p) => tarjeta(p.titulo, `${resumenPlantilla(p)}`, p))];
     }));
   d.pie.append(h('span'), h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cancelar'));
 }

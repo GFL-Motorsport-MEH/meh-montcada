@@ -5,7 +5,7 @@ import { supabase } from '../db.js';
 import * as api from './api.js';
 import { campo as campoLabel, area, sel, guardarBoton } from './kit.js';
 import { crearFormulario } from './formrender.js';
-import { FAMILIAS } from './formplantillas.js';
+import { FAMILIAS, nomFam } from './formplantillas.js';
 
 // ---------- catálogo de bloques ----------
 export const BLOQUES = [
@@ -110,7 +110,7 @@ export function abrirEditor(view, { existente, base, ctx, volver }) {
   const F = {
     titulo: h('input', { type: 'text', value: def.titulo }), slug: h('input', { type: 'text', value: def.slug, disabled: !!existente, placeholder: 'ej. autorizacion-salida' }),
     tipo: sel([['generico', 'Genérico (alumno y notas)'], ['tutoria', 'Tutoría (crea la tutoría)']], def.tipo, { disabled: !!existente }),
-    familia: sel(FAMILIAS, def.familia, { vacio: '— Sin familia —' }),
+    familia: sel(FAMILIAS.map((x) => [x, nomFam(x)]), def.familia, { vacio: '— Sin familia —' }),
     anio: h('input', { type: 'number', min: 2000, max: 2100, step: 1, value: def.anio, placeholder: 'p. ej. ' + new Date().getFullYear() }),
     avisoOn: h('input', { type: 'checkbox', checked: def.aviso_correo }), avisoA: h('input', { type: 'text', value: def.aviso_a, placeholder: 'correo@ejemplo.com, otro@ejemplo.com' }),
     activo: h('input', { type: 'checkbox', checked: def.activo }), plantilla: h('input', { type: 'checkbox', checked: def.plantilla }),
