@@ -1,6 +1,0 @@
-.pr h2 { margin-top: 28px; }
-.pr fieldset { border: 0; padding: 0; margin: 0 0 14px; }
-.pr legend { font-weight: 600; margin-bottom: 4px; padding: 0; }
-.pr label { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; cursor: pointer; }
-.pr textarea { width: 100%; box-sizing: border-box; min-height: 220px; font: inherit; padding: 10px; }
-.pr .aviso { min-height: 1.4em; font-weight: 600; }

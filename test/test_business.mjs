@@ -16,4 +16,8 @@ assert.equal(r.crm.registradas, 14); assert.equal(r.crm.asistidas, 11); assert.e
 assert.equal(r.maxFaltasFundae, 17); assert.equal(r.maxFaltasEmpresa, 10);
 assert.deepEqual(c.leerCRM([['numero_referencia', 'fecha_asistencia', 'asistencia'], [124, '02/11/2026', 'No presentó'], [124, '07/09/2026', 'Si presentó'], [9, '07/09/2026', 'Si presentó']], 124),
   [{ fecha: '2026-11-02', asiste: false }, { fecha: '2026-09-07', asiste: true }]);
+{ const { notasDeRespuesta } = await import('../app/js/alumnos/business-calc.js');
+  const c = [{ id: 'a', tipo: 'radio', area: 'uoe', correcta: 'x', puntos: 1 }, { id: 'b', tipo: 'radio', area: 'uoe', correcta: 'y', puntos: 1 }, { id: 's', tipo: 'seccion', etiqueta: 'Reading' }, { id: 'c', tipo: 'radio', correcta: 'z' }];
+  const n = notasDeRespuesta(c, { a: 'x', b: 'no', c: 'z' });
+  if (n.uoe !== 10 || n.read !== 8) throw new Error('notas de formulario ' + JSON.stringify(n)); }
 console.log('business-calc OK');

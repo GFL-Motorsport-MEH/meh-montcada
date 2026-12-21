@@ -47,6 +47,9 @@ export const inscritos = async ({ alumnoId, actividadId } = {}) => (await delCen
 export const business = async () => delCentro(await todo('al_business'));
 export const businessPruebas = async () => todo('al_business_pruebas');
 export const businessIntentos = async (id) => todo('al_business_intentos', '*', (q) => q.eq('business_id', id));
+export const businessVinculadas = async () => (await todo('al_business_intentos', 'id,respuesta_id')).map((x) => x.respuesta_id).filter(Boolean);
+export const formulariosBusiness = async () => todo('ac_formularios', '*', (q) => q.eq('familia', 'Business Reports'));
+export const respuestasDe = async (ids) => (ids.length ? todo('ac_formulario_respuestas', '*', (q) => q.in('formulario_id', ids)) : []);
 export const businessSesiones = async (id) => todo('al_business_sesiones', '*', (q) => q.eq('business_id', id));
 export const gruposDeAlumno = async (id) => chk(await supabase.from('ac_alumno_grupo').select('grupo_id').eq('alumno_id', id).is('fecha_baja', null)).map((x) => x.grupo_id);
 

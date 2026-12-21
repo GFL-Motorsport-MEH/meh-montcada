@@ -1,16 +1,14 @@
 // ALUMNOS · Business: alumnos cuya empresa paga el curso. Informe de progreso según el MCER (objetivos a 2 años), pruebas online
-// con enlace personal, asistencia (CRM + hojas de firma FUNDAE) e impresión para la empresa. Todo se recalcula solo (business-calc.js).
+// (formularios «Business Reports»), asistencia (CRM + hojas de firma FUNDAE) e impresión para la empresa. Todo se recalcula solo (business-calc.js).
 import { h, clear, cargando, toast, confirmar, hoyISO, fmtFecha, leerHojaArchivo } from '../ui.js';
 import * as api from './api.js';
 import { campo, sel, txt, area, fecha, numero, drawer, cabecera, tabla, guardarBoton, buscadorAlumno, nombreAlumno, pill } from '../academia/kit.js';
 import { leerV, guardarV } from '../vista.js';
-import { AREAS, momentosDe, porcentajes, banda, objetivos, actual, cursoDe, resumenAsistencia, fechasDeClase, leerCRM } from './business-calc.js';
+import { AREAS, momentosDe, porcentajes, banda, objetivos, actual, cursoDe, resumenAsistencia, fechasDeClase, leerCRM, notasDeRespuesta, redaccionDe, enunciadoWriting } from './business-calc.js';
 import { FORMULARIOS_URL } from '../config.js';
-import { examen, editarPrueba } from './business-pruebas.js';
 
 const pc = (x) => (x === null || x === undefined ? '—' : `${Math.round(x)} %`);
 const dec = (x) => (x === null ? '—' : `${x.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`);
-export const urlPrueba = (i) => `${FORMULARIOS_URL}/prueba.html?t=${i.token}`;
 const MCER = [['Comprensión auditiva', 'Comprende exposiciones extensas y líneas argumentales complejas sobre temas razonablemente conocidos.'],
   ['Comprensión lectora', 'Lee con autonomía artículos e informes, adaptando la estrategia de lectura a cada texto.'],
   ['Interacción oral', 'Interactúa con fluidez y espontaneidad suficientes para conversar con hablantes nativos sin esfuerzo para ambas partes.'],
@@ -69,7 +67,7 @@ const bloque = (titulo, ...c) => h('section', { class: 'card bs-bloque' }, h('h3
 
 export async function renderBusiness(view, ctx) {
   clear(view, cargando());
-  const [alumnos, profes, lista, pruebas] = await Promise.all([api.alumnos(), api.profesoras(), api.business(), api.businessPruebas()]);
+  const [alumnos, profes, lista, pruebas, formularios] = await Promise.all([api.alumnos(), api.profesoras(), api.business(), api.businessPruebas(), api.formulariosBusiness().catch(() => [])]);
   const editor = ctx.edita('al_business');
   let firma = await api.firmaURL().catch(() => null);
   const porId = new Map(alumnos.map((a) => [a.id, a]));
@@ -85,16 +83,23 @@ export async function renderBusiness(view, ctx) {
     pintarInforme(b, porId.get(b.alumno_id), intentos, sesiones, evals);
   }
 
-  // vista a pantalla completa: la prueba como la verá el alumno, o su examen corregido
-  function verExamen(titulo, def, opciones) {
-    let soluciones = true;
-    const caja = h('div', {});
-    const llenar = () => clear(caja, examen(def, { ...opciones, soluciones }));
-    const cb = h('input', { type: 'checkbox', onchange: (e) => { soluciones = e.target.checked; llenar(); } });
-    cb.checked = true; llenar();
-    clear(raiz, cabecera(titulo, opciones.intento ? 'Examen del alumno' : 'Vista previa de la prueba',
-      h('span', { class: 'al-noimp bs-acciones' }, h('label', {}, cb, ' Ver soluciones'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => pintar().catch(fallo) }, '← Volver'),
-        h('button', { class: 'btn small primary', type: 'button', onclick: imprimir }, 'Imprimir / PDF'))), bloque(titulo, caja));
+  // vista a pantalla completa del examen entregado, con su corrección
+  function verExamen(titulo, it) {
+    const texto = (t, v) => (v ? [h('h4', {}, t), h('div', { class: 'bs-redaccion' }, v)] : null);
+    let n = 0;
+    const preguntas = (it.definicion?.campos || []).map((c) => {
+      if (c.tipo === 'seccion') return c.id === 'sec_writing' ? null : h('h3', {}, c.etiqueta);
+      if (c.tipo === 'info') return [h('h4', {}, c.etiqueta || ''), h('div', { class: 'bs-redaccion' }, c.ayuda || '')];
+      if (!c.correcta) return null;
+      const r = it.respuestas?.[c.id], bien = r === c.correcta;
+      return h('div', { class: 'bs-preg' }, h('p', {}, h('strong', {}, `${++n}. ${c.etiqueta} `), h('em', { class: bien ? 'bs-ok' : 'bs-mal' }, r === undefined ? 'Sin contestar' : bien ? '✓ Correcta' : '✗ Incorrecta')),
+        h('ul', {}, (c.opciones || []).map((o) => h('li', { class: o === c.correcta ? 'bs-ok' : o === r ? 'bs-mal' : '' }, o, o === r ? ' ← respuesta del alumno' : '', o === c.correcta ? ' ✓' : ''))));
+    });
+    clear(raiz, cabecera(titulo, 'Examen del alumno',
+      h('span', { class: 'al-noimp bs-acciones' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => pintar().catch(fallo) }, '← Volver'),
+        h('button', { class: 'btn small primary', type: 'button', onclick: imprimir }, 'Imprimir / PDF'))),
+      bloque(titulo, h('div', { class: 'bs-examen' }, preguntas, h('h3', {}, 'Writing'), h('p', {}, enunciadoWriting(it.definicion?.campos)),
+        texto('Texto del alumno', it.redaccion || 'Sin texto.'), texto('Texto corregido', it.correccion), texto('Comentarios del docente', it.observaciones))));
     window.scrollTo(0, 0);
   }
   function imprimir() {
@@ -102,14 +107,37 @@ export async function renderBusiness(view, ctx) {
     window.addEventListener('afterprint', () => document.body.classList.remove('bs-imp'), { once: true });
     window.print();
   }
-  const tablaPruebas = () => bloque('Pruebas de nivel', tabla([{ t: 'Prueba', v: (p) => p.titulo },
-    { t: '', v: (p) => h('span', { class: 'bs-acciones' }, h('button', { class: 'btn small', type: 'button', onclick: () => verExamen(p.titulo, p.definicion, {}) }, 'Vista previa'),
-      ctx.edita('al_business') ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => editarPrueba(p, async (fila) => {
-        try { Object.assign(p, await api.upd('al_business_pruebas', p.id, fila)); toast('Prueba guardada'); await pintar(); } catch (ex) { fallo(ex); throw ex; }
-      }) }, 'Editar') : null,
-      ctx.edita('al_business') ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
-        try { pruebas.push(await api.ins('al_business_pruebas', { clave: `copia-${Date.now()}`, titulo: `${p.titulo} (copia)`, definicion: p.definicion, activa: true })); await pintar(); } catch (ex) { fallo(ex); }
-      } }, 'Duplicar') : null) }], pruebas, { vacio: 'No hay pruebas.' }));
+  const enlaceForm = (f) => `${FORMULARIOS_URL}/${f.slug}`;
+  const tablaPruebas = () => bloque('Pruebas (Formularios › Business Reports)', intro('Cada prueba tiene un único enlace para todos. Las preguntas y la respuesta correcta se editan en Formularios. Cuando alguien responda, entra en su informe y pulsa «Vincular respuesta».'),
+    tabla([{ t: 'Prueba', v: (f) => f.titulo }, { t: 'Enlace', v: (f) => h('span', { class: 'bs-acciones' }, h('a', { href: enlaceForm(f), target: '_blank', rel: 'noopener' }, 'Abrir'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => copiar(enlaceForm(f)) }, 'Copiar enlace')) }], formularios, { vacio: 'No hay formularios en Business Reports.' }));
+
+  // elegir cuál de las respuestas recibidas es la de este alumno para esta prueba
+  async function vincular(b, m, it) {
+    const [resp, usadas] = await Promise.all([api.respuestasDe(formularios.map((f) => f.id)), api.businessVinculadas()]);
+    const al = porId.get(b.alumno_id);
+    const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const suyo = (r) => plano(r.datos?.nombre).includes(plano(al?.apellidos).split(' ')[0] || '—') ? 1 : 0;
+    const libres = resp.filter((r) => !usadas.includes(r.id) && r.datos?.nombre && r.estado !== 'descartada' && (!r.alumno_id || r.alumno_id === b.alumno_id))
+      .sort((x, y) => suyo(y) - suyo(x) || String(y.created_at).localeCompare(String(x.created_at)));
+    const d = drawer({ titulo: `Vincular respuesta · ${m.titulo}`, ancho: 640 });
+    const boton = (r) => h('button', { class: 'btn small', type: 'button', onclick: async () => {
+        const f = formularios.find((x) => x.id === r.formulario_id);
+        const speaking = pruebas.find((p) => p.clave === f.config?.business)?.definicion?.speaking || [];
+        const puntos = { ...it?.puntos, ...notasDeRespuesta(f.campos, r.datos) };
+        const fila = { respuesta_id: r.id, respuestas: r.datos, redaccion: redaccionDe(r.datos), definicion: { campos: f.campos, speaking }, puntos, fecha: String(r.created_at).slice(0, 10), entregada_at: r.created_at, estado: 'entregada', correccion: null, propuesta: null };
+        try {
+          if (it) await api.upd('al_business_intentos', it.id, fila);
+          else await api.ins('al_business_intentos', { ...fila, business_id: b.id, alumno_id: b.alumno_id, anio: m.anio, momento: m.momento });
+          await api.upd('ac_formulario_respuestas', r.id, { alumno_id: b.alumno_id, estado: 'procesada' });
+          toast('Respuesta vinculada'); d.cerrar(); await pintar();
+        } catch (ex) { fallo(ex); }
+      } }, 'Vincular');
+    d.cuerpo.append(libres.length ? h('ul', { class: 'al-lista' }, libres.map((r) => h('li', {},
+      h('div', {}, h('strong', {}, r.datos?.nombre || '—'), h('br'), h('small', {}, [r.datos?.empresa, r.datos?.email].filter(Boolean).join(' · ')), h('br'),
+        h('small', { class: 'muted' }, `${formularios.find((f) => f.id === r.formulario_id)?.titulo} · enviada el ${fmtFecha(String(r.created_at).slice(0, 10))}`)),
+      boton(r)))) : h('p', { class: 'muted' }, 'No hay respuestas sin vincular.'));
+  }
 
   async function pintarLista() {
     const todos = await Promise.all(lista.map(async (b) => ({ b, intentos: await api.businessIntentos(b.id), ses: await api.businessSesiones(b.id) })));
@@ -142,6 +170,7 @@ export async function renderBusiness(view, ctx) {
   function corregir(b, m, it) {
     const d = drawer({ titulo: `${m.titulo} · resultados`, ancho: 640 });
     const def = it?.definicion || pruebas.find((p) => p.id === it?.prueba_id)?.definicion;
+    const consigna = def?.campos ? enunciadoWriting(def.campos) : def?.writing;
     const F = { fecha: fecha(it?.fecha || hoyISO()), obs: area(it?.observaciones, { rows: 3 }) };
     F.corr = area(it?.correccion || it?.redaccion || '', { rows: 10, 'aria-label': 'Texto corregido' });
     const auto = ['uoe', 'read', 'listen'].map((k) => [k, numero(it?.puntos?.[k] ?? '', { step: '1' })]);
@@ -150,19 +179,21 @@ export async function renderBusiness(view, ctx) {
     const S = rub('speaking', ['Fluidez y coherencia', 'Gama y corrección', 'Pronunciación', 'Interacción']);
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Fecha real de la prueba', F.fecha, { full: true }),
       auto.map(([k, inp]) => { const a = AREAS.find((x) => x[0] === k); return campo(`${a[1]} (0–${a[2]})${k === 'listen' ? ' · a mano' : ' · automática'}`, inp); })),
-      it?.respuestas && def ? h('p', {}, h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); verExamen(m.titulo, def, { intento: it }); } }, 'Ver examen respondido / imprimir')) : null,
-      h('h3', { class: 'sub-titulo' }, 'Writing (0–5 por criterio)'), def ? h('p', { class: 'small muted' }, def.writing) : null, it?.redaccion ? h('div', { class: 'bs-redaccion' }, it.redaccion) : null,
+      it?.respuestas && def?.campos ? h('p', {}, h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); verExamen(m.titulo, it); } }, 'Ver examen respondido / imprimir')) : null,
+      h('h3', { class: 'sub-titulo' }, 'Writing (0–5 por criterio)'), consigna ? h('p', { class: 'small muted' }, consigna) : null, it?.redaccion ? h('div', { class: 'bs-redaccion' }, it.redaccion) : null,
       it?.redaccion ? campo('Corrige aquí sobre el texto del alumno (el original se conserva)', F.corr, { full: true }) : null,
       it?.propuesta ? h('div', { class: 'bs-propuesta' }, h('strong', {}, `Nota propuesta por Claude: ${(it.propuesta.writing || []).reduce((a, c) => a + c, 0)} / 20`),
-        h('p', {}, it.propuesta.comentario || ''), h('button', { class: 'btn small', type: 'button', onclick: () => W.forEach(([, x], i) => { x.value = String(it.propuesta.writing?.[i] ?? ''); }) }, 'Usar esta nota (luego puedes cambiarla)')) : null,
+        h('p', {}, it.propuesta.comentario || ''), h('button', { class: 'btn small', type: 'button', onclick: () => W.forEach(([, x], i) => { x.value = String(it.propuesta.writing?.[i] ?? ''); }) }, 'Usar esta nota (luego puedes cambiarla)'),
+        it.propuesta.correccion ? [h('h4', {}, 'Texto corregido propuesto'), h('div', { class: 'bs-redaccion' }, it.propuesta.correccion), h('button', { class: 'btn small', type: 'button', onclick: () => { F.corr.value = it.propuesta.correccion; } }, 'Usar esta corrección')] : null) : null,
       h('div', { class: 'form-section' }, W.map(([c, x]) => campo(c, x))),
-      h('h3', { class: 'sub-titulo' }, 'Speaking (0–5 por criterio)'), def ? h('ul', { class: 'small muted' }, def.speaking.map((t) => h('li', {}, t))) : null,
+      h('h3', { class: 'sub-titulo' }, 'Speaking (0–5 por criterio)'), def?.speaking ? h('ul', { class: 'small muted' }, def.speaking.map((t) => h('li', {}, t))) : null,
       h('div', { class: 'form-section' }, S.map(([c, x]) => campo(c, x)), campo('Observaciones del docente', F.obs, { full: true })));
-    d.pie.append(it && it.estado !== 'pendiente' ? h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
-      if (!await confirmar({ titulo: 'Reabrir la prueba', texto: 'Se borrarán las respuestas y los resultados para que el alumno la repita con el mismo enlace.', ok: 'Borrar y reabrir', peligro: true })) return;
+    d.pie.append(it?.respuesta_id && ctx.edita('ac_formularios') ? h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
+      if (!await confirmar({ titulo: 'Desvincular la respuesta', texto: 'Se quitan del informe las respuestas, el Writing y sus notas. La respuesta sigue en Formularios.', ok: 'Desvincular', peligro: true })) return;
       try { const { listen, speaking } = it.puntos || {}; const resto = Object.fromEntries(Object.entries({ listen, speaking }).filter(([, v]) => v !== undefined));
-        await api.upd('al_business_intentos', it.id, { estado: 'pendiente', respuestas: null, redaccion: null, correccion: null, propuesta: null, definicion: null, puntos: resto, rubricas: it.rubricas?.speaking ? { speaking: it.rubricas.speaking } : {}, fecha: null, entregada_at: null }); d.cerrar(); await pintar(); } catch (ex) { fallo(ex); }
-    } }, 'Reabrir') : null, guardarBoton('Guardar', async () => {
+        await api.upd('ac_formulario_respuestas', it.respuesta_id, { alumno_id: null, estado: 'nueva' });
+        await api.upd('al_business_intentos', it.id, { respuesta_id: null, estado: 'pendiente', respuestas: null, redaccion: null, correccion: null, propuesta: null, definicion: null, puntos: resto, rubricas: it.rubricas?.speaking ? { speaking: it.rubricas.speaking } : {}, fecha: null, entregada_at: null }); d.cerrar(); await pintar(); } catch (ex) { fallo(ex); }
+    } }, 'Desvincular') : null, guardarBoton('Guardar', async () => {
       const puntos = {}; const rubricas = {};
       for (const [k, inp] of auto) if (inp.value !== '') { const max = AREAS.find((x) => x[0] === k)[2]; const v = Number(inp.value); if (!(v >= 0 && v <= max)) { toast(`Puntos fuera de rango (0–${max}).`, 'error'); return; } puntos[k] = v; }
       for (const [tipo, lst] of [['writing', W], ['speaking', S]]) {
@@ -180,11 +211,6 @@ export async function renderBusiness(view, ctx) {
     }));
   }
 
-  async function enlace(b, m, it, pruebaId) {
-    if (!it) await api.ins('al_business_intentos', { business_id: b.id, alumno_id: b.alumno_id, anio: m.anio, momento: m.momento, prueba_id: pruebaId });
-    else await api.upd('al_business_intentos', it.id, { prueba_id: pruebaId });
-    await pintar();
-  }
   const copiar = async (t) => { try { await navigator.clipboard.writeText(t); toast('Enlace copiado'); } catch { window.prompt('Copia el enlace', t); } };
 
   async function guardarSesiones(b, filas) {
@@ -229,11 +255,7 @@ export async function renderBusiness(view, ctx) {
       const estado = !it ? pill('sin preparar', 'off') : it.estado === 'corregida' ? pill('corregida', 'ok') : it.estado === 'entregada' ? pill('falta corregir', 'warn') : pill('pendiente', 'off');
       const acciones = h('span', { class: 'al-noimp bs-acciones' });
       if (editor) {
-        if (!it || (it.estado === 'pendiente' && !it.prueba_id)) {
-          const sp = sel(pruebas.filter((x) => x.activa).map((x) => [x.id, x.titulo]), '', { vacio: 'Prueba online…', 'aria-label': 'Prueba para ' + m.titulo, onchange: (e) => e.target.value && enlace(b, m, it, e.target.value).catch(fallo) });
-          acciones.append(sp);
-        } else if (it.estado === 'pendiente' && it.prueba_id) acciones.append(h('button', { class: 'btn small', type: 'button', onclick: () => copiar(urlPrueba(it)) }, 'Copiar enlace'),
-          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { const p = pruebas.find((x) => x.id === it.prueba_id); if (p) verExamen(p.titulo, p.definicion, {}); } }, 'Vista previa'));
+        if ((!it || it.estado === 'pendiente') && ctx.edita('ac_formularios')) acciones.append(h('button', { class: 'btn small', type: 'button', onclick: () => vincular(b, m, it).catch(fallo) }, 'Vincular respuesta'));
         acciones.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => corregir(b, m, it) }, it?.estado === 'entregada' ? 'Corregir' : 'Resultados'));
       }
       return [m.titulo, it?.fecha ? fmtFecha(it.fecha) : '—', ...AREAS.map(([k]) => pc(p[k])), h('strong', {}, pc(p.global)), h('span', {}, estado, acciones)];

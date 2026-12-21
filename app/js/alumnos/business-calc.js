@@ -1,4 +1,5 @@
 // Cálculos de ALUMNOS · Business (sin DOM; probado en test/test_business.mjs).
+import { corrige, tieneCorrecta } from '../academia/formrender.js';
 export const AREAS = [['uoe', 'Gramática y vocabulario', 20], ['read', 'Comprensión lectora', 8], ['listen', 'Comprensión auditiva', 8], ['writing', 'Expresión escrita', 20], ['speaking', 'Expresión oral', 20]];
 export const MOMENTOS = [['inicial', 'Inicial'], ['t1', '1.er trimestre'], ['t2', '2.º trimestre'], ['final', 'Final de curso']];
 export const momentosDe = (anios) => Array.from({ length: anios }, (_, i) => MOMENTOS.filter(([m]) => i === 0 || m !== 'inicial').map(([m, t]) => ({ anio: i + 1, momento: m, titulo: `Año ${i + 1} · ${t}`, corto: m === 'inicial' ? 'Inicial' : `A${i + 1} ${m === 'final' ? 'Fin' : m.toUpperCase()}` }))).flat();
@@ -73,4 +74,21 @@ export function leerCRM(filas, numero) {
     if (fecha && t) r.set(fecha, !t.startsWith('no'));
   }
   return [...r].map(([fecha, asiste]) => ({ fecha, asiste }));
+}
+
+// --- respuestas de los formularios «Business Reports» ---
+export const redaccionDe = (datos) => datos?.writing || '';
+export const enunciadoWriting = (campos) => (campos || []).find((c) => c.id === 'writing')?.ayuda || '';
+// Use of English y Reading se corrigen solos; si se añaden o quitan preguntas, la nota se ajusta al máximo del área.
+export function notasDeRespuesta(campos, datos) {
+  const t = { uoe: [0, 0], read: [0, 0] };
+  let seccion = 'uoe';
+  for (const c of campos || []) {
+    if (c.tipo === 'seccion') { seccion = /read/i.test(c.etiqueta || '') ? 'read' : 'uoe'; continue; }
+    if (!tieneCorrecta(c)) continue;
+    const a = t[c.area || seccion];
+    if (!a) continue;
+    a[0] += corrige(c, datos?.[c.id]); a[1] += typeof c.puntos === 'number' ? c.puntos : 1;
+  }
+  return Object.fromEntries(Object.entries(t).filter(([, v]) => v[1]).map(([k, [ok, max]]) => [k, Math.round((ok / max) * AREAS.find((x) => x[0] === k)[2])]));
 }
