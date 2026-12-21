@@ -29,6 +29,8 @@ try:
         check(pg.locator(".bs-graf circle").count() == 1, "el gráfico se dibuja")
         pg.get_by_label("Firma 2026-09-07").select_option("si"); pg.wait_for_timeout(600)
         check(db(pg, "al_business_sesiones")[0]["firmada"] is True, "guarda la firma")
+        pg.get_by_label("Mínimo exigido por la empresa").fill("90"); pg.get_by_label("Mínimo exigido por la empresa").press("Tab"); pg.wait_for_timeout(700)
+        check(db(pg, "al_business")[0]["min_empresa"] == 90 and "empresa 90 %" in main.inner_text(), "mínimo editable")
         pg.screenshot(path="/tmp/business.png", full_page=True)
         pg.emulate_media(media="print"); pg.evaluate("document.body.classList.add('bs-imp')"); pg.pdf(path="/tmp/business.pdf", format="A4", margin={"top": "12mm", "bottom": "12mm", "left": "10mm", "right": "10mm"})
 

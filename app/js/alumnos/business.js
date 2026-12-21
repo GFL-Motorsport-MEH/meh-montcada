@@ -233,6 +233,15 @@ export async function renderBusiness(view, ctx) {
       try { const ruta = await api.subir(api.BUCKET_MATERIAL, b.alumno_id, f); b.hojas = [...(b.hojas || []), { ruta, nombre: f.name, fecha: hoyISO() }]; await api.upd('al_business', b.id, { hojas: b.hojas }); toast('Hoja subida'); await pintar(); } catch (ex) { fallo(ex); }
     } });
     const pctAsis = asis.crm.pct;
+    const minimo = (k, titulo) => {
+      const inp = numero(b[k], { step: '1', min: '0', max: '100', disabled: !editor, 'aria-label': titulo });
+      inp.addEventListener('change', async () => {
+        const v = Math.round(Number(inp.value));
+        if (inp.value === '' || !(v >= 0 && v <= 100)) { toast('El mínimo debe estar entre 0 y 100.', 'error'); inp.value = b[k]; return; }
+        try { await api.upd('al_business', b.id, { [k]: v }); b[k] = v; toast('Guardado'); await pintar(); } catch (ex) { fallo(ex); }
+      });
+      return h('label', {}, `${titulo} (%) `, inp);
+    };
     const final = area(b.valoracion_final || '', { rows: 4, disabled: !editor, 'aria-label': 'Valoración final' });
     final.addEventListener('change', async () => { try { b.valoracion_final = final.value.trim() || null; await api.upd('al_business', b.id, { valoracion_final: b.valoracion_final }); toast('Guardado'); } catch (ex) { fallo(ex); } });
     const ultimoFin = [...momentos].reverse().find((m) => m.momento === 'final' && porcentajes(de(m)).global !== null);
@@ -260,6 +269,7 @@ export async function renderBusiness(view, ctx) {
       bloque('4. Asistencia', intro(TEXTOS.asistencia),
         h('div', { class: 'al-barra al-noimp' }, Array.from({ length: b.anios }, (_, i) => h('button', { class: 'btn small' + (anioAsis === i + 1 ? ' primary' : ''), type: 'button', onclick: () => { anioAsis = i + 1; pintar().catch(fallo); } }, `Año ${i + 1}`)),
           editor ? [h('button', { class: 'btn small', type: 'button', onclick: () => archivoCRM.click() }, 'Importar reporte CRM'), h('button', { class: 'btn small', type: 'button', onclick: () => calendario(b, anioAsis).catch(fallo) }, 'Generar calendario'), h('button', { class: 'btn small', type: 'button', onclick: () => archivoHoja.click() }, 'Subir hoja firmada'), archivoCRM, archivoHoja] : null),
+        h('div', { class: 'al-barra al-noimp bs-minimos' }, minimo('min_empresa', 'Mínimo exigido por la empresa'), minimo('min_fundae', 'Mínimo FUNDAE')),
         barra(`Asistencia (CRM) · empresa ${b.min_empresa} %`, pctAsis === null ? null : Math.round(pctAsis), b.min_empresa, b.min_fundae),
         tabHtml(['', 'Registradas', 'Asistidas', 'Faltas', '% asistencia'], [['CRM de la academia', asis.crm.registradas, asis.crm.asistidas, asis.crm.faltas, dec(asis.crm.pct)], ['Hojas de firma FUNDAE', asis.firmas.registradas, asis.firmas.asistidas, asis.firmas.faltas, dec(asis.firmas.pct)]]),
         h('p', { class: 'small' }, `Faltas máximas en el curso (${b.sesiones_anio} sesiones): ${asis.maxFaltasEmpresa} para el ${b.min_empresa} % y ${asis.maxFaltasFundae} para el ${b.min_fundae} % de FUNDAE.`),

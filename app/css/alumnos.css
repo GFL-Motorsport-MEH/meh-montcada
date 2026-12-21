@@ -52,6 +52,7 @@
 .bs { display: flex; flex-direction: column; gap: 12px; }
 .bs-bloque { display: flex; flex-direction: column; gap: 10px; }
 .bs-bloque h4 { margin: 8px 0 0; }
+.bs-minimos input { width: 80px; }
 .bs-intro { margin: 0; max-width: 95ch; line-height: 1.55; }
 .bs-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .bs-tile { border: 1px solid var(--border, #e3e1da); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; }
