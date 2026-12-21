@@ -6,6 +6,7 @@ import { campo, sel, txt, area, fecha, numero, drawer, cabecera, tabla, guardarB
 import { leerV, guardarV } from '../vista.js';
 import { AREAS, momentosDe, porcentajes, banda, objetivos, actual, cursoDe, resumenAsistencia, fechasDeClase, leerCRM } from './business-calc.js';
 import { FORMULARIOS_URL } from '../config.js';
+import { examen, editarPrueba } from './business-pruebas.js';
 
 const pc = (x) => (x === null || x === undefined ? '—' : `${Math.round(x)} %`);
 const dec = (x) => (x === null ? '—' : `${x.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`);
@@ -32,6 +33,8 @@ const TEXTOS = {
 };
 const VALORACION = [['participacion', 'Participación'], ['autonomo', 'Trabajo autónomo'], ['evolucion', 'Evolución (MCER)'], ['fuertes', 'Puntos fuertes'], ['mejora', 'Foco de mejora'], ['plan', 'Plan de acción']];
 let anioAsis = 1;
+// entidad que imparte la formación y firma el informe
+const ENTIDAD = 'MIMAG English SL · NIF B22652960 · Calle Salvador Dalí 8, 08110 Montcada i Reixac';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs, texto) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (texto !== undefined) e.textContent = texto; return e; };
@@ -79,6 +82,32 @@ export async function renderBusiness(view, ctx) {
     pintarInforme(b, porId.get(b.alumno_id), intentos, sesiones, evals);
   }
 
+  // vista a pantalla completa: la prueba como la verá el alumno, o su examen corregido
+  function verExamen(titulo, def, opciones) {
+    let soluciones = true;
+    const caja = h('div', {});
+    const llenar = () => clear(caja, examen(def, { ...opciones, soluciones }));
+    const cb = h('input', { type: 'checkbox', onchange: (e) => { soluciones = e.target.checked; llenar(); } });
+    cb.checked = true; llenar();
+    clear(raiz, cabecera(titulo, opciones.intento ? 'Examen del alumno' : 'Vista previa de la prueba',
+      h('span', { class: 'al-noimp bs-acciones' }, h('label', {}, cb, ' Ver soluciones'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => pintar().catch(fallo) }, '← Volver'),
+        h('button', { class: 'btn small primary', type: 'button', onclick: imprimir }, 'Imprimir / PDF'))), bloque(titulo, caja));
+    window.scrollTo(0, 0);
+  }
+  function imprimir() {
+    document.body.classList.add('bs-imp');
+    window.addEventListener('afterprint', () => document.body.classList.remove('bs-imp'), { once: true });
+    window.print();
+  }
+  const tablaPruebas = () => bloque('Pruebas de nivel', tabla([{ t: 'Prueba', v: (p) => p.titulo },
+    { t: '', v: (p) => h('span', { class: 'bs-acciones' }, h('button', { class: 'btn small', type: 'button', onclick: () => verExamen(p.titulo, p.definicion, {}) }, 'Vista previa'),
+      ctx.edita('al_business') ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => editarPrueba(p, async (fila) => {
+        try { Object.assign(p, await api.upd('al_business_pruebas', p.id, fila)); toast('Prueba guardada'); await pintar(); } catch (ex) { fallo(ex); throw ex; }
+      }) }, 'Editar') : null,
+      ctx.edita('al_business') ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+        try { pruebas.push(await api.ins('al_business_pruebas', { clave: `copia-${Date.now()}`, titulo: `${p.titulo} (copia)`, definicion: p.definicion, activa: true })); await pintar(); } catch (ex) { fallo(ex); }
+      } }, 'Duplicar') : null) }], pruebas, { vacio: 'No hay pruebas.' }));
+
   async function pintarLista() {
     const todos = await Promise.all(lista.map(async (b) => ({ b, intentos: await api.businessIntentos(b.id), ses: await api.businessSesiones(b.id) })));
     clear(raiz, cabecera('Business', 'Alumnos cuya empresa paga el curso', editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => datos(null) }, '+ Añadir alumno') : null),
@@ -86,7 +115,8 @@ export async function renderBusiness(view, ctx) {
         { t: 'Resultado actual', v: (x) => { const a = actual(x.intentos, x.b.anios).global; return a === null ? '—' : `${a} % · ${banda(a)}`; } },
         { t: 'Asistencia (año 1)', v: (x) => dec(resumenAsistencia(x.ses, x.b, 1, hoyISO()).crm.pct) },
         { t: 'Por corregir', num: true, v: (x) => x.intentos.filter((i) => i.estado === 'entregada').length || '' }],
-      todos, { onClick: (x) => { id = x.b.id; guardarV('al.business', id); pintar().catch(fallo); }, vacio: 'Todavía no hay alumnos de empresa.' }));
+      todos, { onClick: (x) => { id = x.b.id; guardarV('al.business', id); pintar().catch(fallo); }, vacio: 'Todavía no hay alumnos de empresa.' }),
+      tablaPruebas());
   }
 
   function datos(b) {
@@ -108,21 +138,27 @@ export async function renderBusiness(view, ctx) {
 
   function corregir(b, m, it) {
     const d = drawer({ titulo: `${m.titulo} · resultados`, ancho: 640 });
-    const def = pruebas.find((p) => p.id === it?.prueba_id)?.definicion;
+    const def = it?.definicion || pruebas.find((p) => p.id === it?.prueba_id)?.definicion;
     const F = { fecha: fecha(it?.fecha || hoyISO()), obs: area(it?.observaciones, { rows: 3 }) };
+    F.corr = area(it?.correccion || it?.redaccion || '', { rows: 10, 'aria-label': 'Texto corregido' });
     const auto = ['uoe', 'read', 'listen'].map((k) => [k, numero(it?.puntos?.[k] ?? '', { step: '1' })]);
     const rub = (tipo, criterios) => criterios.map((c, i) => [c, sel([0, 1, 2, 3, 4, 5].map((n) => [String(n), String(n)]), it?.rubricas?.[tipo]?.[i] === undefined ? '' : String(it.rubricas[tipo][i]), { vacio: '—' })]);
     const W = rub('writing', ['Contenido y tarea', 'Organización', 'Registro y léxico', 'Corrección gramatical']);
     const S = rub('speaking', ['Fluidez y coherencia', 'Gama y corrección', 'Pronunciación', 'Interacción']);
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Fecha real de la prueba', F.fecha, { full: true }),
-      auto.map(([k, inp]) => { const a = AREAS.find((x) => x[0] === k); return campo(`${a[1]} (0–${a[2]})`, inp); })),
+      auto.map(([k, inp]) => { const a = AREAS.find((x) => x[0] === k); return campo(`${a[1]} (0–${a[2]})${k === 'listen' ? ' · a mano' : ' · automática'}`, inp); })),
+      it?.respuestas && def ? h('p', {}, h('button', { class: 'btn small', type: 'button', onclick: () => { d.cerrar(); verExamen(m.titulo, def, { intento: it }); } }, 'Ver examen respondido / imprimir')) : null,
       h('h3', { class: 'sub-titulo' }, 'Writing (0–5 por criterio)'), def ? h('p', { class: 'small muted' }, def.writing) : null, it?.redaccion ? h('div', { class: 'bs-redaccion' }, it.redaccion) : null,
+      it?.redaccion ? campo('Corrige aquí sobre el texto del alumno (el original se conserva)', F.corr, { full: true }) : null,
+      it?.propuesta ? h('div', { class: 'bs-propuesta' }, h('strong', {}, `Nota propuesta por Claude: ${(it.propuesta.writing || []).reduce((a, c) => a + c, 0)} / 20`),
+        h('p', {}, it.propuesta.comentario || ''), h('button', { class: 'btn small', type: 'button', onclick: () => W.forEach(([, x], i) => { x.value = String(it.propuesta.writing?.[i] ?? ''); }) }, 'Usar esta nota (luego puedes cambiarla)')) : null,
       h('div', { class: 'form-section' }, W.map(([c, x]) => campo(c, x))),
       h('h3', { class: 'sub-titulo' }, 'Speaking (0–5 por criterio)'), def ? h('ul', { class: 'small muted' }, def.speaking.map((t) => h('li', {}, t))) : null,
       h('div', { class: 'form-section' }, S.map(([c, x]) => campo(c, x)), campo('Observaciones del docente', F.obs, { full: true })));
     d.pie.append(it && it.estado !== 'pendiente' ? h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
       if (!await confirmar({ titulo: 'Reabrir la prueba', texto: 'Se borrarán las respuestas y los resultados para que el alumno la repita con el mismo enlace.', ok: 'Borrar y reabrir', peligro: true })) return;
-      try { await api.upd('al_business_intentos', it.id, { estado: 'pendiente', respuestas: null, redaccion: null, puntos: {}, rubricas: {}, fecha: null, entregada_at: null }); d.cerrar(); await pintar(); } catch (ex) { fallo(ex); }
+      try { const { listen, speaking } = it.puntos || {}; const resto = Object.fromEntries(Object.entries({ listen, speaking }).filter(([, v]) => v !== undefined));
+        await api.upd('al_business_intentos', it.id, { estado: 'pendiente', respuestas: null, redaccion: null, correccion: null, propuesta: null, definicion: null, puntos: resto, rubricas: it.rubricas?.speaking ? { speaking: it.rubricas.speaking } : {}, fecha: null, entregada_at: null }); d.cerrar(); await pintar(); } catch (ex) { fallo(ex); }
     } }, 'Reabrir') : null, guardarBoton('Guardar', async () => {
       const puntos = {}; const rubricas = {};
       for (const [k, inp] of auto) if (inp.value !== '') { const max = AREAS.find((x) => x[0] === k)[2]; const v = Number(inp.value); if (!(v >= 0 && v <= max)) { toast(`Puntos fuera de rango (0–${max}).`, 'error'); return; } puntos[k] = v; }
@@ -132,7 +168,7 @@ export async function renderBusiness(view, ctx) {
         else if (v.some((x) => x !== '')) { toast(`Completa los 4 criterios de ${tipo === 'writing' ? 'Writing' : 'Speaking'}.`, 'error'); return; }
       }
       const completa = AREAS.every(([k]) => puntos[k] !== undefined);
-      const fila = { puntos, rubricas, fecha: F.fecha.value || null, observaciones: F.obs.value.trim() || null, estado: completa ? 'corregida' : it?.estado === 'entregada' ? 'entregada' : 'pendiente' };
+      const fila = { puntos, rubricas, fecha: F.fecha.value || null, observaciones: F.obs.value.trim() || null, correccion: F.corr.value.trim() && F.corr.value.trim() !== (it?.redaccion || '').trim() ? F.corr.value.trim() : null, estado: completa ? 'corregida' : it?.estado === 'entregada' ? 'entregada' : 'pendiente' };
       try {
         if (it) await api.upd('al_business_intentos', it.id, fila);
         else await api.ins('al_business_intentos', { ...fila, business_id: b.id, alumno_id: b.alumno_id, anio: m.anio, momento: m.momento });
@@ -184,12 +220,6 @@ export async function renderBusiness(view, ctx) {
     const docente = profes.find((p) => p.id === b.docente_id)?.nombre || '—';
     const tile = (t, v, sub) => h('div', { class: 'bs-tile' }, h('span', {}, t), h('strong', {}, v), sub ? h('small', {}, sub) : null);
 
-    const imprimir = () => {
-      document.body.classList.add('bs-imp');
-      window.addEventListener('afterprint', () => document.body.classList.remove('bs-imp'), { once: true });
-      window.print();
-    };
-
     // --- pruebas ---
     const filasPruebas = momentos.map((m) => {
       const it = de(m), p = porcentajes(it);
@@ -199,7 +229,8 @@ export async function renderBusiness(view, ctx) {
         if (!it || (it.estado === 'pendiente' && !it.prueba_id)) {
           const sp = sel(pruebas.filter((x) => x.activa).map((x) => [x.id, x.titulo]), '', { vacio: 'Prueba online…', 'aria-label': 'Prueba para ' + m.titulo, onchange: (e) => e.target.value && enlace(b, m, it, e.target.value).catch(fallo) });
           acciones.append(sp);
-        } else if (it.estado === 'pendiente' && it.prueba_id) acciones.append(h('button', { class: 'btn small', type: 'button', onclick: () => copiar(urlPrueba(it)) }, 'Copiar enlace'));
+        } else if (it.estado === 'pendiente' && it.prueba_id) acciones.append(h('button', { class: 'btn small', type: 'button', onclick: () => copiar(urlPrueba(it)) }, 'Copiar enlace'),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { const p = pruebas.find((x) => x.id === it.prueba_id); if (p) verExamen(p.titulo, p.definicion, {}); } }, 'Vista previa'));
         acciones.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => corregir(b, m, it) }, it?.estado === 'entregada' ? 'Corregir' : 'Resultados'));
       }
       return [m.titulo, it?.fecha ? fmtFecha(it.fecha) : '—', ...AREAS.map(([k]) => pc(p[k])), h('strong', {}, pc(p.global)), h('span', {}, estado, acciones)];
@@ -280,7 +311,9 @@ export async function renderBusiness(view, ctx) {
         [...AREAS, ['global', 'Resultado global']].map(([k, t]) => [t, pc(ini[k]), pc(fin[k]), ini[k] === null || fin[k] === null ? '—' : `${fin[k] - ini[k] > 0 ? '+' : ''}${fin[k] - ini[k]} puntos`, fin[k] === null || ini[k] === null ? '—' : fin[k] >= obj[k].meta ? 'Sí' : 'Todavía no'])),
         h('h4', {}, 'Valoración final del docente'), final,
         h('div', { class: 'bs-firmas' }, h('div', {}, `Docente: ${docente}`), h('div', {}, `Coordinación: ${b.coordinacion || '—'}`), h('div', {}, 'Sello y fecha')),
-        h('p', { class: 'small muted' }, 'Informe de aprovechamiento de My English House. No sustituye a una certificación oficial de nivel.')));
+        h('p', { class: 'small muted' }, 'Informe de aprovechamiento de My English House Montcada. No sustituye a una certificación oficial de nivel.'),
+        h('p', { class: 'small muted' }, `Entidad que imparte la formación: ${ENTIDAD}`)),
+      h('div', { class: 'al-noimp' }, tablaPruebas()));
   }
 
   await pintar();

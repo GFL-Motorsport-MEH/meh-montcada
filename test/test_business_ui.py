@@ -7,7 +7,7 @@ time.sleep(0.8)
 EXTRA = """; const m2 = window.__mock.db;
   m2.al_business.push({ id: 'b1', alumno_id: 'a1', empresa: 'ACME', inicio: '2026-09-07', anios: 2, sesiones_anio: 70, min_fundae: 75, min_empresa: 85, valoraciones: {}, hojas: [] });
   m2.al_business_pruebas.push({ id: 'pz', clave: 'b2-inicial', titulo: 'Prueba inicial B2', activa: true, definicion: %s });
-  m2.al_business_intentos.push({ id: 'i1', business_id: 'b1', alumno_id: 'a1', prueba_id: 'pz', anio: 1, momento: 'inicial', token: 't1', estado: 'entregada', redaccion: 'Dear client', puntos: { uoe: 11, read: 5, listen: 4 }, rubricas: {} });
+  m2.al_business_intentos.push({ id: 'i1', business_id: 'b1', alumno_id: 'a1', prueba_id: 'pz', anio: 1, momento: 'inicial', token: 't1', estado: 'entregada', redaccion: 'Dear client', puntos: { uoe: 11, read: 5, listen: 4 }, respuestas: { u1: 2, u2: 3 }, rubricas: {}, propuesta: { writing: [3, 2, 2, 2], comentario: 'Correcto' } });
   m2.al_business_sesiones.push({ id: 'z1', business_id: 'b1', alumno_id: 'a1', fecha: '2026-09-07', crm: true, firmada: null }, { id: 'z2', business_id: 'b1', alumno_id: 'a1', fecha: '2026-09-09', crm: false, firmada: null });
 }""" % json.dumps(defi)
 SEMILLA = SEMILLA.rstrip()[:-1] + EXTRA
@@ -20,6 +20,9 @@ try:
         check("Informe de progreso · Ana García" in main.inner_text(), "abre el informe")
         check("50 %" in pg.locator(".bs-tile").nth(3).inner_text(), "asistencia 50 %")
         pg.get_by_role("button", name="Corregir").click()
+        pg.get_by_role("button", name="Usar esta nota").click()
+        check(pg.locator(".drawer select").nth(0).input_value() == "3", "aplica la nota propuesta")
+        pg.get_by_label("Texto corregido").fill("Dear client,")
         sels = pg.locator(".drawer select")
         for i, v in enumerate([3, 2, 2, 2, 3, 3, 2, 2]): sels.nth(i).select_option(str(v))
         pg.locator(".drawer button", has_text="Guardar").click(); pg.wait_for_timeout(800)
@@ -31,6 +34,21 @@ try:
         check(db(pg, "al_business_sesiones")[0]["firmada"] is True, "guarda la firma")
         pg.get_by_label("Mínimo exigido por la empresa").fill("90"); pg.get_by_label("Mínimo exigido por la empresa").press("Tab"); pg.wait_for_timeout(700)
         check(db(pg, "al_business")[0]["min_empresa"] == 90 and "empresa 90 %" in main.inner_text(), "mínimo editable")
+        check(db(pg, "al_business_intentos")[0]["correccion"] == "Dear client,", "guarda la corrección escrita")
+        pg.get_by_role("button", name="Resultados").first.click()
+        pg.get_by_role("button", name="Ver examen respondido").click(); pg.wait_for_timeout(500)
+        t = main.inner_text(); check("✓ Correcta" in t and "✗ Incorrecta" in t and "Texto corregido" in t, "examen corregido")
+        pg.get_by_role("button", name="← Volver").click(); pg.wait_for_timeout(700)
+        pg.get_by_role("button", name="Editar").click()
+        pg.get_by_label("Enunciado u1", exact=True).fill("Nueva pregunta"); pg.get_by_label("Correcta u1 B").check()
+        pg.locator(".drawer button", has_text="Guardar").click(); pg.wait_for_timeout(800)
+        u1 = db(pg, "al_business_pruebas")[0]["definicion"]["uoe"][0]
+        check(u1["q"] == "Nueva pregunta" and u1["k"] == 1, f"edita la prueba {u1}")
+        pg.get_by_role("button", name="Vista previa").last.click(); pg.wait_for_timeout(500)
+        check("Nueva pregunta" in main.inner_text(), "vista previa")
+        pg.emulate_media(media="print"); pg.evaluate("document.body.classList.add('bs-imp')"); pg.pdf(path="/tmp/examen.pdf", format="A4", margin={"top": "12mm", "bottom": "12mm", "left": "12mm", "right": "12mm"})
+        pg.emulate_media(media="screen"); pg.evaluate("document.body.classList.remove('bs-imp')")
+        pg.get_by_role("button", name="← Volver").click(); pg.wait_for_timeout(700)
         pg.screenshot(path="/tmp/business.png", full_page=True)
         pg.emulate_media(media="print"); pg.evaluate("document.body.classList.add('bs-imp')"); pg.pdf(path="/tmp/business.pdf", format="A4", margin={"top": "12mm", "bottom": "12mm", "left": "10mm", "right": "10mm"})
 
@@ -44,7 +62,7 @@ try:
         q.route("**/functions/v1/prueba-nivel*", fn)
         q.on("pageerror", lambda e: errores.append(str(e)))
         q.goto("http://127.0.0.1:8780/prueba.html?t=abc"); q.wait_for_timeout(900)
-        check(q.locator("fieldset").count() == 36, "36 preguntas")
+        check(q.locator("fieldset").count() == 28 and "Listening" not in q.locator("h2").all_inner_texts().__str__(), "28 preguntas, sin listening")
         q.locator("fieldset").nth(0).locator("input").nth(1).check(); q.locator("textarea").fill("Hello there client")
         q.screenshot(path="/tmp/prueba.png")
         q.get_by_role("button", name="Send my test").click(); q.get_by_role("button", name="Send my test").click(); q.wait_for_timeout(700)

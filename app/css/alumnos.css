@@ -53,6 +53,13 @@
 .bs-bloque { display: flex; flex-direction: column; gap: 10px; }
 .bs-bloque h4 { margin: 8px 0 0; }
 .bs-minimos input { width: 80px; }
+.bs-preg ul { list-style: none; margin: 4px 0 10px; padding-left: 14px; }
+.bs-ok { color: #1b7f3b; font-weight: 600; }
+.bs-mal { color: #c0392b; font-weight: 600; }
+.bs-edit { border: 1px solid var(--border, #e3e1da); border-radius: 8px; margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.bs-opcion { display: flex; gap: 8px; align-items: center; }
+.bs-opcion input[type=text] { flex: 1; }
+.bs-propuesta { border: 1px solid #2a4d7c; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .bs-intro { margin: 0; max-width: 95ch; line-height: 1.55; }
 .bs-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .bs-tile { border: 1px solid var(--border, #e3e1da); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; }
