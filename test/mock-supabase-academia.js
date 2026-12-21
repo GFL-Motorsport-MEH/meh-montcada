@@ -59,9 +59,10 @@ class Q {
   neq(c, v) { this.f.push((r) => r[c] !== v); return this; }
   gte(c, v) { this.f.push((r) => r[c] != null && r[c] >= v); return this; }
   lte(c, v) { this.f.push((r) => r[c] != null && r[c] <= v); return this; }
-  or(txt) { // solo «col.is.null,col.eq.valor»
-    const ps = String(txt).split(',').map((x) => x.split('.'));
-    this.f.push((r) => ps.some(([c, op, v]) => (op === 'is' ? (r[c] ?? null) === null : r[c] === v)));
+  or(txt) { // «col.is.null», «col.eq.valor» y «col.ilike.%texto%»
+    const ps = String(txt).split(',').map((x) => { const [c, op, ...v] = x.split('.'); return [c, op, v.join('.')]; });
+    const like = (val, pat) => String(val ?? '').toLowerCase().includes(String(pat).replace(/%/g, '').toLowerCase());
+    this.f.push((r) => ps.some(([c, op, v]) => (op === 'is' ? (r[c] ?? null) === null : op === 'ilike' ? like(r[c], v) : r[c] === v)));
     return this;
   }
   in(c, vs) { this.f.push((r) => vs.includes(r[c])); return this; }

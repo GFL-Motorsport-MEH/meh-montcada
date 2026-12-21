@@ -1417,3 +1417,7 @@ body.prog-v-abierto { overflow: hidden; }
 .ac-al-cab { padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ac-al-lista { list-style: none; margin: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
 .ac-al-txt { color: #8a2a12; }
+/* gastos de formularios: concepto de la factura enlazada y botón para abrirla (21-dic) */
+.fm-gvinc { display: flex; align-items: center; gap: 6px; font-size: 11.5px; margin-top: 2px; min-width: 0; }
+.fm-gvinc-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--muted, #666); }
+.fm-gfra { flex: none; padding: 1px 6px; font-size: 11.5px; }

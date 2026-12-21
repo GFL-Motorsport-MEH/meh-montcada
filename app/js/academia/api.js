@@ -381,10 +381,18 @@ export const tareasGrupos = () => memo('tareas_grupos', () => all('ac_tareas_gru
 export const reunionPlantilla = () => memo('reunion_plantilla', () => all('ac_reunion_plantilla'));
 // gastos de los formularios (0183) y búsqueda de gastos ya registrados en Gastos para enlazarlos
 export const formGastos = () => memo('formgastos', () => all('ac_formulario_gastos'));
+// gastos de Gastos enlazados desde otros sitios (p. ej. los gastos de un formulario): concepto y factura para enseñarlos y abrirlos
+export async function gastosPorIds(ids) {
+  ids = [...new Set((ids || []).filter(Boolean))];
+  if (!ids.length) return [];
+  const { data, error } = await supabase.from('gastos').select('id, empresa, concepto, cantidad, fecha_factura, factura_nr, link_factura').in('id', ids);
+  if (error) throw new Error(traducirError(error));
+  return data || [];
+}
 export async function buscarGastos(texto) {
   const t = String(texto || '').trim().replace(/[%,()]/g, ' ');
   if (t.length < 2) return [];
-  const { data, error } = await supabase.from('gastos').select('id, empresa, concepto, cantidad, fecha_factura, factura_nr')
+  const { data, error } = await supabase.from('gastos').select('id, empresa, concepto, cantidad, fecha_factura, factura_nr, link_factura')
     .or(`empresa.ilike.%${t}%,concepto.ilike.%${t}%,factura_nr.ilike.%${t}%`).order('fecha_factura', { ascending: false }).limit(15);
   if (error) throw new Error(traducirError(error));
   return data || [];

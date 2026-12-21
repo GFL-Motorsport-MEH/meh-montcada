@@ -5,6 +5,7 @@ import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO, normalizar } fr
 import { FORMULARIOS_URL } from '../config.js';
 import * as api from './api.js';
 import * as subcapas from '../subcapas.js';
+import { abrirFactura } from '../factura-archivo.js';
 import { campo, area, fecha, sel, drawer, cabecera, tabla, pill, nombreAlumno, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 import { abrirEditor, slugDe } from './formeditor.js';
 import { PLANTILLAS, FAMILIAS, nomFam, cargarFamilias, renombrarFamilia } from './formplantillas.js';
@@ -341,6 +342,25 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
   const d = drawer({ titulo: `🧾 Gastos · ${form.titulo}`, ancho: 720, onCerrar: () => alCambiar() });
   const mios = () => gastos.filter((g) => g.formulario_id === form.id).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')) || String(a.created_at).localeCompare(String(b.created_at)));
   let enlace = null; // gasto de Gastos elegido para enlazar
+  const vinc = new Map(); // gasto_id -> gasto de Gastos (concepto, nº de factura y enlace a la factura)
+  async function cargarVinc() {
+    const faltan = mios().map((g) => g.gasto_id).filter((id) => id && !vinc.has(id));
+    if (!faltan.length) return;
+    try { (await api.gastosPorIds(faltan)).forEach((x) => vinc.set(x.id, x)); faltan.forEach((id) => { if (!vinc.has(id)) vinc.set(id, null); }); pintar(); } catch { /* sin permiso para ver Gastos: se queda solo el 🔗 */ }
+  }
+  // línea bajo el concepto: de qué gasto de Gastos sale, con su concepto, y botón para abrir la factura
+  function lineaVinc(g) {
+    if (!g.gasto_id) return null;
+    const x = vinc.get(g.gasto_id);
+    if (x === undefined) return h('div', { class: 'fm-gvinc muted' }, '🔗 Enlazado con Gastos…');
+    if (x === null) return h('div', { class: 'fm-gvinc muted' }, '🔗 Enlazado con un gasto de Gastos');
+    const link = String(x.link_factura || '').trim();
+    return h('div', { class: 'fm-gvinc' },
+      h('span', { class: 'fm-gvinc-txt', title: [x.empresa, x.concepto, x.factura_nr ? `Fra. ${x.factura_nr}` : '', x.fecha_factura ? fmtFecha(x.fecha_factura) : ''].filter(Boolean).join(' · ') },
+        '🔗 ', [x.concepto || x.empresa || 'Gasto', x.factura_nr ? `fra. ${x.factura_nr}` : ''].filter(Boolean).join(' · ')),
+      link ? h('button', { type: 'button', class: 'btn ghost small fm-gfra', title: 'Abrir la factura', 'aria-label': `Abrir la factura de ${x.empresa || x.concepto || 'este gasto'}`, onclick: () => abrirFactura(link) }, '📄 Factura')
+        : h('span', { class: 'muted' }, ' · sin factura adjunta'));
+  }
   const fConcepto = h('input', { type: 'text', placeholder: 'Concepto (material, monitores, alquiler…)', 'aria-label': 'Concepto del gasto' });
   const fProv = h('input', { type: 'text', placeholder: 'Proveedor (opcional)', 'aria-label': 'Proveedor' });
   const fFecha = h('input', { type: 'date', value: hoyISO(), 'aria-label': 'Fecha del gasto' });
@@ -361,6 +381,7 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
     if (!fConcepto.value.trim() || fImp.value === '') { toast('Pon el concepto y el importe.', 'error'); return; }
     try {
       const n = await api.ins('ac_formulario_gastos', { formulario_id: form.id, concepto: fConcepto.value.trim(), proveedor: fProv.value.trim() || null, fecha: fFecha.value || null, importe: num(fImp.value), gasto_id: enlace?.id || null });
+      if (enlace) vinc.set(enlace.id, enlace);
       gastos.push(n); fConcepto.value = ''; fProv.value = ''; fImp.value = ''; enlace = null; clear(chipEnlace); toast('Gasto añadido'); pintar(); fConcepto.focus();
     } catch (ex) { toast(ex.message, 'error'); }
   }
@@ -372,7 +393,7 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
       h('colgroup', {}, h('col', { style: 'width:36%' }), h('col', { style: 'width:24%' }), h('col', { style: 'width:118px' }), h('col', { style: 'width:78px' }), h('col', { style: 'width:26px' })),
       h('thead', {}, h('tr', {}, h('th', {}, 'Concepto'), h('th', {}, 'Proveedor'), h('th', {}, 'Fecha'), h('th', { class: 'num' }, 'Importe'), h('th', {}, ''))),
       h('tbody', {}, l.map((g) => h('tr', {},
-        h('td', {}, editor ? h('input', { type: 'text', class: 'fm-in', value: g.concepto, 'aria-label': 'Concepto', onchange: (e) => { if (e.target.value.trim()) guardar(g, { concepto: e.target.value.trim() }); } }) : g.concepto, g.gasto_id ? h('span', { class: 'muted small', title: 'Enlazado con un gasto de Gastos' }, ' 🔗') : null),
+        h('td', {}, editor ? h('input', { type: 'text', class: 'fm-in', value: g.concepto, 'aria-label': 'Concepto', onchange: (e) => { if (e.target.value.trim()) guardar(g, { concepto: e.target.value.trim() }); } }) : g.concepto, lineaVinc(g)),
         h('td', {}, editor ? h('input', { type: 'text', class: 'fm-in', value: g.proveedor || '', 'aria-label': 'Proveedor', onchange: (e) => guardar(g, { proveedor: e.target.value.trim() || null }) }) : g.proveedor || ''),
         h('td', {}, editor ? h('input', { type: 'date', class: 'fm-in', value: g.fecha || '', 'aria-label': 'Fecha', onchange: (e) => guardar(g, { fecha: e.target.value || null }) }) : (g.fecha ? fmtFecha(g.fecha) : '')),
         h('td', { class: 'num' }, editor ? h('input', { type: 'text', inputmode: 'decimal', class: 'fm-in num', value: String(num(g.importe)).replace('.', ','), 'aria-label': 'Importe', onchange: (e) => guardar(g, { importe: num(e.target.value) }) }) : euros(num(g.importe))),
@@ -382,7 +403,7 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
       h('tfoot', {}, h('tr', {}, h('td', { colspan: 3 }, h('strong', {}, 'Total gastos')), h('td', { class: 'num' }, h('strong', {}, euros(tot))), h('td', {}))))
       : h('p', { class: 'muted small' }, 'Todavía no hay gastos en este formulario.'));
   }
-  pintar();
+  pintar(); cargarVinc();
   d.cuerpo.append(
     h('p', { class: 'small muted' }, 'Lo que ha costado esta actividad (material, monitores, comida…). Sale en la tarjeta del formulario, en su plantilla y en el balance (cobrado − gastos). Si el gasto ya está en Gastos, búscalo y quedará enlazado: no se cuenta dos veces en la contabilidad.'),
     lista,
