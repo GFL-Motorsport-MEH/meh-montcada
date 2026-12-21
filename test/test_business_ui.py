@@ -29,7 +29,7 @@ try:
         check(i1["respuesta_id"] == "r1" and i1["estado"] == "entregada" and i1["puntos"] == {"listen": 4, "uoe": 1, "read": 0}, f"vincula y corrige sola {i1['puntos']}")
         check(r1["alumno_id"] == "a1" and r1["estado"] == "procesada", "marca la respuesta como procesada")
         pg.get_by_role("button", name="Corregir").click()
-        check(pg.locator(".drawer").get_by_role("button", name="Proponer corrección").count() == 1, "botón para pedir la corrección")
+        check("claude.ai/scheduled-task/" in pg.locator(".drawer").get_by_role("link", name="Proponer corrección").get_attribute("href"), "botón que abre la tarea de corrección")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
         pg.evaluate("window.__mock.db.al_business_intentos[0].propuesta = { writing: [3,2,2,2], comentario: 'Correcto', correccion: 'Dear client.' }")
         pg.get_by_text("← Todos").click(); pg.wait_for_timeout(600); pg.get_by_text("ACME").first.click(); pg.wait_for_timeout(700)

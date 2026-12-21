@@ -36,6 +36,7 @@ const DIRECTORA = 'María Gómez Peñafiel · Directora';
 // entidad que imparte la formación y firma el informe
 const ENTIDAD = 'MIMAG English SL · NIF B22652960 · Calle Salvador Dalí 8, 08110 Montcada i Reixac';
 
+const TAREA_CORRECCION = 'https://claude.ai/scheduled-task/trig_01PCeCnjvJqMHU4XmLxQ8mWh';
 const SVG = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs, texto) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (texto !== undefined) e.textContent = texto; return e; };
 function grafico(momentos, intentos, meta) {
@@ -178,23 +179,18 @@ export async function renderBusiness(view, ctx) {
     const W = rub('writing', ['Contenido y tarea', 'Organización', 'Registro y léxico', 'Corrección gramatical']);
     const S = rub('speaking', ['Fluidez y coherencia', 'Gama y corrección', 'Pronunciación', 'Interacción']);
     const cajaPropuesta = h('div', {});
-    let pedida = false;
     const pintaPropuesta = () => {
       const p = it?.propuesta;
-      const boton = (texto, accion, clase = '') => h('button', { class: 'btn small ' + clase, type: 'button', onclick: async (e) => {
-        const bt = e.target; bt.disabled = true;
-        try { await accion(); } catch (ex) { fallo(ex); }
-        bt.disabled = false;
-      } }, texto);
-      const pedir = async () => { await api.pedirCorreccion(it.id); it.propuesta = null; pedida = true; pintaPropuesta(); };
+      // la corrección se lanza a mano desde Claude («Ejecutar ahora» en la tarea): aquí se abre la tarea y se recoge el resultado
       const comprobar = async () => {
         const nuevo = (await api.businessIntentos(b.id)).find((x) => x.id === it.id);
         if (!nuevo?.propuesta) { toast('Todavía no está. Suele tardar unos minutos.'); return; }
-        it.propuesta = nuevo.propuesta; pedida = false; pintaPropuesta();
+        it.propuesta = nuevo.propuesta; pintaPropuesta();
       };
-      const peticion = !it?.redaccion || !editor ? null : pedida
-        ? h('div', {}, h('p', { class: 'small muted' }, 'Claude está corrigiendo. Puedes cerrar este panel: la propuesta quedará guardada.'), boton('Comprobar si ya está', comprobar))
-        : boton(p ? 'Proponer otra vez' : 'Proponer corrección', pedir, 'primary');
+      const peticion = p || !it?.redaccion || !editor ? null : h('div', {},
+        h('p', { class: 'small muted' }, 'Se abre la tarea en Claude (cuenta de Gustavo): pulsa «Ejecutar ahora», espera unos minutos y vuelve aquí.'),
+        h('span', { class: 'bs-acciones' }, h('a', { class: 'btn small primary', href: TAREA_CORRECCION, target: '_blank', rel: 'noopener' }, 'Proponer corrección'),
+          h('button', { class: 'btn small', type: 'button', onclick: () => comprobar().catch(fallo) }, 'Comprobar si ya está')));
       clear(cajaPropuesta, p ? h('div', { class: 'bs-propuesta' }, h('strong', {}, `Nota propuesta por Claude: ${(p.writing || []).reduce((a, c) => a + c, 0)} / 20`), h('p', {}, p.comentario || ''),
         h('button', { class: 'btn small', type: 'button', onclick: () => W.forEach(([, x], i) => { x.value = String(p.writing?.[i] ?? ''); }) }, 'Usar esta nota (luego puedes cambiarla)'),
         p.correccion ? [h('h4', {}, 'Texto corregido propuesto'), h('div', { class: 'bs-redaccion' }, p.correccion), h('button', { class: 'btn small', type: 'button', onclick: () => { F.corr.value = p.correccion; } }, 'Usar esta corrección')] : null) : null, peticion);
