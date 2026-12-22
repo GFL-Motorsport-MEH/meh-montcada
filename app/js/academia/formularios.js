@@ -367,7 +367,7 @@ function editarGastos(form, { gastos, editor, alCambiar }) {
   const fImp = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00 €', 'aria-label': 'Importe del gasto' });
   const fBus = h('input', { type: 'search', placeholder: '🔎 O busca un gasto ya registrado en Gastos (empresa, concepto, nº factura)', 'aria-label': 'Buscar en Gastos' });
   const ayudaBus = h('p', { class: 'small muted fm-gayuda' });
-  api.esPropietario().then((p) => { prop = p; if (!p) { fBus.placeholder = '🔎 Busca su factura en Gastos (escribe antes el importe)'; ayudaBus.textContent = 'Solo salen las facturas de Gastos con el mismo importe que escribas.'; } });
+  api.esPropietario().then((p) => { prop = p; if (!p) { fBus.placeholder = '🔎 Busca su factura en Gastos (escribe antes el importe)'; ayudaBus.textContent = 'Solo salen los gastos de Gastos con el mismo importe que escribas (las nóminas, solo si se pagaron en efectivo).'; } });
   const resBus = h('div', { class: 'fm-gbus' });
   const chipEnlace = h('div');
   let tBus = null;

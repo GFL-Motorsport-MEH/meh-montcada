@@ -198,7 +198,7 @@ export function createClient() {
       if (fn === 'form_buscar_gastos') {
         const t = String(args.p_texto || '').toLowerCase(), imp = args.p_importe;
         const tx = (g) => !t || [g.empresa, g.concepto, g.factura_nr].some((v) => String(v || '').toLowerCase().includes(t));
-        const l = (db.gastos || []).filter((g) => esProp() ? (tx(g) && (imp == null || Math.abs(Number(g.cantidad) - imp) < 0.005)) : (imp != null && imp !== 0 && Math.abs(Number(g.cantidad) - imp) < 0.005 && !esNom(g.tipo) && tx(g)));
+        const l = (db.gastos || []).filter((g) => esProp() ? (tx(g) && (imp == null || Math.abs(Number(g.cantidad) - imp) < 0.005)) : (imp != null && imp !== 0 && Math.abs(Number(g.cantidad) - imp) < 0.005 && (!esNom(g.tipo) || /^efectivo/i.test(g.metodo_pago || '')) && tx(g)));
         return { data: (esProp() && !t && imp == null) ? [] : l.slice(0, 15), error: null };
       }
       if (fn === 'form_gastos_enlazados_seguro') {
