@@ -1,7 +1,7 @@
 // Pestaña Gastos: tabla tipo hoja de cálculo, una línea por gasto y editable en la propia fila
 // (desplegables para las listas, casillas para Pago / Banco / Gestoría). La ficha completa sigue en el botón ⋯.
 import { h, clear, fmtEUR2, fmtFecha, fmtFechaCorta, num, MESES, MESES_CORTO, capitalizar, tituloCategoria, normalizar, cargando, descargarCSV, mesDeFecha, hoyISO, toast, confirmar, fmtFechaHora, diaDeInstante, importeEscrito } from '../ui.js';
-import { anioContable } from '../gastos-ops.js';
+import { anioContable, cursoContable } from '../gastos-ops.js';
 import { ordenGuardado, guardarOrden } from '../orden-compartido.js';
 import * as om from '../orden-multi.js';
 import { abrirGastoForm } from './gasto-form.js';
@@ -105,6 +105,27 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
     if (chkTodos.checked) lista.forEach((g) => seleccion.add(g.id)); else seleccion.clear();
     pintar();
   } });
+  // copias de todos los gastos seleccionados (misma plantilla que «Duplicar» de la ficha); se elige la fecha de factura de las copias
+  async function duplicarSeleccion() {
+    const origen = gastos.filter((g) => seleccion.has(g.id));
+    if (!origen.length) return;
+    const iFecha = h('input', { type: 'date', value: hoyISO(), 'aria-label': 'Fecha de factura de las copias' });
+    const ok = await confirmar({ titulo: `Duplicar ${origen.length} ${origen.length === 1 ? 'gasto' : 'gastos'}`, ok: 'Duplicar', texto: h('div', {},
+      h('p', {}, 'Se crea una copia de cada uno con el mismo proveedor, concepto, importe, categoría, método y centro. Sin nº de factura, pago ni factura adjunta.'),
+      h('label', { class: 'check small' }, 'Fecha de factura de las copias: ', iFecha)) });
+    if (!ok) return;
+    const fecha = iFecha.value, cursoF = cursoContable(state.cursos, fecha);
+    if (!fecha || !cursoF) { toast('Pon una fecha que esté dentro de un curso.', 'error'); return; }
+    const mes = mesDeFecha(fecha);
+    try {
+      const nuevos = await crearGastos(origen.map((g) => ({ ...copiaDeGasto(g), fecha_factura: fecha, mes, curso_id: cursoF.id, pago: 'False', fecha_pago: null, fiscontal: 'False', check_banca: false, sin_factura: false, comentarios: '' })));
+      for (const n of nuevos) { if (n.curso_id === curso.id) gastos.unshift(n); }
+      if (nuevos.some((n) => n.curso_id !== curso.id)) ctx.invalidar(cursoF.id);
+      ctx.setGastos(curso.id, gastos);
+      toast(`${nuevos.length} ${nuevos.length === 1 ? 'gasto duplicado' : 'gastos duplicados'}`);
+      seleccion.clear(); pintar();
+    } catch (ex) { toast('No se han duplicado: ' + ex.message, 'error'); }
+  }
   async function enBloque(cambiosDe, texto) {
     const ids = [...seleccion];
     let n = 0;
@@ -134,6 +155,7 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
       } }, gastos.filter((g) => seleccion.has(g.id)).every((g) => g.resaltado) ? 'Quitar resaltado' : 'Resaltar en amarillo'),
       gastos.some((g) => seleccion.has(g.id) && g.revisado === false) ? h('button', { class: 'btn small', onclick: () => enBloque((g) => (g.revisado === false ? { revisado: true } : null), 'marcados como revisados') }, 'Marcar revisados') : null,
       gastos.some((g) => seleccion.has(g.id) && g.revisado !== false) ? h('button', { class: 'btn small', title: 'Quedan en naranja y en "Pendientes de revisar" hasta que los marques como revisados', onclick: () => enBloque((g) => (g.revisado === false ? null : { revisado: false }), 'marcados para revisar') }, 'Marcar para revisar') : null,
+      ctx.puedeEditar() ? h('button', { class: 'btn small', title: 'Crea una copia de cada gasto seleccionado', onclick: duplicarSeleccion }, 'Duplicar') : null,
       varios ? h('span', { class: 'barra-accion' }, 'Mover a', destino, h('button', { class: 'btn small primary', onclick: async () => {
         try {
           const nuevos = await moverGastosACentro([...seleccion], destino.value);
