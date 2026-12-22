@@ -839,6 +839,7 @@ try:
         check(page.locator(".ac-rag-r", has_text="Lola").count() >= 1 and page.locator(".ac-rag-r", has_text="Pepe").count() == 0, "Alergias: la agenda solo enseña a los alumnos con alergia")
         check(page.locator(".ac-rag-r", has_text="🥜").count() >= 1, "Alergias: cada alergia lleva su icono (cacahuete 🥜)")
         check(page.locator(".ac-al-dia").count() == 5 and page.locator(".ac-al-dia", has_text="Martes").locator("tr", has_text="Lola").count() == 1, "Alergias: lista día a día de lunes a viernes debajo de la agenda")
+        check(page.locator(".ac-al-total tbody tr", has_text="Lola").count() == 1 and page.locator(".ac-al-total tbody tr", has_text="Pepe").count() == 0 and page.get_by_role("button", name="Imprimir").count() == 1, "Alergias: listado total de alergias y botón de imprimir")
         page.get_by_role("tab", name="Lista de alumnos").click(); page.wait_for_timeout(400)
         ir(page, "ac_calendario"); page.wait_for_timeout(400); page.get_by_role("tab", name="🎨 Talleres").click(); page.wait_for_timeout(700)
         (page.locator(".seg-btn[data-g='kids']").click(), page.locator(".seg-btn[data-k='1']").click()); page.wait_for_timeout(500)

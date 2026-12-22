@@ -75,15 +75,29 @@ export async function renderAlergias(view, ctx) {
           h('td', { class: 'ac-al-h' }, r.hora), h('td', {}, h('b', {}, nombreAlumno(r.alumno))), h('td', { class: 'small' }, r.grupo.nombre),
           h('td', {}, h('span', { class: 'ac-al-ic' }, iconosAlergia(r.alumno.intolerancias)), ' ', h('span', { class: 'small ac-al-txt' }, r.alumno.intolerancias.trim())))))) : h('div', { class: 'muted small' }, 'Sin alumnos con alergias.'));
     }));
+    // listado total: todos los alumnos inscritos con alergia, con sus grupos y días
+    const gruposDe = new Map();
+    for (const g of grupos) { if (g.activo === false) continue; for (const m of g.miembros || []) { if (!conPor.has(m.alumno_id) || (m.fecha_baja && m.fecha_baja <= hoy)) continue;
+      const dias = (g.sesiones || []).filter((s) => s.dia <= 5 && (!m.dias?.length || m.dias.includes(s.dia))).map((s) => `${DIAS[s.dia].slice(0, 3)} ${hhmm(s.hora_inicio)}`);
+      if (!gruposDe.has(m.alumno_id)) gruposDe.set(m.alumno_id, []); gruposDe.get(m.alumno_id).push({ g, dias }); } }
+    const total = con.filter((a) => (!q || norm(`${nombreAlumno(a)} ${a.intolerancias}`).includes(q)) && (!f.modalidad || (gruposDe.get(a.id) || []).some((x) => x.g.modalidad === f.modalidad)))
+      .sort((x, y) => nombreAlumno(x).localeCompare(nombreAlumno(y), 'es'));
+    const tablaTotal = h('section', { class: 'card ac-al-total' }, h('h3', { class: 'sub-titulo' }, `Listado total de alergias e intolerancias · ${total.length}`),
+      total.length ? h('table', { class: 'ac-tall-tabla ac-al-tabla' }, h('thead', {}, h('tr', {}, ['ID', 'Alumno', 'Grupo y horario', 'Alergia / intolerancia'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, total.map((a) => h('tr', {}, h('td', { class: 'ac-al-h' }, String(a.num ?? '')), h('td', {}, h('b', {}, nombreAlumno(a))),
+          h('td', { class: 'small' }, (gruposDe.get(a.id) || []).map((x) => `${x.g.nombre}${x.dias.length ? ` (${x.dias.join(', ')})` : ''}`).join(' · ') || 'Sin grupo'),
+          h('td', {}, h('span', { class: 'ac-al-ic' }, iconosAlergia(a.intolerancias)), ' ', h('span', { class: 'small ac-al-txt' }, a.intolerancias.trim())))))) : h('div', { class: 'muted small' }, 'Ningún alumno con alergias.'));
     clear(cuerpo,
       h('div', { class: 'count' }, `${nAl.size} alumno(s) con alergias o intolerancias en horario${sinGrupo.length ? ` · ${sinGrupo.length} sin grupo` : ''}`),
       recs.length ? vistaAgenda({ clave: 'alergias', recs, nombre: (a) => nombreAlumno(a), clase: (r) => iconosTexto(r.alumno.intolerancias), abrir: (r) => abrirFicha(r.alumno, ctx, () => { api.invalidar(); refrescar(); }), hora: (r) => r.hora })
         : h('div', { class: 'card empty' }, con.length ? 'Ningún alumno con alergias coincide con el filtro.' : 'Ningún alumno tiene alergias apuntadas.'),
-      h('h3', { class: 'sub-titulo' }, 'Día a día (lunes a viernes)'), lista,
+      h('h3', { class: 'sub-titulo' }, 'Día a día (lunes a viernes)'), lista, tablaTotal,
       sinGrupo.length ? h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, 'Con alergias y sin grupo en el horario'),
         h('ul', { class: 'ac-al-lista' }, sinGrupo.sort((x, y) => nombreAlumno(x).localeCompare(nombreAlumno(y), 'es')).map((a) => h('li', {}, h('b', {}, nombreAlumno(a)), ' ', h('span', { class: 'ac-al-ic' }, iconosAlergia(a.intolerancias)), h('span', { class: 'small ac-al-txt' }, ` ${a.intolerancias.trim()}`))))) : null);
   }
   clear(view, cabecera('Alumnos', null, segAlumnos('alergias')),
-    h('div', { class: 'section-actions', style: 'margin:4px 0 8px' }, h('span', { class: 'muted small' }, 'Alumnos con alergias o intolerancias, por día y franja horaria'), selMod, buscador), cuerpo);
+    h('div', { class: 'section-actions ac-al-barra', style: 'margin:4px 0 8px' }, h('span', { class: 'muted small' }, 'Alumnos con alergias o intolerancias, por día y franja horaria'), selMod, buscador, h('button', { class: 'btn small', type: 'button', onclick: () => { document.body.classList.add('imprimir-alergias'); window.print(); } }, '🖨 Imprimir')),
+    h('h2', { class: 'solo-imprimir' }, `Alergias e intolerancias · ${curso.nombre}`), cuerpo);
+  window.onafterprint = () => document.body.classList.remove('imprimir-alergias');
   pintar();
 }
