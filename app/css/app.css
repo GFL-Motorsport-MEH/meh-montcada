@@ -933,3 +933,15 @@ table.modo-suma td:has(> input.gc-num) input { cursor: copy; pointer-events: non
 .od-carpeta { display: flex; justify-content: space-between; gap: 10px; text-align: left; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface, #fff); cursor: pointer; font: inherit; }
 .od-carpeta:hover { background: var(--hover, #f3f4f6); }
 .od-migas { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 4px; }
+
+/* ---------- visor de facturas ---------- */
+.visor-overlay { z-index: 70; padding: 12px; }
+.visor { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); width: min(980px, 100%); height: min(94vh, 1100px); display: flex; flex-direction: column; overflow: hidden; }
+.visor-barra { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.visor-titulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.visor-acciones { display: flex; align-items: center; gap: 6px; }
+.visor-zoom { min-width: 46px; text-align: center; }
+.visor-cuerpo { flex: 1; overflow: auto; background: var(--surface-2); padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; outline: none; }
+.visor-pagina { background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); max-width: none; }
+.visor-imagen { max-width: none; height: auto; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+.visor-estado { margin: auto; }

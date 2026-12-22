@@ -1,7 +1,7 @@
 // Subir y abrir los PDFs de facturas guardados en Storage.
 import { h, toast } from './ui.js';
 import { elegirCarpetaGastos, claveCentro, trimestreDeFecha } from './facturas-enviadas.js';
-import { subirFactura, urlFactura } from './db.js';
+import { subirFactura } from './db.js';
 
 export const esArchivoSubido = (link) => /^(storage|od):/.test(String(link || ''));
 
@@ -29,14 +29,15 @@ export async function carpetaFacturaOD(g, nombreCentro = '') {
   return `${trim}/${await carpetaGastosDe(trim, nombreCentro)}`;
 }
 
-// Abre la factura en otra pestaña (la ventana se abre antes de pedir el enlace firmado para que el navegador no la bloquee)
+// Abre la factura en el visor de la app (los enlaces externos, p. ej. de Google Drive, se abren en otra pestaña)
 export async function abrirFactura(link) {
-  const w = window.open('', '_blank');
-  try {
-    const url = await urlFactura(link);
-    if (!url) { w?.close(); toast('Esta factura no tiene un enlace que se pueda abrir.', 'error'); return; }
-    if (w) { w.opener = null; w.location.href = url; } else window.location.href = url;
-  } catch (ex) { w?.close(); toast('No se ha podido abrir la factura: ' + ex.message, 'error'); }
+  if (/^https?:\/\//i.test(String(link || ''))) { window.open(link, '_blank', 'noopener'); return; }
+  if (!esArchivoSubido(link)) { toast('Esta factura no tiene un enlace que se pueda abrir.', 'error'); return; }
+  await (await import('./visor-factura.js')).verFactura(link, 'Factura');
+}
+export async function descargarFactura(link) {
+  try { await (await import('./visor-factura.js')).descargarFacturaArchivo(link); }
+  catch (ex) { toast('No se ha podido descargar la factura: ' + ex.message, 'error'); }
 }
 
 // Botón "Subir PDF": elige archivo, lo sube y llama a onSubido(link)
@@ -71,13 +72,13 @@ export function bloqueFactura({ miniatura, file, link }) {
   if (!miniatura && !file && !link) return null;
   const abrir = () => {
     if (link) return abrirFactura(link);
-    if (file) { const url = URL.createObjectURL(file); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 600000); }
+    if (file) return import('./visor-factura.js').then((m) => m.verFactura(file, file.name));
   };
   const img = miniatura
     ? h('img', { src: miniatura, alt: 'Miniatura de la factura' })
     : h('span', { class: 'mini-ico' }, 'Sin vista previa');
   return h('div', { class: 'factura-mini' },
-    h('button', { type: 'button', class: 'mini-img', title: 'Abrir la factura en otra pestaña', 'aria-label': 'Abrir la factura', onclick: abrir }, img),
+    h('button', { type: 'button', class: 'mini-img', title: 'Ver la factura', 'aria-label': 'Ver la factura', onclick: abrir }, img),
     h('div', { class: 'mini-info' },
       h('strong', {}, 'Factura escaneada'),
       file ? h('span', { class: 'muted small mini-nombre' }, file.name) : null,

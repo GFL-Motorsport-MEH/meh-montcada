@@ -4,7 +4,7 @@ import { cursoContable, mesContable, esCategoriaWP } from '../gastos-ops.js';
 import { crearGasto, crearGastos, actualizarGasto, borrarGasto } from '../db.js';
 import { dividirEnMeses, dividirEnCentros } from '../gastos-ops.js';
 import { bloqueConciliacionGasto } from '../vinculos.js';
-import { botonSubirFactura, abrirFactura, esArchivoSubido, bloqueFactura, carpetaFacturaOD } from '../factura-archivo.js';
+import { botonSubirFactura, abrirFactura, descargarFactura, esArchivoSubido, bloqueFactura, carpetaFacturaOD } from '../factura-archivo.js';
 
 const esVerdad = (v) => /^(true|1|x|verdadero)$/i.test(String(v ?? '').trim());
 
@@ -113,6 +113,10 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
   const lSub = campo('Subcategoría', fSub, { req: true });
 
   const btnGuardar = h('button', { class: 'btn primary', type: 'submit' }, nuevo ? 'Guardar gasto' : 'Guardar cambios');
+  // gasto pendiente de revisar: un botón que lo da por revisado y guarda (además de poder quitar la marca «Para revisar»)
+  const btnRevisada = !nuevo && g.revisado === false
+    ? h('button', { class: 'btn primary btn-revisada', type: 'button', title: 'Da el gasto por revisado y guarda los cambios', onclick: () => { cRevisar.checked = false; sucio = true; form.requestSubmit(); } }, '✓ Revisada')
+    : null;
   const btnBorrar = !nuevo && ctx.esAdmin() ? h('button', { class: 'btn danger', type: 'button', onclick: borrar }, 'Borrar') : null;
   const errGeneral = h('div', { class: 'banner error', role: 'alert', hidden: true });
 
@@ -150,7 +154,8 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
           botonSubirFactura({ carpeta: () => state.cursos.find((c) => c.id === fCurso.value)?.nombre || 'general',
             destino: () => carpetaFacturaOD({ fecha_factura: fFechaFactura.value, fecha_pago: fFechaPago.value }, state.centros.find((c) => c.id === fCentro.value)?.nombre),
             onSubido: (link, file) => { fLink.value = link; sucio = true; cSinFactura.checked = false; toast(`"${file.name}" subido. Guarda el gasto para conservarlo.`); } }),
-          h('button', { type: 'button', class: 'btn small', onclick: () => { const v = fLink.value.trim(); if (v) abrirFactura(v); } }, 'Abrir')), { full: true }),
+          h('button', { type: 'button', class: 'btn small', title: 'Ver la factura aquí, sin descargarla', onclick: () => { const v = fLink.value.trim(); if (v) abrirFactura(v); } }, 'Ver'),
+          h('button', { type: 'button', class: 'btn small', title: 'Guardar una copia de la factura en este ordenador', onclick: () => { const v = fLink.value.trim(); if (!esArchivoSubido(v)) { toast('La factura no está guardada en la app ni en OneDrive: ábrela con «Ver».', 'error'); return; } descargarFactura(v); } }, 'Descargar factura')), { full: true }),
         campo('NIF', fNif), campo('IBAN', fIban), campo('SWIFT', fSwift),
         campo('Comentarios', fComentarios, { full: true })),
       nuevo ? null : bloqueConciliacionGasto(g),
@@ -162,7 +167,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
         nuevo ? null : h('button', { class: 'btn', type: 'button', onclick: () => dividir('meses') }, 'Dividir entre meses'),
         nuevo || state.centros.filter((c) => c.activo !== false).length < 2 ? null : h('button', { class: 'btn', type: 'button', onclick: () => dividir('centros') }, 'Dividir entre centros')),
       h('div', { style: 'display:flex; gap:8px' },
-        h('button', { class: 'btn', type: 'button', onclick: () => cerrar() }, 'Cancelar'), btnGuardar)));
+        h('button', { class: 'btn', type: 'button', onclick: () => cerrar() }, 'Cancelar'), btnRevisada, btnGuardar)));
 
   form.addEventListener('change', () => { sucio = true; });
   const overlay = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === overlay) cerrar(); } }, form);

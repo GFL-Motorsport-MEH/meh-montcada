@@ -19,7 +19,7 @@ gastos = [g(1, "Acme SL", 100, "2026-11-05", nif="B123"), g(2, "Previntegral", 5
           g(3, "Luz Octubre SL", 80, "2026-10-20"), g(4, "Vieja Septiembre SL", 30, "2026-09-15"), g(5, "Sin Pago SL", 200, "2026-11-12", link_factura=None, sin_factura=False),
           g(6, "Tarjeta Dic SL", 40, "2026-12-03"),
           g(7, "Paula Efectivo B", 110, "2026-11-15", metodo_pago="Efectivo", sin_factura=True, link_factura=None, tipo="Nomina"),  # Gastos B: no va a la gestoría
-          g(8, "Ferreteria Caja SL", 45, "2026-11-16", metodo_pago="Efectivo")]  # efectivo CON factura: sí va
+          g(8, "Ferreteria Caja SL", 45, "2026-11-16", metodo_pago="Efectivo"), g(9, "Pendiente SL", 25, "2026-11-18", revisado=False)]  # efectivo CON factura: sí va
 mv = lambda i, f, c, imp, saldo, **kw: {"id": f"m{i}", "cuenta_id": "k1", "fecha": f, "fecha_valor": f, "concepto": c, "importe": imp, "saldo": saldo, "estado": "pendiente", "clave": f"c{i}", "centro_id": "cen-montcada", **kw}
 gastos += [g(20, "Maria Antigua B", 60, "2025-11-15", curso_id="cu0", centro_id="cen-alcantarilla", metodo_pago="Efectivo", sin_factura=True, link_factura=None, tipo="Nomina"),
            g(21, "Transfer Sin Fra SL", 300, "2026-11-18", metodo_pago="Transferencia", sin_factura=True, link_factura=None)]
@@ -46,9 +46,10 @@ def check(c, msg):
 try:
     with sync_playwright() as p:
         b = p.chromium.launch()
-        ctxb = b.new_context(viewport={"width": 1280, "height": 1000})
+        ctxb = b.new_context(viewport={"width": 1280, "height": 1000}, accept_downloads=True)
         page = ctxb.new_page()
         page.route(SUPA, lambda r: r.fulfill(path=str(TEST / "mock-supabase.js"), content_type="application/javascript"))
+        page.route(re.compile(r"https://cdn\.jsdelivr\.net/npm/pdfjs-dist@.*"), lambda r: r.fulfill(path=str(TEST / "mock-pdfjs.js"), content_type="application/javascript"))
         page.route("**/__fixtures.json", lambda r: r.fulfill(path=str(TMP / "fx.json"), content_type="application/json"))
         page.route(re.compile(r"https://fonts\.(googleapis|gstatic)\.com/.*"), lambda r: r.abort())
         page.on("pageerror", lambda e: errores.append(str(e)))
@@ -56,7 +57,7 @@ try:
         page.goto(URL)
         page.get_by_label("Email").fill("admin@example.com"); page.get_by_label("Contraseña").fill("secreto123")
         page.get_by_role("button", name="Entrar").click()
-        page.get_by_role("link", name="Gastos", exact=True).click()
+        page.get_by_role("link", name=re.compile(r"^Gastos")).click()
         expect(page.get_by_role("heading", name=re.compile("Gastos ·"))).to_be_visible(timeout=10000)
         page.wait_for_timeout(500)
         page.locator("tr[data-id=g1]").get_by_role("button", name=re.compile("Editar|Abrir ficha|Ficha", re.I)).first.click() if page.locator("tr[data-id=g1]").get_by_role("button", name=re.compile("Editar|Abrir ficha|Ficha", re.I)).count() else page.locator("tr[data-id=g1] td").nth(4).dblclick()
@@ -87,6 +88,48 @@ try:
         copias = page.evaluate("() => window.__mock.db.gastos.filter(g => ['Acme SL', 'Previntegral'].includes(g.empresa))")
         check(len(copias) == 5, f"ahora hay 5 gastos de Acme/Previntegral (3 + 2 copias nuevas): {len(copias)}")
         check(all(not c.get("link_factura") and c.get("pago") == "False" for c in copias if c["id"] not in ("g1", "g2") and c.get("fecha_factura") == page.evaluate("() => new Date().toISOString().slice(0, 10)")), "las copias van sin factura ni pago")
+        print("duplicar en Gastos B")
+        page.get_by_role("tab", name=re.compile("Gastos B")).click()
+        expect(page.get_by_role("heading", name=re.compile("Gastos B ·"))).to_be_visible(timeout=10000)
+        page.wait_for_timeout(500)
+        page.locator("tr[data-id=g7] input[type=checkbox]").first.check(); page.wait_for_timeout(300)
+        page.locator(".barra-seleccion").get_by_role("button", name="Duplicar").click(); page.wait_for_timeout(300)
+        page.get_by_role("button", name="Duplicar", exact=True).last.click(); page.wait_for_timeout(1000)
+        copia = page.evaluate("() => window.__mock.db.gastos.filter(g => g.empresa === 'Paula Efectivo B' && g.id !== 'g7')[0]")
+        check(copia and copia["sin_factura"] is True and copia["pago"] == "True" and copia["metodo_pago"] == "Efectivo", "la copia de un gasto B sigue siendo gasto B (efectivo, sin factura, pagado)")
+        check(page.locator("tr[data-id=%s]" % copia["id"]).count() == 1, "y aparece en Gastos B")
+        page.get_by_role("tab", name=re.compile("^Gastos$")).click() if page.get_by_role("tab", name=re.compile("^Gastos$")).count() else None
+        page.wait_for_timeout(400)
+        print("visor de facturas")
+        popups = []; page.on("popup", lambda pp: popups.append(pp))
+        page.add_init_script("window.__textoFactura = 'Factura de prueba';") if False else page.evaluate("() => { window.__textoFactura = 'Factura de prueba'; }")
+        page.locator("tr[data-id=g1]").get_by_role("button", name=re.compile("Abrir factura")).click()
+        page.locator(".visor canvas.visor-pagina").first.wait_for(timeout=8000)
+        check(page.locator(".visor").is_visible() and len(popups) == 0, "la factura se ve dentro de la app (sin pestaña nueva)")
+        check(page.locator(".visor").get_by_role("button", name=re.compile("Descargar", re.I)).count() == 0, "el visor no ofrece descarga")
+        page.locator(".visor").get_by_role("button", name="Ampliar").click(); page.wait_for_timeout(200)
+        check("%" in page.locator(".visor-zoom").inner_text(), "el zoom funciona")
+        page.keyboard.press("Escape"); page.wait_for_timeout(200)
+        check(page.locator(".visor").count() == 0, "Escape cierra el visor")
+        page.locator("tr[data-id=g1]").get_by_role("button", name=re.compile("Abrir ficha")).click(); page.wait_for_timeout(600)
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Descargar factura").click()
+        check(dl.value.suggested_filename.endswith(".pdf"), f"«Descargar factura» en la ficha descarga el archivo ({dl.value.suggested_filename})")
+        page.get_by_role("button", name="Ver", exact=True).click()
+        page.locator(".visor").wait_for(timeout=5000)
+        check(page.locator(".visor").count() == 1, "«Ver» en la ficha abre el visor")
+        page.keyboard.press("Escape"); page.wait_for_timeout(200)
+        page.get_by_role("button", name="Cancelar").click(); page.wait_for_timeout(300)
+        print("botón Revisada")
+        page.get_by_role("tab", name=re.compile("^Gastos$")).click() if page.get_by_role("tab", name=re.compile("^Gastos$")).count() else None
+        page.wait_for_timeout(400)
+        page.locator("tr[data-id=g1]").get_by_role("button", name=re.compile("Abrir ficha")).click(); page.wait_for_timeout(500)
+        check(page.get_by_role("button", name="✓ Revisada").count() == 0, "un gasto ya revisado no muestra «Revisada»")
+        page.get_by_role("button", name="Cancelar").click(); page.wait_for_timeout(300)
+        page.locator("tr[data-id=g9]").get_by_role("button", name=re.compile("Abrir ficha")).click(); page.wait_for_timeout(500)
+        page.get_by_role("button", name="✓ Revisada").click(); page.wait_for_timeout(900)
+        check(page.evaluate("() => window.__mock.db.gastos.find(g => g.id === 'g9').revisado") is True, "«Revisada» lo marca como revisado y guarda")
+        check(page.locator("form.drawer").count() == 0, "y cierra la ficha")
         check(not errores, f"sin errores de página: {errores}")
         b.close()
     print(f"duplicar gasto: {ok} comprobaciones OK")

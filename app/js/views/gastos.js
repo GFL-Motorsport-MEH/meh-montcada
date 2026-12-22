@@ -118,7 +118,8 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
     if (!fecha || !cursoF) { toast('Pon una fecha que esté dentro de un curso.', 'error'); return; }
     const mes = mesDeFecha(fecha);
     try {
-      const nuevos = await crearGastos(origen.map((g) => ({ ...copiaDeGasto(g), fecha_factura: fecha, mes, curso_id: cursoF.id, pago: 'False', fecha_pago: null, fiscontal: 'False', check_banca: false, sin_factura: false, comentarios: '' })));
+      const nuevos = await crearGastos(origen.map((g) => ({ ...copiaDeGasto(g), fecha_factura: fecha, mes, curso_id: cursoF.id, fiscontal: 'False', comentarios: '',
+        ...(esGastoB(g) ? { pago: 'True', fecha_pago: fecha, sin_factura: true, check_banca: true } : { pago: 'False', fecha_pago: null, sin_factura: false, check_banca: false }) })));
       for (const n of nuevos) { if (n.curso_id === curso.id) gastos.unshift(n); }
       if (nuevos.some((n) => n.curso_id !== curso.id)) ctx.invalidar(cursoF.id);
       ctx.setGastos(curso.id, gastos);
@@ -611,8 +612,12 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
   }
 
   // datos que se repiten al duplicar un gasto; fecha de factura de hoy, sin nº de factura, pago, factura adjunta ni comentarios
-  const copiaDeGasto = (g) => Object.fromEntries(['tipo', 'empresa', 'concepto', 'cantidad', 'categoria_id', 'subcategoria_id', 'categoria_texto', 'subcategoria_texto', 'periodicidad', 'metodo_pago', 'nif', 'iban', 'swift', 'centro_id']
-    .filter((k) => g[k] != null && g[k] !== '').map((k) => [k, g[k]]));
+  const copiaDeGasto = (g) => {
+    const base = Object.fromEntries(['tipo', 'empresa', 'concepto', 'cantidad', 'categoria_id', 'subcategoria_id', 'categoria_texto', 'subcategoria_texto', 'periodicidad', 'metodo_pago', 'nif', 'iban', 'swift', 'centro_id']
+      .filter((k) => g[k] != null && g[k] !== '').map((k) => [k, g[k]]));
+    // un gasto de «Gastos B» (efectivo y sin factura) se duplica como gasto B, pagado: si no, la copia saltaría a Gastos
+    return esGastoB(g) ? { ...base, sin_factura: true, pago: 'True', fecha_pago: hoyISO(), check_banca: true } : base;
+  };
   function editar(g) {
     abrirGastoForm({
       gasto: g, ctx,

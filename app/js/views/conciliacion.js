@@ -159,7 +159,7 @@ async function renderConciliacion(cont, ctx) {
           if (chk.checked) { const v = r2(Math.min(c.restante, Math.max(pendiente(), 0)) || c.restante); sel.set(c.id, v); imp.value = v; imp.disabled = false; } else { sel.delete(c.id); imp.value = ''; imp.disabled = true; }
           pintarTotal();
         } });
-        const ver = c.link ? h('button', { type: 'button', class: 'btn small btn-ver-factura', title: 'Abrir la factura en otra pestaña', onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); abrirFactura(c.link); } }, 'Ver factura') : null;
+        const ver = c.link ? h('button', { type: 'button', class: 'btn small btn-ver-factura', title: 'Ver la factura', onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); abrirFactura(c.link); } }, 'Ver factura') : null;
         return h('label', { class: 'check small cand' }, chk, h('span', {}, c.texto, c.restante !== undefined && c.parcial ? h('span', { class: 'muted' }, ` (por cubrir ${fmtEUR2(c.restante)})`) : null, c.motivo ? h('span', { class: 'line2' }, c.motivo) : null, ver), imp);
       }) : h('p', { class: 'muted small' }, opciones.length ? 'No hay candidatos claros (mismo importe o empresa reconocida). Escribe en el buscador o marca «otros centros».' : 'No hay nada que encaje. Prueba con otra búsqueda.'));
       pintarTotal();
