@@ -1439,5 +1439,5 @@ td.ac-cuota-cambio input { text-decoration: underline #d6291f 2px; text-underlin
   body.imprimir-alergias .ac-al-barra, body.imprimir-alergias .section-head, body.imprimir-alergias .ac-cum-barra, body.imprimir-alergias .ac-cum-mas { display: none !important; }
   body.imprimir-alergias .ac-al-dias { grid-template-columns: 1fr 1fr; }
   body.imprimir-alergias .ac-al-dia, body.imprimir-alergias .ac-al-total tr { break-inside: avoid; }
-  body.imprimir-alergias .ac-al-total { break-before: page; }
+  body.imprimir-alergias .ac-al-sec, body.imprimir-alergias .ac-rag + .count, body.imprimir-alergias .small.muted { display: none !important; }
 }

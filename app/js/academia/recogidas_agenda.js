@@ -19,8 +19,11 @@ const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const estado = {}; // por clave de agenda: { modo, ancla } (se conservan al cambiar de pestaña)
 
 // recs: filas con alumno, dias y hora; nombre(alumno) → texto; clase(r) → texto de la clase del colegio; abrir(r) abre la ficha
-export function vistaAgenda({ clave = 'recogidas', recs, nombre, clase, abrir, hora = (r) => r.hora_recogida ?? r.hora }) {
-  const E = estado[clave] || (estado[clave] = { modo: leerV(`${clave}.agenda.modo`, 'semana') === 'mes' ? 'mes' : 'semana', ancla: hoyISO() });
+// extra (opcional): { clave, label, render() } añade una tercera vista junto a Semana y Mes; onModo(modo) avisa de cada cambio de vista
+export function vistaAgenda({ clave = 'recogidas', recs, nombre, clase, abrir, hora = (r) => r.hora_recogida ?? r.hora, extra = null, onModo = null }) {
+  const modoGuardado = leerV(`${clave}.agenda.modo`, 'semana');
+  const E = estado[clave] || (estado[clave] = { modo: modoGuardado === 'mes' ? 'mes' : extra && modoGuardado === extra.clave ? extra.clave : 'semana', ancla: hoyISO() });
+  if (E.modo === extra?.clave === false && E.modo !== 'semana' && E.modo !== 'mes') E.modo = 'semana';
   const caja = h('div', { class: 'ac-cum ac-rag' });
   const delDia = (f) => { const d = diaSemana(f); return recs.filter((r) => (r.dias || []).includes(d)).sort((a, b) => (hora(a) || '99').localeCompare(hora(b) || '99') || nombre(a.alumno).localeCompare(nombre(b.alumno), 'es')); };
 
@@ -32,6 +35,7 @@ export function vistaAgenda({ clave = 'recogidas', recs, nombre, clase, abrir, h
   }
 
   function pintar() {
+    if (onModo) onModo(E.modo);
     const hoy = hoyISO(); const semana = lunesDe(E.ancla);
     const nav = (paso) => { E.ancla = E.modo === 'mes' ? (() => { const d = aFecha(E.ancla); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + paso); return iso(d); })() : sumar(E.ancla, 7 * paso); pintar(); };
     const titulo = E.modo === 'mes' ? mesTxt(E.ancla) : `${corto(semana)} – ${corto(sumar(semana, 4))} ${aFecha(sumar(semana, 4)).getUTCFullYear()}`;
@@ -42,9 +46,14 @@ export function vistaAgenda({ clave = 'recogidas', recs, nombre, clase, abrir, h
         h('button', { class: 'btn small', type: 'button', onclick: () => { E.ancla = hoyISO(); pintar(); } }, 'Hoy'),
         h('button', { class: 'btn small', type: 'button', 'aria-label': E.modo === 'mes' ? 'Mes siguiente' : 'Semana siguiente', onclick: () => nav(1) }, '›'),
         h('h3', {}, titulo)),
-      h('div', { class: 'segmented', role: 'tablist' }, [['semana', 'Semana'], ['mes', 'Mes']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(E.modo === k), onclick: () => cambia(k) }, l))));
+      h('div', { class: 'segmented', role: 'tablist' }, [['semana', 'Semana'], ['mes', 'Mes'], ...(extra ? [[extra.clave, extra.label]] : [])].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(E.modo === k), onclick: () => cambia(k) }, l))));
 
     let cuerpo;
+    if (extra && E.modo === extra.clave) {
+      const barraX = h('div', { class: 'ac-cum-barra' }, h('h3', {}, extra.label), barra.lastChild);
+      clear(caja, barraX, extra.render(), h('div', { class: 'small muted' }, 'Pulsa Semana o Mes para volver a la agenda.'));
+      return;
+    }
     if (E.modo === 'semana') {
       cuerpo = h('div', { class: 'ac-cum-semana ac-rag-sem' }, DIAS.map((nom, i) => {
         const f = sumar(semana, i); const lista = delDia(f);
