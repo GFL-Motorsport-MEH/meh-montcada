@@ -8,6 +8,7 @@
 //   quitar   (area, item) -> { ok }   solo archivos dentro de la carpeta de la web
 //   facturas_listar (trimestres:['2026 3T']) -> carpetas «Gastos…» de cada trimestre con sus archivos (solo lectura)
 //   facturas_mover  (items:[{id}]) -> mueve cada archivo a «!Enviados FISCONTAL» de su misma carpeta de gastos (nada fuera de FACTURAS)
+//   carpetas_trimestre (trimestre:'2026 4T') -> { carpetas:[nombres] } carpetas del trimestre (para elegir la del centro)
 //   subir_factura (multipart: carpeta «AAAA nT/Gastos …», nombre?, file) -> { id, nombre }  guarda en Facturas & Nominas con el nombre original
 //   renombrar_factura (item, nombre) -> renombra un archivo de Facturas & Nominas
 //   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
@@ -323,6 +324,15 @@ Deno.serve(async (req) => {
       const bytes = new Uint8Array(await (await graph(`/me/drive/items/${encodeURIComponent(id)}/content`)).arrayBuffer());
       let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return json({ nombre: f.name, base64: btoa(bin) });
+    }
+    if (accion === 'carpetas_trimestre') { // nombres de las carpetas de un trimestre («Gastos MIMAG Montcada», «Gastos MIMAG ALCANTARILLA»…): la web elige la del centro
+      if (!await puedeFacturas()) return json({ error: 'No tienes permiso.' }, 403);
+      const t = String(body.trimestre || '');
+      if (!/^\d{4} [1-4]T$/.test(t)) return json({ error: 'Trimestre no válido.' }, 400);
+      try {
+        const j = await (await graph(`/me/drive/root:/${ruta(...FACTURAS.split('/'), t)}:/children?$top=200&$select=name,folder`)).json();
+        return json({ carpetas: (j.value || []).filter((x: any) => x.folder).map((x: any) => String(x.name)) });
+      } catch { return json({ carpetas: [] }); } // el trimestre aún no tiene carpeta
     }
     if (accion === 'facturas_listar') {
       if (!await puedeFacturas()) return json({ error: 'No tienes permiso.' }, 403);

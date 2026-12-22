@@ -4,6 +4,7 @@ import * as db from '../db.js';
 import { emparejarAlmacenadas, nombreOriginalApp, trimestresDe, trimestreDeFecha } from '../facturas-enviadas.js';
 import { fechaGasto } from '../gestoria-datos.js';
 import * as od from '../onedrive.js';
+import { carpetaGastosDe } from '../factura-archivo.js';
 import { registrarSeccionConfig } from './config.js';
 import { drawer } from '../academia/kit.js';
 
@@ -106,7 +107,9 @@ function facturasDeLaApp(ctx) {
       const ya = new Set(filas.filter(({ c }) => c.checked).flatMap(({ x }) => x.gastos.map((g) => g.id)));
       const subibles = gastos.filter((g) => !ya.has(g.id) && !/nomin/i.test(g.tipo || '') && fechaGasto(g) && !r.dudosos.some((q) => q.gasto.id === g.id));
       if (!subibles.length) return;
-      const carpetaDe = (g) => `${trimestreDeFecha(fechaGasto(g))}/${/alcantarilla/i.test(centroDe(g)) ? 'Gastos MIMAG Alcantarilla' : 'Gastos MIMAG'}`;
+      const destinos = new Map(); // carpeta del centro dentro del trimestre (la que ya existe en OneDrive)
+      for (const g of subibles) { const t = trimestreDeFecha(fechaGasto(g)); destinos.set(g.id, `${t}/${await carpetaGastosDe(t, centroDe(g))}`); }
+      const carpetaDe = (g) => destinos.get(g.id);
       const ok2 = await confirmar({ titulo: 'Subir a OneDrive las que faltan', ok: `Subir ${subibles.length}`, texto: h('div', {},
         h('p', {}, `${subibles.length} facturas no están en OneDrive. Se subirán a la carpeta de su trimestre con su nombre original y el gasto pasará a apuntar a ellas:`),
         h('ul', { class: 'small' }, subibles.slice(0, 12).map((g) => h('li', {}, `${carpetaDe(g)} › ${nombreOriginalApp(g.link_factura)}`))), subibles.length > 12 ? h('p', { class: 'small muted' }, `…y ${subibles.length - 12} más.`) : null) });

@@ -1,13 +1,32 @@
 // Subir y abrir los PDFs de facturas guardados en Storage.
 import { h, toast } from './ui.js';
+import { elegirCarpetaGastos, claveCentro, trimestreDeFecha } from './facturas-enviadas.js';
 import { subirFactura, urlFactura } from './db.js';
 
 export const esArchivoSubido = (link) => /^(storage|od):/.test(String(link || ''));
 
-// Carpeta de OneDrive para la factura de un gasto: «AAAA nT/Gastos MIMAG» (o «… Alcantarilla» según el centro), por la fecha de la factura
-export function carpetaFacturaOD(g, nombreCentro = '') {
-  const f = g?.fecha_factura || g?.fecha_pago || new Date().toISOString().slice(0, 10);
-  return `${f.slice(0, 4)} ${Math.ceil(Number(f.slice(5, 7)) / 3)}T/${/alcantarilla/i.test(nombreCentro || '') ? 'Gastos MIMAG Alcantarilla' : 'Gastos MIMAG'}`;
+// ---- Carpeta de gastos del centro dentro del trimestre ----
+// En cada «AAAA nT» hay una carpeta de gastos por centro («Gastos MIMAG Montcada», «Gastos MIMAG ALCANTARILLA»…) y, en trimestres antiguos, solo «Gastos MIMAG».
+// La factura va a la carpeta de SU centro; «Gastos MIMAG» (la general) solo si el trimestre no tiene carpetas por centro o no se sabe el centro.
+// sin conexión con OneDrive para listar el trimestre: los nombres de siempre
+const carpetaPorDefecto = (nombreCentro) => (claveCentro(nombreCentro) === 'alcantarilla' ? 'Gastos MIMAG Alcantarilla' : 'Gastos MIMAG');
+const cacheTrimestres = new Map();
+async function carpetasDelTrimestre(trim) {
+  const c = cacheTrimestres.get(trim);
+  if (c && Date.now() - c.t < 120000) return c.p;
+  const p = import('./onedrive.js').then((od) => od.carpetasTrimestre(trim)).catch(() => null);
+  cacheTrimestres.set(trim, { t: Date.now(), p });
+  if (!(await p)) cacheTrimestres.delete(trim);
+  return p;
+}
+export async function carpetaGastosDe(trim, nombreCentro) {
+  const lista = await carpetasDelTrimestre(trim);
+  return lista ? elegirCarpetaGastos(lista, nombreCentro) : carpetaPorDefecto(nombreCentro);
+}
+// Carpeta de OneDrive para la factura de un gasto: «AAAA nT/<carpeta de gastos del centro>», por la fecha de la factura
+export async function carpetaFacturaOD(g, nombreCentro = '') {
+  const trim = trimestreDeFecha(g?.fecha_factura || g?.fecha_pago || new Date().toISOString().slice(0, 10));
+  return `${trim}/${await carpetaGastosDe(trim, nombreCentro)}`;
 }
 
 // Abre la factura en otra pestaña (la ventana se abre antes de pedir el enlace firmado para que el navegador no la bloquee)
@@ -31,7 +50,7 @@ export function botonSubirFactura({ carpeta, destino, onSubido, etiqueta = 'Subi
     btn.disabled = true; if (etiqueta) btn.textContent = 'Subiendo…';
     try {
       // OneDrive es el almacén de las facturas (carpeta del trimestre y centro); sin conexión se guarda en la app
-      const dest = destino?.(), od = dest ? await import('./onedrive.js') : null;
+      const dest = await destino?.(), od = dest ? await import('./onedrive.js') : null;
       let link;
       if (dest && (await od.estado()).conectado) {
         // si ya la guardaste a mano en OneDrive, se enlaza ese archivo en vez de subir otra copia

@@ -119,6 +119,7 @@ export function createClient() {
         if (nombre === 'onedrive') {
           if (body.accion === 'estado') return { data: { conectado: true, cuenta: 'prueba@example.com', carpeta: 'MEH Web' }, error: null };
           if (body.accion === 'facturas_listar') return { data: { carpetas: [{ trimestre: '2026 4T', carpeta: 'Gastos MIMAG', carpeta_id: 'cM', enviados: false, archivos: [{ id: 'od-prev', nombre: 'Previntegral_Factura P2026-15444.pdf' }, { id: 'od-dup', nombre: 'Copia dudosa.pdf' }] }] }, error: null };
+          if (body.accion === 'carpetas_trimestre') return { data: { carpetas: body.trimestre === '2026 4T' ? ['Gastos MIMAG', 'Gastos MIMAG Montcada', 'Gastos MIMAG ALCANTARILLA', 'Gastos Maria', '!Enviados FISCONTAL'] : ['Gastos MIMAG', 'Gastos Maria'] }, error: null };
           if (body.accion === 'facturas_mover') return { data: { resultados: body.items.map((i) => ({ id: i.id, ok: true })) }, error: null };
         }
         if (!(yo && yo.activo && yo.rol === 'admin')) return { data: { error: 'Solo un administrador puede gestionar usuarios' }, error: null };

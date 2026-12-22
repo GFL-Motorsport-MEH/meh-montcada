@@ -1,6 +1,6 @@
 // node test/test_facturas_enviadas.mjs — emparejado de facturas de OneDrive con los gastos enviados (nombres reales de «2026 3T»)
 import assert from 'node:assert/strict';
-import { cruzarMarcas, emparejarAlmacenadas, nombreOriginalApp, emparejarFacturas, esperaFactura, trimestresDe, trimestreDeFecha } from '../app/js/facturas-enviadas.js';
+import { cruzarMarcas, emparejarAlmacenadas, nombreOriginalApp, emparejarFacturas, esperaFactura, trimestresDe, trimestreDeFecha, elegirCarpetaGastos } from '../app/js/facturas-enviadas.js';
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
 const g = (id, empresa, factura_nr, fecha_factura, extra = {}) => ({ id, empresa, factura_nr, fecha_factura, cantidad: 10, link_factura: 'https://drive.google.com/file/d/x', ...extra });
@@ -66,4 +66,16 @@ const cr = cruzarMarcas([
 eq(cr.dentroSinMarca.map((x) => [x.archivo.id, x.gastos.map((q) => q.id)]), [['y1', [21]]], 'archivo en enviados con gasto sin marcar');
 eq(cr.marcadaFuera.map((x) => [x.archivo.id, x.gastos.map((q) => q.id)]), [['x2', [23]]], 'gasto marcado con el archivo fuera de enviados');
 eq(cruzarMarcas([g(22, 'Wei Miao SL', '2026024187', '2026-11-09', marca)], cm, centro), { marcadaFuera: [], dentroSinMarca: [], dudosos: [] }, 'todo cuadra: sin avisos');
+
+// carpeta de gastos por centro dentro del trimestre
+const t4 = ['Gastos MIMAG', 'Gastos MIMAG Montcada', 'Gastos MIMAG ALCANTARILLA', 'Gastos Maria', '!Enviados FISCONTAL', 'Nominas'];
+eq(elegirCarpetaGastos(t4, 'MONTCADA'), 'Gastos MIMAG Montcada', '4T: Montcada va a su carpeta y no a «Gastos MIMAG»');
+eq(elegirCarpetaGastos(t4, 'ALCANTARILLA'), 'Gastos MIMAG ALCANTARILLA', '4T: Alcantarilla va a la suya (respeta las mayúsculas que ya hay)');
+eq(elegirCarpetaGastos(t4, 'My English House Montcada'), 'Gastos MIMAG Montcada', 'el nombre largo del centro también vale');
+eq(elegirCarpetaGastos(t4, ''), 'Gastos MIMAG', 'sin centro: la general');
+eq(elegirCarpetaGastos(['Gastos MIMAG', 'Gastos Maria'], 'Montcada'), 'Gastos MIMAG', 'trimestre antiguo sin carpetas por centro: Montcada usa la general');
+eq(elegirCarpetaGastos(['Gastos MIMAG', 'Gastos Maria'], 'Alcantarilla'), 'Gastos MIMAG Alcantarilla', 'trimestre antiguo: Alcantarilla conserva su nombre de siempre');
+eq(elegirCarpetaGastos([], 'Montcada'), 'Gastos MIMAG Montcada', 'trimestre nuevo sin carpetas: se crea la del centro');
+eq(elegirCarpetaGastos(['Gastos Maria', 'Gastos MIMAG Montcada'], 'Montcada'), 'Gastos MIMAG Montcada', 'nunca «Gastos Maria»');
+eq(elegirCarpetaGastos(['Gastos MIMAG Montcada', 'Gastos MIMAG Montcada (1)'], 'Montcada'), 'Gastos MIMAG Montcada', 'si hay copias, la de nombre más corto');
 console.log(`facturas enviadas: ${n} comprobaciones OK`);

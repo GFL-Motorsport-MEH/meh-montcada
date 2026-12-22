@@ -12,6 +12,24 @@ const palabras = (s) => { const t = normalizar(String(s || '')).split(/[^a-z0-9]
 const variantes = (nr) => [...new Set([nr, /^(20\d\d)(\d{5,})$/.test(nr) ? nr.slice(4) : null].filter((v) => v && v.length >= 5))];
 const contiene = (clave, nr) => variantes(nr).some((v) => new RegExp(`${/^\d/.test(v) ? '(?<![0-9])0*' : ''}${v}${/\d$/.test(v) ? '(?![0-9])' : ''}`).test(clave));
 
+export const claveCentro = (nombre) => {
+  const n = normalizar(nombre || '');
+  return /alcantarilla/.test(n) ? 'alcantarilla' : /montcada/.test(n) ? 'montcada' : n.replace(/\b(my english house|meh|mimag|english)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+};
+// carpetas: nombres que hay en el trimestre. Lógica pura (sin red) para poder probarla.
+export function elegirCarpetaGastos(carpetas, nombreCentro) {
+  const gastos = (carpetas || []).filter((n) => /^gastos/i.test(n) && !/maria/i.test(n));
+  const clave = claveCentro(nombreCentro);
+  if (clave) {
+    const propia = gastos.filter((n) => normalizar(n).includes(clave)).sort((a, b) => a.length - b.length || a.localeCompare(b));
+    if (propia.length) return propia[0];
+  }
+  const general = gastos.find((n) => normalizar(n).trim() === 'gastos mimag');
+  if (clave === 'alcantarilla') return 'Gastos MIMAG Alcantarilla';
+  if (clave === 'montcada') return general || 'Gastos MIMAG Montcada';
+  return general || 'Gastos MIMAG';
+}
+
 // carpeta que corresponde al centro del gasto (si no se sabe, vale cualquiera de gastos que no sea «Maria»)
 const carpetaDeCentro = (nombreCentro) => (/alcantarilla/i.test(nombreCentro || '') ? /alcantarilla/i : /^(?!.*alcantarilla)/i);
 

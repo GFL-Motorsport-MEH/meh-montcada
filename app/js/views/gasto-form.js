@@ -12,7 +12,7 @@ function datalist(id, valores) {
   return h('datalist', { id }, valores.map((v) => h('option', { value: v })));
 }
 
-export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, inicial, escaneo }) {
+export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, onDuplicar, inicial, escaneo }) {
   const { state } = ctx;
   const nuevo = !gasto;
   const g = gasto || {
@@ -158,6 +158,7 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
       datalist('dl-periodicidad', deLista('periodicidad', sug.periodicidad)), datalist('dl-metodo', deLista('metodo_pago', sug.metodo_pago))),
     h('div', { class: 'drawer-foot' },
       h('div', { style: 'display:flex; gap:8px; flex-wrap:wrap' }, btnBorrar,
+        nuevo || !onDuplicar ? null : h('button', { class: 'btn', type: 'button', title: 'Crea un gasto nuevo con los mismos datos; sin nº de factura, pago ni factura adjunta', onclick: duplicar }, 'Duplicar'),
         nuevo ? null : h('button', { class: 'btn', type: 'button', onclick: () => dividir('meses') }, 'Dividir entre meses'),
         nuevo || state.centros.filter((c) => c.activo !== false).length < 2 ? null : h('button', { class: 'btn', type: 'button', onclick: () => dividir('centros') }, 'Dividir entre centros')),
       h('div', { style: 'display:flex; gap:8px' },
@@ -176,6 +177,13 @@ export function abrirGastoForm({ gasto, ctx, onGuardado, onBorrado, onDividido, 
     document.removeEventListener('keydown', onKey);
     document.body.style.overflow = '';
     overlay.remove();
+  }
+
+  // un gasto nuevo con los mismos datos (proveedor, concepto, importe, categoría, método, centro…); lo propio de cada factura se queda en blanco
+  async function duplicar() {
+    if (sucio && !(await confirmar({ titulo: 'Duplicar el gasto', texto: 'Tienes cambios sin guardar; se duplicará el gasto tal como está guardado. ¿Seguir?', ok: 'Duplicar' }))) return;
+    await cerrar(true);
+    onDuplicar(g);
   }
 
   const limpio = (v) => { const s = (v ?? '').trim(); return s === '' ? null : s; };

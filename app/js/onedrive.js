@@ -40,6 +40,13 @@ export async function subirFacturaOD(file, carpeta, nombre) {
   if (!det || det.error) throw new Error(det?.error || 'No se ha podido subir la factura a OneDrive.');
   return 'od:' + det.id;
 }
+// nombres de las carpetas de un trimestre («AAAA nT»), para elegir la de gastos del centro
+export async function carpetasTrimestre(trimestre) {
+  try { return (await invocar({ accion: 'carpetas_trimestre', trimestre })).carpetas || []; }
+  catch { // función sin la acción nueva: los nombres salen de la lista de carpetas de gastos del trimestre
+    return [...new Set((await listarFacturas([trimestre])).filter((c) => c.carpeta).map((c) => c.carpeta))];
+  }
+}
 export const renombrarFacturaOD = (item, nombre) => invocar({ accion: 'renombrar_factura', item, nombre }).then((r) => r.nombre);
 // ¿Está ya este archivo en OneDrive (guardado a mano por el usuario)? Se busca en las carpetas de gastos del trimestre por nombre (y tamaño si coincide).
 export async function buscarFacturaOD(file, trimestre) {

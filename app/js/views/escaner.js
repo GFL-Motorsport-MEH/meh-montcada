@@ -3,6 +3,8 @@
 import { h, clear, toast, fmtEUR2, fmtFecha, mesDeFecha, MESES, hoyISO, normalizar, num, tituloCategoria, capitalizar, importeEscrito } from '../ui.js';
 import { cursoContable, mesContable } from '../gastos-ops.js';
 import * as od from '../onedrive.js';
+import { carpetaGastosDe } from '../factura-archivo.js';
+import { trimestreDeFecha } from '../facturas-enviadas.js';
 import { subirFactura, escanerProveedores, escanerEmpresas, escanerSugerencia, escanerDuplicado, gastosDeEmpresaMes, getPlantillas } from '../db.js';
 import { analizarFactura, rutaSugerida, idPedido, tipoAbono, mejorNombre } from '../escaner-parse.js';
 import { esNomina, analizarNomina } from '../escaner-nomina.js';
@@ -339,7 +341,9 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     const centroId = ultimo?.centro_id || ctx.centroActual()?.id || ctx.centroPrincipal()?.id || null;
     const centro = state.centros.find((c) => c.id === centroId);
     const tn = normalizar(texto);
-    const entidad = /alcantarilla/.test(normalizar(centro?.nombre)) ? 'Gastos MIMAG Alcantarilla' : (!/mimag/.test(tn) && /maria gomez/.test(tn) ? 'Gastos Maria' : 'Gastos MIMAG');
+    // carpeta de gastos: la del centro dentro del trimestre (la que ya existe en OneDrive); «Gastos Maria» si la factura es a su nombre
+    const esMaria = !/alcantarilla/.test(normalizar(centro?.nombre)) && !/mimag/.test(tn) && /maria gomez/.test(tn);
+    let entidad = esMaria ? 'Gastos Maria' : /alcantarilla/.test(normalizar(centro?.nombre)) ? 'Gastos MIMAG Alcantarilla' : 'Gastos MIMAG';
     const miniatura = miniaturaDe(canvas);
 
     // Datos leídos, todos editables: se corrige lo que haya leído mal antes de pasar al gasto
@@ -408,6 +412,16 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     const inpRuta = h('input', { type: 'text', value: '', 'aria-label': 'Carpeta y nombre en OneDrive', class: 'input-ruta', oninput: () => { rutaTocada = true; comprobarRuta(); } });
     const ponerRuta = () => { if (!rutaTocada) { const q = rutaActual(); inpRuta.value = `${q.carpeta}/${q.nombre}`; } comprobarRuta(); };
     ponerRuta();
+    // al cambiar el centro o la fecha (trimestre) se busca la carpeta de ese centro en OneDrive y se propone en la ruta
+    let busquedaCarpeta = 0;
+    const afinarCarpeta = async () => {
+      if (esMaria) return;
+      const n = ++busquedaCarpeta;
+      const nueva = await carpetaGastosDe(trimestreDeFecha(iFecha.value || hoyISO()), state.centros.find((c) => c.id === sCentro.value)?.nombre || centro?.nombre);
+      if (n !== busquedaCarpeta || nueva === entidad) return;
+      entidad = nueva; ponerRuta();
+    };
+    sCentro.addEventListener('change', afinarCarpeta); iFecha.addEventListener('change', afinarCarpeta); afinarCarpeta();
     const nombreFinal = () => inpRuta.value.split('/').pop().trim() || rutaActual().nombre;
     const carpetaFinal = () => inpRuta.value.split('/').slice(0, -1).join('/').trim() || rutaActual().carpeta;
 

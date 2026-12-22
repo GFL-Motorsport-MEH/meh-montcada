@@ -588,11 +588,15 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
       lista.length > limite ? h('button', { class: 'btn', onclick: () => { limite += POR_PAGINA * 3; pintar(); } }, 'Mostrar más') : null);
   }
 
+  // datos que se repiten al duplicar un gasto; fecha de factura de hoy, sin nº de factura, pago, factura adjunta ni comentarios
+  const copiaDeGasto = (g) => Object.fromEntries(['tipo', 'empresa', 'concepto', 'cantidad', 'categoria_id', 'subcategoria_id', 'categoria_texto', 'subcategoria_texto', 'periodicidad', 'metodo_pago', 'nif', 'iban', 'swift', 'centro_id']
+    .filter((k) => g[k] != null && g[k] !== '').map((k) => [k, g[k]]));
   function editar(g) {
     abrirGastoForm({
       gasto: g, ctx,
       onGuardado: (nuevo) => { reemplazar(g, nuevo); },
       onBorrado: () => { gastos = gastos.filter((x) => x.id !== g.id); ctx.setGastos(curso.id, gastos); pintar(); },
+      onDuplicar: (orig) => nuevoGasto(copiaDeGasto(orig)),
       onDividido: (actualizado, creados) => { gastos = gastos.map((x) => (x.id === g.id ? actualizado : x)); gastos.unshift(...creados); ctx.setGastos(curso.id, gastos); pintar(); },
     });
   }
