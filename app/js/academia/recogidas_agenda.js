@@ -23,7 +23,7 @@ const estado = {}; // por clave de agenda: { modo, ancla } (se conservan al camb
 export function vistaAgenda({ clave = 'recogidas', recs, nombre, clase, abrir, hora = (r) => r.hora_recogida ?? r.hora, extra = null, onModo = null }) {
   const modoGuardado = leerV(`${clave}.agenda.modo`, 'semana');
   const E = estado[clave] || (estado[clave] = { modo: modoGuardado === 'mes' ? 'mes' : extra && modoGuardado === extra.clave ? extra.clave : 'semana', ancla: hoyISO() });
-  if (E.modo === extra?.clave === false && E.modo !== 'semana' && E.modo !== 'mes') E.modo = 'semana';
+  if (E.modo !== 'semana' && E.modo !== 'mes' && E.modo !== extra?.clave) E.modo = 'semana';
   const caja = h('div', { class: 'ac-cum ac-rag' });
   const delDia = (f) => { const d = diaSemana(f); return recs.filter((r) => (r.dias || []).includes(d)).sort((a, b) => (hora(a) || '99').localeCompare(hora(b) || '99') || nombre(a.alumno).localeCompare(nombre(b.alumno), 'es')); };
 

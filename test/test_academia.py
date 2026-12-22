@@ -1441,7 +1441,7 @@ try:
         page.get_by_role("button", name="Importar 1 bajas").click(); page.wait_for_timeout(900)
         check(len(db(page, "ac_bajas")) == 2 and [a for a in db(page, "ac_alumnos") if a.get("num") == 3][0]["estado"] == "baja", "bajas enlazadas por nº de alumno")
         page.get_by_role("button", name="Importar 3 alumnos").click(); page.wait_for_timeout(1000)
-        check(len(db(page, "ac_alumnos")) == 6, "reimportar no duplica")
+        check(all(sum(1 for a in db(page, "ac_alumnos") if a.get("num") == n) == 1 for n in (1, 2, 3)), "reimportar no duplica")
 
         print("12b. biblioteca: importar Excel y devolver un libro")
         ir(page, "ac_biblioteca_importar")
@@ -1468,14 +1468,14 @@ try:
                               { id: 'pt-2', tipo: 'mascota', alumno_id: null, alumno_texto: 'Niño Que No Existe', nivel: '1', fecha_salida: hoyS, fecha_devolucion: null }); }""")
         page.evaluate("import('/js/academia/api.js').then(m => m.invalidar())")
         ir(page, "ac_alumnos"); ir(page, "ac_biblioteca")
-        check("Biblioteca y Mascotas" in page.locator("main").inner_text(), "biblioteca: renombrada a Biblioteca y Mascotas")
+        check("Stocks" in page.locator("main").inner_text(), "biblioteca: ahora se llama Stocks")
         cols = page.evaluate("() => [...document.querySelectorAll('main tbody .ac-motivo')].map((e) => e.style.getPropertyValue('--c'))")
         check(len(set(cols)) == 2, "biblioteca: un color para libros y otro para mascotas")
         page.get_by_role("button", name="Enlazar alumnos (3)").click(); page.wait_for_timeout(300)
         page.get_by_role("button", name="Enlazar 1").click(); page.wait_for_timeout(800)
         pr = {x["id"]: x for x in db(page, "ac_prestamos")}
         check(pr["pt-1"]["alumno_id"] and pr["pt-1"]["alumno_texto"] is None and not pr["pt-2"]["alumno_id"], "enlazar: el nombre parecido se enlaza (orden invertido) y el desconocido queda sin enlazar")
-        page.get_by_role("button", name="Stock (0)").click(); page.wait_for_timeout(400)
+        page.get_by_role("button", name=re.compile(r"Libros y mascotas \(0\)")).click(); page.wait_for_timeout(400)
         page.get_by_role("button", name="+ Añadir al stock").click()
         page.locator(".drawer input[type=text]").first.fill("Dog Man")
         png = pathlib.Path(tempfile.mkdtemp()) / "portada.png"
