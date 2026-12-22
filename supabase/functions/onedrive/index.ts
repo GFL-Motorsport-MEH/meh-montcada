@@ -16,6 +16,7 @@
 //   prog_enlace (item | items[]) / prog_arbol (carpeta) / prog_vista (item) / prog_bytes (item): visor y descargas (varios, carpetas en ZIP)
 //   prog_subir (multipart: carpeta, file) -> sube SIN sobrescribir (si el nombre existe, OneDrive lo renombra) y apunta la subida en ac_prog_subidas (basta con ver)
 //   prog_carpeta (carpeta, nombre) -> crea una carpeta (permiso ac_programaciones: editar). Nada se borra ni se renombra desde la web.
+//   enlaces_estado / carpetas_hijas (item | ruta) / enlace_poner (clave, item) -> solo admin: carpetas enlazadas (od_enlaces), ver Configuración › OneDrive
 //   explorar (solo desde el servidor, cabecera x-avisos-secreto; ruta dentro de «MEH/», profundidad 1-4) -> { lista } solo lectura
 // GET ?code&state: vuelta de Microsoft tras autorizar (sin sesión; el «state» va firmado y caduca a los 10 min).
 // Secretos: MS_CLIENT_ID, MS_CLIENT_SECRET. Opcional: ONEDRIVE_CARPETA (por defecto «MEH Web»), ONEDRIVE_FACTURAS (por defecto «MEH/0. Gestoria/Facturas & Nominas»).
@@ -33,7 +34,8 @@ const MAX_BYTES = 25 * 1024 * 1024;
 const AREAS: Record<string, [string, string]> = { portal: ['perm_edita_todo', 'ac_portal'], gastos: ['perm_edita', 'fact'], academia: ['perm_edita', 'ac_alumnos'] };
 // de qué tabla/columna se lee el identificador del archivo («od:<id>») al pedir un enlace
 // carpeta de facturas de la gestoría (en el OneDrive de la persona, fuera de la carpeta de la web): solo se lista y se mueve DENTRO de ella
-const FACTURAS = Deno.env.get('ONEDRIVE_FACTURAS') || 'MEH/0. Gestoria/Facturas & Nominas'; // se puede cambiar con el secreto ONEDRIVE_FACTURAS si se vuelve a renombrar
+const FACTURAS_DEF = Deno.env.get('ONEDRIVE_FACTURAS') || 'MEH/0. Gestoria/Facturas & Nominas';
+let FACTURAS = FACTURAS_DEF; // se sustituye en cada petición por la carpeta enlazada «gestoria.facturas» (od_enlaces) // se puede cambiar con el secreto ONEDRIVE_FACTURAS si se vuelve a renombrar
 const ENVIADOS = '!Enviados FISCONTAL'; // nombre con el que se crea SOLO si no existe ya una carpeta equivalente
 // carpeta ya existente de enviados, con el nombre que le haya puesto la persona: «!Enviado Fiscontal», «!Enviadas FISCONTAL», «!Enviados FISCONTAL»…
 const esEnviados = (n: string) => /^!?\s*enviad[oa]s?\s+fiscontal\s*$/i.test(n);
@@ -43,7 +45,8 @@ const TABLAS: Record<string, string> = { ac_portal_docs: 'ruta', gastos: 'link_f
 const GESTION = 'MEH/1. Gestion Academica';
 const FICHAS = 'Fichas de Inscripcion';
 // programaciones y recursos de las profesoras: carpeta que ya existe en el OneDrive de la persona
-const PROG = Deno.env.get('ONEDRIVE_PROGRAMACIONES') || 'MEH/1. Gestion Academica/1. Programaciones & recursos';
+const PROG_DEF = Deno.env.get('ONEDRIVE_PROGRAMACIONES') || 'MEH/1. Gestion Academica/1. Programaciones & recursos';
+let PROG = PROG_DEF; // carpeta enlazada «academia.programaciones»
 const PROG_MAX = 50 * 1024 * 1024;
 
 const cors = (req: Request) => {
@@ -55,7 +58,8 @@ const URL_ = Deno.env.get('SUPABASE_URL')!;
 const REDIRECT = `${URL_}/functions/v1/onedrive`;
 const CID = Deno.env.get('MS_CLIENT_ID') || '';
 const SECRET = Deno.env.get('MS_CLIENT_SECRET') || '';
-const RAIZ = Deno.env.get('ONEDRIVE_CARPETA') || 'MEH Web';
+const RAIZ_DEF = Deno.env.get('ONEDRIVE_CARPETA') || 'MEH Web';
+let RAIZ = RAIZ_DEF; // carpeta enlazada «web.subidas»
 const admin = createClient(URL_, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 
 const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -81,6 +85,41 @@ async function tokenMs(): Promise<string> {
 async function graph(path: string, init: RequestInit = {}) {
   const r = await fetch(GRAPH + path, { ...init, headers: { Authorization: 'Bearer ' + await tokenMs(), ...(init.headers || {}) } });
   if (!r.ok && r.status !== 204) throw new Error('OneDrive respondió ' + r.status + ': ' + (await r.text()).slice(0, 200));
+  return r;
+}
+
+// ---- carpetas enlazadas (tabla od_enlaces): cada uso de la app apunta a una carpeta por su IDENTIFICADOR, así un renombre o un
+// cambio de sitio en OneDrive no rompe nada. Sin carpeta enlazada se busca su ruta por defecto y, si existe, se enlaza sola.
+const rutaDeItem = (it: any) => { let p = String(it?.parentReference?.path || ''); try { p = decodeURIComponent(p); } catch { /* sin codificar */ } p = p.replace(/^\/drive\/root:?\/?/, ''); return (p ? p + '/' : '') + it.name; };
+const enlCache = new Map<string, { ruta: string; t: number }>();
+async function comprobarEnlace(e: any) {
+  const ahora = new Date().toISOString();
+  const tk = await tokenMs();
+  const pedir = (path: string) => fetch(GRAPH + path, { headers: { Authorization: 'Bearer ' + tk } });
+  let r: Response | null = null; let auto = false;
+  if (e.item_id) r = await pedir(`/me/drive/items/${encodeURIComponent(e.item_id)}?select=id,name,folder,parentReference,webUrl`);
+  else if (e.ruta_defecto) { r = await pedir(`/me/drive/root:/${ruta(...String(e.ruta_defecto).split('/'))}?select=id,name,folder,parentReference,webUrl`); auto = true; }
+  if (!r) return { ...e, estado: null, web: null };
+  if (r.ok) {
+    const it = await r.json();
+    if (!it.folder) { await admin.from('od_enlaces').update({ estado: 'no_encontrada', comprobado: ahora }).eq('clave', e.clave); return { ...e, estado: 'no_encontrada', web: null }; }
+    const fila = { item_id: it.id, ruta: rutaDeItem(it), estado: 'ok', comprobado: ahora };
+    await admin.from('od_enlaces').update(fila).eq('clave', e.clave);
+    return { ...e, ...fila, web: it.webUrl || null, auto };
+  }
+  if (r.status === 404 || r.status === 400) {
+    if (e.item_id) await admin.from('od_enlaces').update({ estado: 'no_encontrada', comprobado: ahora }).eq('clave', e.clave);
+    return { ...e, estado: e.item_id ? 'no_encontrada' : null, web: null };
+  }
+  throw new Error('OneDrive respondió ' + r.status + ': ' + (await r.text()).slice(0, 160));
+}
+// ruta actual de la carpeta de un uso; si no se puede comprobar, la última conocida o la de por defecto
+async function rutaEnlazada(clave: string, defecto: string): Promise<string> {
+  const c = enlCache.get(clave); if (c && Date.now() - c.t < 300000) return c.ruta;
+  const { data: e } = await admin.from('od_enlaces').select('clave, item_id, ruta, ruta_defecto, estado').eq('clave', clave).maybeSingle();
+  let r = e?.ruta || e?.ruta_defecto || defecto;
+  if (e) { try { const x = await comprobarEnlace(e); if (x.estado === 'ok') r = x.ruta; } catch { /* sin conexión con Microsoft: se sigue con la conocida */ } }
+  if (r) enlCache.set(clave, { ruta: r, t: Date.now() });
   return r;
 }
 
@@ -150,6 +189,46 @@ Deno.serve(async (req) => {
     const form = ct.includes('multipart/form-data') ? await req.formData() : null;
     const body = form ? Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === 'string')) : await req.json().catch(() => ({}));
     const accion = body.accion;
+    // carpetas enlazadas que necesita esta acción
+    if (/factura/.test(String(accion || ''))) FACTURAS = await rutaEnlazada('gestoria.facturas', FACTURAS_DEF);
+    if (String(accion || '').startsWith('prog_')) PROG = await rutaEnlazada('academia.programaciones', PROG_DEF);
+    if (['estado', 'subir', 'quitar', 'enlace'].includes(accion)) RAIZ = await rutaEnlazada('web.subidas', RAIZ_DEF);
+
+    // ---- Configuración › OneDrive › Carpetas (solo administradores): comprobar, explorar y enlazar. Solo se lee OneDrive y se
+    // guarda el identificador de la carpeta en od_enlaces: nunca se mueve, renombra ni borra nada.
+    if (['enlaces_estado', 'carpetas_hijas', 'enlace_poner'].includes(accion)) {
+      if (perfil.rol !== 'admin') return json({ error: 'Solo administradores.' }, 403);
+      if (accion === 'enlaces_estado') {
+        const { data: filas, error } = await admin.from('od_enlaces').select('*').order('orden');
+        if (error) return json({ error: error.message }, 500);
+        const out: any[] = [];
+        for (const e of filas || []) { try { out.push(await comprobarEnlace(e)); } catch (ex) { out.push({ ...e, error: (ex as Error).message }); } }
+        enlCache.clear();
+        return json({ enlaces: out });
+      }
+      if (accion === 'carpetas_hijas') { // subcarpetas de una carpeta (item) o de una ruta ('' = raíz del OneDrive)
+        const id = String(body.item || '');
+        if (id && !/^[\w!\-]+$/.test(id)) return json({ error: 'Identificador no válido.' }, 400);
+        const base = id ? `items/${encodeURIComponent(id)}` : (body.ruta ? `root:/${ruta(...String(body.ruta).split('/').filter(Boolean))}:` : 'root');
+        const yo = await (await graph(`/me/drive/${base}?select=id,name,folder,parentReference,webUrl`)).json();
+        const hijas: any[] = []; let url: string | null = `/me/drive/items/${encodeURIComponent(yo.id)}/children?$top=200&$select=id,name,folder,size`;
+        for (let i = 0; i < 10 && url; i++) { const j = await (await graph(url)).json(); hijas.push(...(j.value || [])); url = j['@odata.nextLink'] ? String(j['@odata.nextLink']).replace(GRAPH, '') : null; }
+        const raiz = !yo.parentReference?.path;
+        return json({ carpeta: { id: yo.id, nombre: raiz ? 'OneDrive' : yo.name, ruta: raiz ? '' : rutaDeItem(yo), padre: raiz ? null : yo.parentReference?.id || null, web: yo.webUrl || null },
+          hijas: hijas.filter((x) => x.folder).map((x) => ({ id: x.id, nombre: x.name, hijos: x.folder.childCount ?? null, tamano: x.size ?? null })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true })) });
+      }
+      if (accion === 'enlace_poner') {
+        const clave = String(body.clave || ''); const id = String(body.item || '');
+        if (!/^[a-z0-9][a-z0-9_.\-]{1,60}$/.test(clave) || !/^[\w!\-]+$/.test(id)) return json({ error: 'Petición no válida.' }, 400);
+        const it = await (await graph(`/me/drive/items/${encodeURIComponent(id)}?select=id,name,folder,parentReference,webUrl`)).json();
+        if (!it.folder) return json({ error: 'Eso no es una carpeta.' }, 400);
+        const fila = { item_id: it.id, ruta: rutaDeItem(it), estado: 'ok', comprobado: new Date().toISOString(), updated_at: new Date().toISOString(), updated_by: quien.user.id };
+        const { error } = await admin.from('od_enlaces').update(fila).eq('clave', clave);
+        if (error) return json({ error: error.message }, 500);
+        enlCache.clear();
+        return json({ ...fila, web: it.webUrl || null });
+      }
+    }
 
     if (accion === 'estado') {
       const { data } = await admin.from('onedrive_conexion').select('cuenta, updated_at').eq('id', 1).maybeSingle();
@@ -267,11 +346,16 @@ Deno.serve(async (req) => {
     if (accion === 'fichas_listar') {
       const { data: ve } = await usuario.rpc('perm_ve', { p: 'ac_alumnos' });
       if (ve !== true) return json({ error: 'No tienes permiso.' }, 403);
+      // nuevo: { centro: 'montcada' } -> carpeta enlazada «academia.fichas.<centro>»; antiguo: { carpeta: '1. MEH Montcada' }
+      const claveCentro = String(body.centro || '').toLowerCase();
+      if (claveCentro && !/^[a-z0-9_\-]{2,30}$/.test(claveCentro)) return json({ error: 'Centro no válido.' }, 400);
       const centro = String(body.carpeta || '').trim();
-      if (!/^\d{1,2}\. [\w .\-]{2,40}$/.test(centro) || centro.includes('..')) return json({ error: 'Carpeta del centro no válida.' }, 400);
+      if (!claveCentro && (!/^\d{1,2}(\.\d)?\. [\w .\-]{2,40}$/.test(centro) || centro.includes('..'))) return json({ error: 'Carpeta del centro no válida.' }, 400);
       const hijos = async (base: string) => { const out: any[] = []; let url: string | null = `/me/drive/${base}/children?$top=200&$select=id,name,size,folder,file,lastModifiedDateTime`; for (let i = 0; i < 12 && url; i++) { const j = await (await graph(url)).json(); out.push(...(j.value || [])); url = j['@odata.nextLink'] ? String(j['@odata.nextLink']).replace(GRAPH, '') : null; } return out; };
       let cursos: any[];
-      try { cursos = await hijos(`root:/${ruta(...GESTION.split('/'), centro, FICHAS)}:`); } catch (e) { return json({ error: 'No se encuentra la carpeta de fichas en OneDrive: ' + (e as Error).message }, 404); }
+      const baseFichas = claveCentro ? await rutaEnlazada('academia.fichas.' + claveCentro, '') : [GESTION, centro, FICHAS].join('/');
+      if (!baseFichas) return json({ error: 'La carpeta de fichas de este centro no está enlazada: enlázala en Configuración › OneDrive › Carpetas.' }, 404);
+      try { cursos = await hijos(`root:/${ruta(...baseFichas.split('/'))}:`); } catch (e) { return json({ error: `No se encuentra la carpeta de fichas «${baseFichas}» en OneDrive (enlázala en Configuración › OneDrive › Carpetas): ` + (e as Error).message }, 404); }
       const carpetas: any[] = [];
       for (const c of cursos.filter((x) => x.folder && /^\d{4}-\d{2}$/.test(x.name))) {
         const dentro = await hijos(`items/${encodeURIComponent(c.id)}`);

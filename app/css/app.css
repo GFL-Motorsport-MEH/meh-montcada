@@ -926,3 +926,10 @@ table.modo-suma td:has(> input.gc-num) input { cursor: copy; pointer-events: non
 .escaner-pag { margin: 0; width: 110px; }
 .escaner-pag img { width: 110px; height: 150px; object-fit: cover; border: 1px solid var(--border); border-radius: 6px; background: #fff; display: block; }
 .escaner-pag figcaption { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-top: 2px; }
+/* Configuración › OneDrive › Carpetas que usa la app */
+.od-enlaces h4 { margin: 14px 0 4px; }
+.od-tabla td { vertical-align: top; }
+.od-picker { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; max-height: 60vh; overflow: auto; }
+.od-carpeta { display: flex; justify-content: space-between; gap: 10px; text-align: left; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface, #fff); cursor: pointer; font: inherit; }
+.od-carpeta:hover { background: var(--hover, #f3f4f6); }
+.od-migas { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 4px; }

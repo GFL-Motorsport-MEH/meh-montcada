@@ -61,8 +61,31 @@ export async function descargarFactura(item) {
 }
 export const enlace = (tabla, id) => invocar({ accion: 'enlace', tabla, id }).then((r) => r.url);
 export const quitar = (area, item) => invocar({ accion: 'quitar', area, item });
-// archivos de la carpeta «Fichas de Inscripcion» de un centro (p. ej. '1. MEH Montcada'): [{ curso:'2026-27', archivos:[{id,nombre,tamano,modificado}] }]
-export const listarFichas = (carpeta) => invocar({ accion: 'fichas_listar', carpeta }).then((r) => r.carpetas || []);
+// archivos de la carpeta de fichas de inscripción de un centro ('montcada'): la carpeta enlazada «academia.fichas.<centro>» de
+// Configuración › OneDrive › Carpetas → [{ curso:'2026-27', archivos:[{id,nombre,tamano,modificado}] }]
+export const listarFichas = (centro) => invocar({ accion: 'fichas_listar', centro }).then((r) => r.carpetas || []);
+
+// ---- Carpetas enlazadas (tabla od_enlaces, solo administradores): qué carpeta de OneDrive usa cada parte de la app.
+// Se enlazan por identificador, así que renombrar o mover la carpeta en OneDrive no rompe nada.
+export async function enlaces() {
+  const { data, error } = await supabase.from('od_enlaces').select('*').order('orden');
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export const enlacesComprobar = () => invocar({ accion: 'enlaces_estado' }).then((r) => r.enlaces || []); // comprueba todas y enlaza solas las que encuentra por su ruta
+export const carpetasHijas = (item, ruta) => invocar({ accion: 'carpetas_hijas', item: item || '', ruta: ruta || '' });
+export const enlacePoner = (clave, item) => invocar({ accion: 'enlace_poner', clave, item });
+export async function enlaceQuitar(clave) {
+  const { error } = await supabase.from('od_enlaces').update({ item_id: null, ruta: null, estado: null, comprobado: null, updated_at: new Date().toISOString() }).eq('clave', clave);
+  if (error) throw new Error(error.message);
+}
+export const claveEnlace = (modulo, titulo) => `${modulo}.${titulo}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9.]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
+export async function enlaceCrear({ modulo, titulo, descripcion }) {
+  const fila = { clave: claveEnlace(modulo, titulo), modulo, titulo, descripcion: descripcion || null, uso: 'futuro', orden: 500 };
+  const { error } = await supabase.from('od_enlaces').insert(fila);
+  if (error) throw new Error(/duplicate|unique/i.test(error.message) ? 'Ya hay un hueco con ese nombre en ese módulo.' : error.message);
+  return fila;
+}
 export const esOD = (v) => typeof v === 'string' && v.startsWith('od:');
 
 // fecha de caducidad del secreto de la app de Microsoft (solo administradores)

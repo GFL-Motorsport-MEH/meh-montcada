@@ -5,6 +5,79 @@ import { emparejarAlmacenadas, nombreOriginalApp, trimestresDe, trimestreDeFecha
 import { fechaGasto } from '../gestoria-datos.js';
 import * as od from '../onedrive.js';
 import { registrarSeccionConfig } from './config.js';
+import { drawer } from '../academia/kit.js';
+
+// ---- Carpetas que usa la app (od_enlaces). Cada fila es un «hueco»: lo que necesita una parte de la app y la carpeta de OneDrive que
+// lo cubre, enlazada por su identificador (renombrar o mover la carpeta en OneDrive no rompe nada). «En uso» = la app ya la lee hoy;
+// «Preparada» = hueco para un módulo futuro: se puede dejar sin enlazar o enlazar ya, la app todavía no la usa.
+// Desde aquí solo se lee OneDrive y se guarda qué carpeta es: nunca se mueve, renombra ni borra nada.
+const MODULOS = ['Facturación', 'Academia', 'Alumnos', 'Teachers', 'Marketing', 'Empresa', 'General'];
+function elegirCarpeta(e, alElegir) {
+  const d = drawer({ titulo: `Elegir carpeta · ${e.titulo}`, ancho: 620 });
+  const lista = h('div', { class: 'od-picker' }); const migas = h('div', { class: 'od-migas small' }); const estado = h('div', { class: 'small muted' });
+  let actual = null;
+  const ir = async (item, rutaIni) => {
+    clear(lista, cargando('Leyendo OneDrive…'));
+    try {
+      const r = await od.carpetasHijas(item, rutaIni);
+      actual = r.carpeta;
+      clear(migas, h('button', { class: 'btn small ghost', type: 'button', onclick: () => ir('', '') }, '☁ OneDrive'),
+        ...(actual.ruta ? actual.ruta.split('/').map((n, i, arr) => h('span', {}, ' › ', i === arr.length - 1 ? h('strong', {}, n) : h('button', { class: 'btn small ghost', type: 'button', onclick: () => ir('', arr.slice(0, i + 1).join('/')) }, n))) : []));
+      clear(lista, r.hijas.length ? r.hijas.map((c) => h('button', { class: 'od-carpeta', type: 'button', onclick: () => ir(c.id) },
+        h('span', {}, '📁 ', c.nombre), h('span', { class: 'small muted' }, c.hijos != null ? `${c.hijos} elementos` : ''))) : h('p', { class: 'small muted' }, 'No tiene subcarpetas.'));
+      estado.textContent = actual.ruta ? `Carpeta abierta: ${actual.ruta}` : 'Raíz del OneDrive: entra en la carpeta que quieras enlazar.';
+      bEnlazar.disabled = !actual.ruta;
+    } catch (ex) { clear(lista, h('div', { class: 'banner error' }, ex.message)); }
+  };
+  const bEnlazar = h('button', { class: 'btn primary', type: 'button', disabled: true, onclick: async () => {
+    if (!actual?.id) return;
+    bEnlazar.disabled = true;
+    try { await od.enlacePoner(e.clave, actual.id); toast(`«${e.titulo}» enlazada a ${actual.ruta}`); d.cerrar(); alElegir(); } catch (ex) { toast(ex.message, 'error'); bEnlazar.disabled = false; }
+  } }, 'Enlazar esta carpeta');
+  d.cuerpo.append(h('p', { class: 'small' }, e.descripcion || ''), migas, estado, lista);
+  d.pie.append(h('button', { class: 'btn', type: 'button', onclick: d.cerrar }, 'Cancelar'), bEnlazar);
+  const inicio = e.ruta ? e.ruta.split('/').slice(0, -1).join('/') : (e.ruta_defecto ? e.ruta_defecto.split('/').slice(0, -1).join('/') : 'MEH');
+  ir('', inicio).catch(() => ir('', ''));
+}
+function carpetasEnlazadas(ctx) {
+  const caja = h('div', { class: 'card od-enlaces' });
+  const pill = (e) => e.estado === 'ok' ? h('span', { class: 'pill ok', title: e.comprobado ? 'Comprobada ' + fmtFecha(String(e.comprobado).slice(0, 10)) : '' }, '✓ Enlazada')
+    : e.estado === 'no_encontrada' ? h('span', { class: 'pill error' }, '⚠ No se encuentra') : h('span', { class: 'pill' }, e.uso === 'en_uso' ? '○ Sin enlazar (usa la ruta por defecto)' : '○ Sin enlazar');
+  async function pintar(filas) {
+    const grupos = [...new Set(filas.map((e) => e.modulo))].sort((a, b) => MODULOS.indexOf(a) - MODULOS.indexOf(b));
+    const sinEnlazarEnUso = filas.filter((e) => e.uso === 'en_uso' && e.estado !== 'ok');
+    clear(caja,
+      h('div', { class: 'ac-fila' }, h('h3', { class: 'sub-titulo' }, 'Carpetas que usa la app'),
+        h('button', { class: 'btn small', type: 'button', onclick: async (ev) => { ev.target.disabled = true; ev.target.textContent = 'Comprobando…'; try { pintar(await od.enlacesComprobar()); toast('Carpetas comprobadas'); } catch (ex) { toast(ex.message, 'error'); ev.target.disabled = false; ev.target.textContent = 'Comprobar todas'; } } }, 'Comprobar todas')),
+      h('p', { class: 'small muted' }, 'Cada carpeta queda enlazada por su identificador de OneDrive: si la renombras o la mueves dentro de OneDrive, la app la sigue encontrando. «Preparada» es un hueco para un módulo que todavía no lee OneDrive: puedes enlazarla ya o dejarla para más adelante. Desde aquí no se mueve ni se borra nada.'),
+      sinEnlazarEnUso.length ? h('div', { class: 'banner warn small' }, `Falta enlazar o no se encuentra: ${sinEnlazarEnUso.map((e) => e.titulo).join(', ')}.`) : null,
+      ...grupos.map((g) => h('div', {}, h('h4', {}, g), h('table', { class: 'table od-tabla' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Para qué'), h('th', {}, 'Uso'), h('th', {}, 'Carpeta en OneDrive'), h('th', {}, 'Estado'), h('th', {}, ''))),
+        h('tbody', {}, filas.filter((e) => e.modulo === g).map((e) => h('tr', { 'data-clave': e.clave },
+          h('td', {}, h('strong', {}, e.titulo), e.descripcion ? h('div', { class: 'small muted' }, e.descripcion) : null),
+          h('td', {}, e.uso === 'en_uso' ? h('span', { class: 'pill info' }, 'En uso') : h('span', { class: 'pill' }, 'Preparada')),
+          h('td', { class: 'small' }, e.ruta ? (e.web ? h('a', { href: e.web, target: '_blank', rel: 'noopener' }, e.ruta) : e.ruta) : h('span', { class: 'muted' }, e.ruta_defecto ? `(por defecto: ${e.ruta_defecto})` : '—')),
+          h('td', {}, pill(e), e.error ? h('div', { class: 'small error' }, e.error) : null),
+          h('td', { class: 'nowrap' }, h('button', { class: 'btn small', type: 'button', onclick: () => elegirCarpeta(e, recargar) }, e.item_id ? 'Cambiar…' : 'Elegir carpeta…'),
+            e.item_id && e.uso !== 'en_uso' ? h('button', { class: 'btn small ghost', type: 'button', title: 'Quitar el enlace (la carpeta no se toca)', onclick: async () => {
+              if (!await confirmar({ titulo: 'Quitar enlace', texto: `«${e.titulo}» dejará de apuntar a ${e.ruta}. La carpeta de OneDrive no se toca.`, ok: 'Quitar enlace' })) return;
+              try { await od.enlaceQuitar(e.clave); recargar(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Quitar') : null))))))),
+      nuevoHueco());
+  }
+  function nuevoHueco() {
+    const modulo = h('select', { 'aria-label': 'Módulo' }, MODULOS.map((m) => h('option', { value: m }, m)));
+    const titulo = h('input', { type: 'text', placeholder: 'Para qué (p. ej. Contratos de la franquicia)', 'aria-label': 'Para qué' });
+    const desc = h('input', { type: 'text', placeholder: 'Nota (opcional)', 'aria-label': 'Nota' });
+    return h('details', { class: 'small' }, h('summary', {}, '＋ Preparar una carpeta para otro módulo'),
+      h('div', { class: 'filters' }, modulo, titulo, desc, h('button', { class: 'btn small', type: 'button', onclick: async () => {
+        if (!titulo.value.trim()) { titulo.focus(); return; }
+        try { await od.enlaceCrear({ modulo: modulo.value, titulo: titulo.value.trim(), descripcion: desc.value.trim() }); toast('Hueco preparado: enlázale una carpeta cuando quieras'); recargar(); } catch (ex) { toast(ex.message, 'error'); }
+      } }, 'Preparar')));
+  }
+  async function recargar() { clear(caja, cargando()); try { pintar(await od.enlaces()); } catch (ex) { clear(caja, h('div', { class: 'banner error' }, ex.message)); } }
+  recargar();
+  return caja;
+}
 
 // Facturas que solo están guardadas en la app (Storage): se buscan en OneDrive y se reenlazan; las que no estén se pueden subir a su carpeta.
 function facturasDeLaApp(ctx) {
@@ -82,6 +155,7 @@ async function renderOneDrive(cont, ctx) {
       h('span', { class: 'small muted' }, 'Es la fecha que muestra Azure junto al secreto. Avisaremos a los administradores 30 días antes.')),
     est.conectado && ctx.esAdmin() ? mapa() : null,
     est.conectado && ctx.esAdmin() ? facturasDeLaApp(ctx) : null,
-    h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await od.guardarCaducidad(fecha.value); toast('Guardado'); renderOneDrive(cont, ctx); } catch (ex) { toast(ex.message, 'error'); } } }, 'Guardar fecha')));
+    h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await od.guardarCaducidad(fecha.value); toast('Guardado'); renderOneDrive(cont, ctx); } catch (ex) { toast(ex.message, 'error'); } } }, 'Guardar fecha')),
+    est.conectado && ctx.esAdmin() ? carpetasEnlazadas(ctx) : null);
 }
 registrarSeccionConfig('onedrive', renderOneDrive);

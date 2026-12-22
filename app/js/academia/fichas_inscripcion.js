@@ -12,8 +12,9 @@ import { abrirFicha } from './alumnos.js'; // importación circular: solo se usa
 export const TIPO_FICHA = 'Ficha de inscripción';
 export const TIPOS_DOC = [TIPO_FICHA, 'Autorización para salir solo', 'Autorización de imágenes', 'Otro'];
 // carpeta de cada centro dentro de «MEH\1. Gestion Academica»
-export const CARPETA_CENTRO = { MONTCADA: '1. MEH Montcada' };
-const carpetaDe = (ctx) => CARPETA_CENTRO[String(ctx.centroActual?.()?.nombre || 'MONTCADA').toUpperCase()] || null;
+// cada centro lee la carpeta enlazada «academia.fichas.<clave>» (Configuración › OneDrive › Carpetas)
+export const CENTRO_CLAVE = { MONTCADA: 'montcada', ALCANTARILLA: 'alcantarilla' };
+const carpetaDe = (ctx) => CENTRO_CLAVE[String(ctx.centroActual?.()?.nombre || 'MONTCADA').toUpperCase()] || null;
 const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
 
 export async function abrirDoc(doc) {
