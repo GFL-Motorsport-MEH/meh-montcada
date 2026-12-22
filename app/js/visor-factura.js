@@ -1,5 +1,5 @@
-// Visor de facturas dentro de la app: PDF (pdf.js sobre canvas) o imagen, sin salir de la pantalla y sin botón de descarga.
-// Descargar se hace solo desde la ficha del gasto («Descargar factura»).
+// Visor de facturas dentro de la app: PDF (pdf.js sobre canvas) o imagen, sin salir de la pantalla.
+// Ver no descarga nada; descargar es un botón aparte («Descargar factura», aquí y en la ficha del gasto).
 import { h, toast } from './ui.js';
 import { descargarArchivo } from './db.js';
 import { nombreOriginalApp } from './facturas-enviadas.js';
@@ -32,7 +32,7 @@ export async function bytesFactura(link) {
   throw new Error('Esta factura no está guardada en la app ni en OneDrive.');
 }
 
-// Descarga la factura al ordenador (solo desde la ficha del gasto)
+// Descarga la factura al ordenador (botón «Descargar factura» del visor y de la ficha del gasto)
 export async function descargarFacturaArchivo(link) {
   const { datos, nombre } = await bytesFactura(link);
   const tipo = tipoDe(datos);
@@ -54,12 +54,19 @@ export async function verFactura(origen, titulo = 'Factura') {
     else if (e.key === '+' || e.key === '=') ajustar(zoom + 0.2);
     else if (e.key === '-') ajustar(zoom - 0.2);
   };
+  async function descargar() {
+    try {
+      if (typeof origen === 'string') await descargarFacturaArchivo(origen);
+      else { const url = URL.createObjectURL(origen); const a = h('a', { href: url, download: origen.name || 'factura' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+    } catch (ex) { toast('No se ha podido descargar la factura: ' + ex.message, 'error'); }
+  }
   const barra = h('div', { class: 'visor-barra' },
     h('strong', { class: 'visor-titulo' }, titulo),
     h('span', { class: 'visor-acciones' },
       h('button', { type: 'button', class: 'btn small', 'aria-label': 'Reducir', onclick: () => ajustar(zoom - 0.2) }, '−'), lblZoom,
       h('button', { type: 'button', class: 'btn small', 'aria-label': 'Ampliar', onclick: () => ajustar(zoom + 0.2) }, '+'),
       h('button', { type: 'button', class: 'btn small', onclick: () => ajustar(1) }, 'Ajustar'),
+      h('button', { type: 'button', class: 'btn small', title: 'Guardar una copia de la factura en este ordenador', onclick: descargar }, 'Descargar factura'),
       h('button', { type: 'button', class: 'btn small', onclick: cerrar }, 'Cerrar')));
   const overlay = h('div', { class: 'overlay modal-center visor-overlay', onmousedown: (e) => { if (e.target === overlay) cerrar(); } },
     h('div', { class: 'visor', role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo }, barra, cuerpo));

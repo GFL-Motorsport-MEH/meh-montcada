@@ -106,7 +106,10 @@ try:
         page.locator("tr[data-id=g1]").get_by_role("button", name=re.compile("Abrir factura")).click()
         page.locator(".visor canvas.visor-pagina").first.wait_for(timeout=8000)
         check(page.locator(".visor").is_visible() and len(popups) == 0, "la factura se ve dentro de la app (sin pestaña nueva)")
-        check(page.locator(".visor").get_by_role("button", name=re.compile("Descargar", re.I)).count() == 0, "el visor no ofrece descarga")
+        check(page.locator(".visor").get_by_role("button", name="Descargar factura").count() == 1 and len(popups) == 0, "el visor tiene «Descargar factura» (y abrirlo no descarga nada)")
+        with page.expect_download() as dv:
+            page.locator(".visor").get_by_role("button", name="Descargar factura").click()
+        check(dv.value.suggested_filename.endswith(".pdf"), "«Descargar factura» del visor descarga el archivo")
         page.locator(".visor").get_by_role("button", name="Ampliar").click(); page.wait_for_timeout(200)
         check("%" in page.locator(".visor-zoom").inner_text(), "el zoom funciona")
         page.keyboard.press("Escape"); page.wait_for_timeout(200)
