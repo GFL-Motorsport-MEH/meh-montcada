@@ -1,7 +1,7 @@
 // Usuarios > Permisos de los roles: matriz editable (rol × permiso). Solo la ve el administrador.
 // Lo que se guarda aquí es lo que aplica la base de datos (tabla rol_permisos); el rol Administrador siempre lo tiene todo.
 import { h, clear, toast, cargando, confirmar } from '../ui.js';
-import { getRoles, getPermisosRoles, guardarPermisos } from '../db.js';
+import { getRoles, getPermisosRoles, guardarPermisos, getDominios } from '../db.js';
 import { GRUPOS_PERMISOS, OPCIONES, celda, RECOMENDADOS } from '../permisos.js';
 import { renderPermisosTareas } from './permisos-tareas.js';
 
@@ -83,6 +83,7 @@ export async function renderPermisosRoles(cont, ctx) {
   } }, 'Poner lo recomendado');
 
   const cajaTareas = h('div', { style: 'margin-top:12px' });
+  const cajaDominios = h('div', { style: 'margin-top:12px' });
   clear(cont,
     h('div', { class: 'card' },
       h('h3', {}, 'Qué puede hacer cada rol'),
@@ -94,6 +95,28 @@ export async function renderPermisosRoles(cont, ctx) {
           editables.map((r) => h('th', { class: 'rol-col', title: r.descripcion || '' }, r.nombre, h('div', { class: 'small muted' }, r.descripcion ? '' : '')))) ),
         tbody)),
       h('div', { class: 'ac-fila', style: 'margin-top:10px; flex-wrap:wrap; gap:8px' }, btnGuardar, btnDescartar, h('span', { class: 'muted small', style: 'margin-left:auto' }, 'Restablecer rol: '), selReset, btnReset),
-      h('ul', { class: 'small muted' }, editables.map((r) => h('li', {}, h('strong', {}, r.nombre), ': ', r.descripcion || '')))), cajaTareas);
+      h('ul', { class: 'small muted' }, editables.map((r) => h('li', {}, h('strong', {}, r.nombre), ': ', r.descripcion || '')))), cajaDominios, cajaTareas);
+  renderDominios(cajaDominios);
   renderPermisosTareas(cajaTareas, ctx);
+}
+
+// Datos que comparten varios módulos (alumnos, grupos, cuotas…): qué permisos los abren. Es la misma lista que usa la base de
+// datos (tabla perm_dominios), así que lo que se ve aquí es lo que se aplica. Solo lectura.
+async function renderDominios(cont) {
+  const doms = await getDominios();
+  if (!doms.length) { clear(cont); return; }
+  const nombre = new Map(GRUPOS_PERMISOS.flatMap((g) => g.items).map((p) => [p.k, p.t.replace(/\s*\(.*$/, '')]));
+  nombre.set('fact', 'Contabilidad');
+  const lista = (d, acc) => d.permisos.filter((p) => p.accion === acc).map((p) => nombre.get(p.permiso) || p.permiso).sort((a, b) => a.localeCompare(b, 'es')).join(', ');
+  const ver = (d) => [lista(d, 've') && `todo: ${lista(d, 've')}`, lista(d, 'alguno') && `con cualquier alcance: ${lista(d, 'alguno')}`].filter(Boolean).join(' · ');
+  clear(cont, h('div', { class: 'card', id: 'datos-compartidos' },
+    h('h3', {}, 'Datos compartidos entre módulos'),
+    h('p', { class: 'small muted' }, 'Algunas pantallas necesitan datos de otras: Autorizaciones usa los alumnos, Horarios los grupos, Bajas las inscripciones… ',
+      'Cada grupo de datos tiene una sola lista de los permisos que lo abren, y la base de datos usa esa misma lista. Así no puede pasar que una pantalla deje hacer algo y la base de datos lo rechace. ',
+      'Para que un módulo nuevo use datos de otro, se añade su permiso aquí (pídeselo a Claude).'),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Datos'), h('th', {}, 'Los ve quien tenga…'), h('th', {}, '«Lo suyo» con…'), h('th', {}, 'Los cambia quien edite…'))),
+      h('tbody', {}, doms.map((d) => h('tr', { 'data-dominio': d.dominio },
+        h('td', {}, h('strong', {}, d.nombre), d.descripcion ? h('div', { class: 'small muted' }, d.descripcion) : null),
+        h('td', { class: 'small' }, ver(d) || '—'), h('td', { class: 'small' }, lista(d, 'propio') || '—'), h('td', { class: 'small' }, lista(d, 'edita') || 'su propio permiso'))))))));
 }

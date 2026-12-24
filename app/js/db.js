@@ -102,6 +102,12 @@ export async function getPermisosRoles() {
   const r = await supabase.from('rol_permisos').select('*');
   return r.error ? [] : r.data;
 }
+// datos compartidos entre módulos (tablas dominios / perm_dominios): qué permisos abren cada grupo de datos
+export async function getDominios() {
+  const [d, p] = await Promise.all([supabase.from('dominios').select('*').order('orden'), supabase.from('perm_dominios').select('*')]);
+  if (d.error || p.error) return [];
+  return d.data.map((x) => ({ ...x, permisos: p.data.filter((r) => r.dominio === x.dominio) }));
+}
 // guarda de golpe los cambios de la matriz: [{rol, permiso, valor}] (valor '' = quitar el permiso)
 export async function guardarPermisos(cambios) {
   const quitar = cambios.filter((c) => !c.valor);
