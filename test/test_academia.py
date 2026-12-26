@@ -362,7 +362,7 @@ try:
             { id: 'bono-2', curso_id: base.curso_id, alumno_id: 'otro-act', concepto: 'otro', mes: 'noviembre', estado: 'pagado', importe: 55 }); }""")
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")
         ir(page, "ac_remesas"); ir(page, "ac_pagos")
-        extra = page.locator("table.ac-pg tr.ac-extra")
+        extra = page.locator("table.ac-pg tr.ac-fila-otros")
         # el pie de Pagos no suma dos veces el «otro» que duplica la mensualidad (860 de Scape Room en octubre)
         page.evaluate("""() => { const m = window.__mock.db; const cid = m.ac_cuotas.find((c) => c.id === 'bono-1').curso_id; m.ac_cuotas.filter((c) => c.alumno_id === 'otro-act').forEach((c) => { c.curso_id = cid; }); }""")
         page.evaluate("() => import('/js/academia/api.js').then((m) => m.invalidar())")

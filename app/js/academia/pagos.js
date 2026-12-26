@@ -275,7 +275,7 @@ export async function renderPagos(view, ctx) {
       && (!f.recibo || cuotas.some((c) => c.alumno_id === a.id && c.estado === 'pagado' && !c.recibo_hecho)))
       .sort(comparar).flatMap((a) => (conOtro.has(a.id) && !esOtro(a) ? [a, Object.assign(Object.create(a), { _extra: true })] : [a]));
     celdas.clear(); seleccion.clear(); ancla = null; pintarBarra();
-    clear(cuerpo, rows.map((a, r) => a._extra ? h('tr', { class: 'ac-extra' + (esBaja(a) ? ' ac-baja' : ''), title: 'Cobros aparte (bonos 1 to 1 y otros conceptos)' },
+    clear(cuerpo, rows.map((a, r) => a._extra ? h('tr', { class: 'ac-fila-otros' + (esBaja(a) ? ' ac-baja' : ''), title: 'Cobros aparte (bonos 1 to 1 y otros conceptos)' },
       h('td', { class: 'ac-id muted' }), h('td', { class: 'ac-nom muted', title: nombreFila(a) }, '↳ Bono 1 to 1 / otros'), h('td'), h('td'), h('td'), h('td'),
       COLS.map((_, ci) => { const td = h('td', { class: 'ac-cel', 'data-r': String(r), 'data-c': String(ci) }); celdas.set(claveSel(a, ci), td); return td; }))
       : h('tr', { class: esBaja(a) ? 'ac-baja' : '', title: esBaja(a) ? 'Baja' : null },
