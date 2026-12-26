@@ -4,6 +4,7 @@ import { h, clear, cargando, fmtFecha, hoyISO } from '../ui.js';
 import * as api from './api.js';
 import { cabecera } from '../academia/kit.js';
 import { abrir } from './documentos.js';
+import { renderGeneral } from './general.js';
 import { NOM_CONTRATO, NOM_HORAS, fmtHoras, claseSaldo, sumaHoras, vigente, diasHasta, semana, horasHorario, comoFranjas } from './util.js';
 
 const NOM_DOC = { nomina: 'Nómina', contrato: 'Contrato', certificado: 'Certificado', otro: 'Otro' };
@@ -11,6 +12,8 @@ const NOM_DOC = { nomina: 'Nómina', contrato: 'Contrato', certificado: 'Certifi
 export async function renderPortal(view, ctx) {
   clear(view, cargando());
   const yo = ctx.state.perfil;
+  // dirección (ve el contrato de todos): su portal es la vista general del equipo y de la empresa
+  if (ctx.ve('tr_contrato')) { clear(view, await renderGeneral(ctx)); return; }
   const hoy = hoyISO();
   const conContrato = ctx.veAlgo('tr_contrato'); const conHoras = ctx.veAlgo('tr_horas'); const conDocs = ctx.veAlgo('ac_portal');
   const [contratos, franjas, movs, docs, academia] = await Promise.all([

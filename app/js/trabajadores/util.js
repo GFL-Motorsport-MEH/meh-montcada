@@ -24,7 +24,7 @@ export const sumaHoras = (franjas) => franjas.reduce((s, f) => s + horasFranja(f
 
 // contrato en vigor en una fecha (el de inicio más reciente que ya haya empezado y no haya terminado)
 export function vigente(lista, fecha) {
-  return lista.filter((c) => c.fecha_inicio <= fecha && (!c.fecha_fin || c.fecha_fin >= fecha)).sort((a, b) => b.fecha_inicio.localeCompare(a.fecha_inicio))[0] || null;
+  return lista.filter((c) => !c.pendiente_validar && c.fecha_inicio <= fecha && (!c.fecha_fin || c.fecha_fin >= fecha)).sort((a, b) => b.fecha_inicio.localeCompare(a.fecha_inicio))[0] || null;
 }
 export const diasHasta = (iso, hoy) => Math.round((new Date(iso) - new Date(hoy)) / 86400000);
 
