@@ -588,7 +588,27 @@ export async function renderGastos(view, ctx, { modoB = false } = {}) {
     const todos = sinPagar(ctx.filtrarCentro(generales)), vista = sinPagar(listaActual);
     pendPago.replaceChildren(h('strong', {}, `Falta por pagar: ${fmtEUR2(suma(todos))}`), ` en ${todos.length} ${todos.length === 1 ? 'gasto' : 'gastos'} sin marcar como pagados`,
       vista.length !== todos.length || listaActual.length !== generales.length ? ` · en la vista actual: ${fmtEUR2(suma(vista))} (${vista.length})` : '');
+    pendPago.tabIndex = todos.length ? 0 : -1;
+    pendPago._pendientes = todos;
   }
+  // Al pasar el ratón por «Falta por pagar» se ve, mientras se mantiene encima, la lista de gastos que faltan por pagar
+  function listaPendientes() {
+    const todos = [...(pendPago._pendientes || [])].sort((a, b) => (a.fecha_factura || '').localeCompare(b.fecha_factura || '') || (a.empresa || '').localeCompare(b.empresa || '', 'es'));
+    if (!todos.length) return null;
+    const MAX = 40;
+    return h('div', { class: 'pend-lista', role: 'tooltip' },
+      h('table', {}, h('tbody', {}, todos.slice(0, MAX).map((g) => h('tr', {},
+        h('td', { class: 'pl-fecha' }, g.fecha_factura ? fmtFechaCorta(g.fecha_factura) : ''),
+        h('td', { class: 'pl-emp' }, g.empresa || '—', g.concepto ? h('span', { class: 'muted' }, ' · ' + g.concepto) : null),
+        h('td', { class: 'pl-imp' }, fmtEUR2(num(g.cantidad))))))),
+      todos.length > MAX ? h('div', { class: 'muted small' }, `… y ${todos.length - MAX} más`) : null);
+  }
+  function mostrarPendientes() { ocultarPendientes(); const l = listaPendientes(); if (l) pendPago.append(l); }
+  function ocultarPendientes() { pendPago.querySelector('.pend-lista')?.remove(); }
+  pendPago.addEventListener('mouseenter', mostrarPendientes);
+  pendPago.addEventListener('mouseleave', ocultarPendientes);
+  pendPago.addEventListener('focus', mostrarPendientes);
+  pendPago.addEventListener('blur', ocultarPendientes);
 
   function pintar() {
     const lista = filtrados();

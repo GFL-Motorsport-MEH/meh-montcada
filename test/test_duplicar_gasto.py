@@ -16,7 +16,7 @@ def g(i, empresa, cant, f, **kw):
          "categoria_id": "c2", "subcategoria_id": "s2", "concepto": f"Concepto {empresa}", "pago": "True", "updated_at": "2026-11-06T00:00:00Z"}
     r.update(kw); return r
 gastos = [g(1, "Acme SL", 100, "2026-11-05", nif="B123"), g(2, "Previntegral", 50, "2026-11-10", fiscontal="True", fiscontal_fecha="2026-12-01", factura_nr="P2026/15444"),
-          g(3, "Luz Octubre SL", 80, "2026-10-20"), g(4, "Vieja Septiembre SL", 30, "2026-09-15"), g(5, "Sin Pago SL", 200, "2026-11-12", link_factura=None, sin_factura=False),
+          g(19, "Debe Pagar SL", 77, "2026-11-20", pago="False"), g(3, "Luz Octubre SL", 80, "2026-10-20"), g(4, "Vieja Septiembre SL", 30, "2026-09-15"), g(5, "Sin Pago SL", 200, "2026-11-12", link_factura=None, sin_factura=False),
           g(6, "Tarjeta Dic SL", 40, "2026-12-03"),
           g(7, "Paula Efectivo B", 110, "2026-11-15", metodo_pago="Efectivo", sin_factura=True, link_factura=None, tipo="Nomina"),  # Gastos B: no va a la gestoría
           g(8, "Ferreteria Caja SL", 45, "2026-11-16", metodo_pago="Efectivo"), g(9, "Pendiente SL", 25, "2026-11-18", revisado=False)]  # efectivo CON factura: sí va
@@ -59,6 +59,14 @@ try:
         page.get_by_role("button", name="Entrar").click()
         page.get_by_role("link", name=re.compile(r"^Gastos")).click()
         expect(page.get_by_role("heading", name=re.compile("Gastos ·"))).to_be_visible(timeout=10000)
+        pp = page.locator(".pend-pago")
+        check(pp.locator(".pend-lista").count() == 0, "la lista de pendientes de pago no se ve de entrada")
+        pp.hover()
+        check(pp.locator(".pend-lista").count() == 1 and pp.locator(".pend-lista tr").count() >= 1, "al pasar el ratón por «Falta por pagar» sale la lista de gastos sin pagar")
+        n_lista = pp.locator(".pend-lista tr").count()
+        check(str(n_lista) in pp.inner_text().split("sin marcar")[0] or n_lista >= 1, "la lista tiene filas")
+        page.mouse.move(5, 400)
+        check(pp.locator(".pend-lista").count() == 0, "al quitar el ratón desaparece la lista")
         page.wait_for_timeout(500)
         page.locator("tr[data-id=g1]").get_by_role("button", name=re.compile("Editar|Abrir ficha|Ficha", re.I)).first.click() if page.locator("tr[data-id=g1]").get_by_role("button", name=re.compile("Editar|Abrir ficha|Ficha", re.I)).count() else page.locator("tr[data-id=g1] td").nth(4).dblclick()
         page.wait_for_timeout(500)

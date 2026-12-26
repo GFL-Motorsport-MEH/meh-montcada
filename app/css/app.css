@@ -870,6 +870,12 @@ table.tabla-gastos td.reg-fecha { font-size: 11px; color: var(--text-secondary);
 table.tabla-gastos { max-width: none; }
 .pend-pago { color: var(--text); }
 .pend-pago strong { color: var(--warning, #b45309); }
+.pend-pago { position: relative; cursor: default; outline: none; }
+.pend-pago .pend-lista { position: absolute; left: 0; top: 100%; z-index: 40; width: min(560px, 92vw); max-height: 60vh; overflow: auto; background: var(--surface, #fff); border: 1px solid var(--border, #d0d5dd); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 6px 10px; font-size: 12.5px; }
+.pend-lista table { width: 100%; border-collapse: collapse; }
+.pend-lista td { padding: 3px 4px; border-bottom: 1px solid var(--border, #eee); vertical-align: top; }
+.pend-lista .pl-fecha { white-space: nowrap; color: var(--muted, #667085); }
+.pend-lista .pl-imp { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* orden automático de tablas (tabla-auto.js) */
 th.ord-auto { cursor: pointer; user-select: none; }
