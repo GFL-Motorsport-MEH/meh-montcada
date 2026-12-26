@@ -58,6 +58,8 @@ export async function renderFichar(view, ctx) {
   if (!personas.some((u) => u.id === verPersona)) verPersona = yo.id;
   const nombreDe = new Map(personas.map((u) => [u.id, nombreUsuario(u)]));
   const mios = fich.filter((f) => f.profile_id === yo.id);
+  // dirección que no tiene horario en Academia no ficha: ve solo el equipo (si tiene horario o ya ha fichado, también ve lo suyo)
+  const ficha = !veTodos || mios.length > 0 || (await api.horarioDe(yo.id).catch(() => [])).length > 0;
 
   // ---- fichar mi horario de un día ----
   const zonaDia = h('div');
@@ -100,14 +102,18 @@ export async function renderFichar(view, ctx) {
   const selMes = h('input', { type: 'month', value: mes, max: mesDe(hoy), 'aria-label': 'Mes', onchange: (e) => { if (e.target.value) { guardarV('trab.fichar.mes', e.target.value); refrescar(); } } });
   const tm = totales(mios);
   const partes = [
-    cabecera('Fichar', `Hola, ${yo.nombre || yo.email}. Ficha tu horario, tus 1to1 y las sustituciones.`,
-      h('button', { class: 'btn', type: 'button', onclick: () => ficharExtra(hoy) }, '+ 1to1 o sustitución'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => avisarHorario(ctx) }, 'Mi horario no es correcto')),
-    h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, 'Mi horario'), zonaDia),
-    h('div', { class: 'card' }, h('div', { class: 'tr-barra' }, h('h3', { class: 'sub-titulo', style: 'flex:1' }, `Mis fichajes de ${nombreMes(mes)}`), selMes),
-      h('div', { class: 'tr-totales' }, h('span', {}, 'Horario: ', h('strong', {}, fmtHoras(tm.ho))), h('span', {}, '1to1: ', h('strong', {}, fmtHoras(tm.un))), h('span', {}, 'Sustituciones: ', h('strong', {}, fmtHoras(tm.su))),
-        h('span', {}, 'Horas extra del mes: ', h('strong', {}, fmtHoras(tm.extra)))),
-      tabla(filaFichaje(false), mios, { vacio: 'Todavía no has fichado nada este mes.' })),
+    ficha
+      ? cabecera('Fichar', `Hola, ${yo.nombre || yo.email}. Ficha tu horario, tus 1to1 y las sustituciones.`,
+        h('button', { class: 'btn', type: 'button', onclick: () => ficharExtra(hoy) }, '+ 1to1 o sustitución'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => avisarHorario(ctx) }, 'Mi horario no es correcto'))
+      : cabecera('Fichajes del equipo', `Los fichajes de todo el equipo, mes a mes. ${nombreMes(mes)}.`, selMes),
+    ...(ficha ? [
+      h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, 'Mi horario'), zonaDia),
+      h('div', { class: 'card' }, h('div', { class: 'tr-barra' }, h('h3', { class: 'sub-titulo', style: 'flex:1' }, `Mis fichajes de ${nombreMes(mes)}`), selMes),
+        h('div', { class: 'tr-totales' }, h('span', {}, 'Horario: ', h('strong', {}, fmtHoras(tm.ho))), h('span', {}, '1to1: ', h('strong', {}, fmtHoras(tm.un))), h('span', {}, 'Sustituciones: ', h('strong', {}, fmtHoras(tm.su))),
+          h('span', {}, 'Horas extra del mes: ', h('strong', {}, fmtHoras(tm.extra)))),
+        tabla(filaFichaje(false), mios, { vacio: 'Todavía no has fichado nada este mes.' })),
+    ] : []),
   ];
   const misAvisos = avisos.filter((a) => a.profile_id === yo.id && !a.resuelto);
   if (misAvisos.length && !veTodos) partes.push(h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, 'Mis avisos de horario pendientes'), h('ul', { class: 'tr-lista' }, misAvisos.map((a) => h('li', {}, h('span', {}, `${fmtFecha(a.created_at.slice(0, 10))} · ${a.texto}`), h('span', { class: 'pill warn' }, 'Pendiente'))))));
@@ -119,6 +125,13 @@ export async function renderFichar(view, ctx) {
     const selP = sel(personas.map((u) => [u.id, nombreUsuario(u)]), verPersona, { 'aria-label': 'Persona', onchange: (e) => { verPersona = e.target.value; pintarDet(); } });
     const pintarDet = () => { guardarV('trab.fichar.persona', verPersona); selP.value = verPersona; clear(det, tabla(filaFichaje(false), fich.filter((f) => f.profile_id === verPersona), { vacio: 'Sin fichajes este mes.' })); };
     partes.push(h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, `Equipo · ${nombreMes(mes)}`),
+      h('div', { class: 'tr-barras' }, filas.length ? [
+        h('div', { class: 'tr-leyenda' }, h('span', {}, h('i', { class: 'tr-sw ho' }), 'Horario'), h('span', {}, h('i', { class: 'tr-sw un' }), '1to1'), h('span', {}, h('i', { class: 'tr-sw su' }), 'Sustituciones')),
+        ...filas.map((x) => { const mx = Math.max(1, ...filas.map((y) => y.ho + y.un + y.su)); const pc = (n) => `${(n / mx) * 100}%`;
+          return h('div', { class: 'tr-barra-fila', title: `${nombreUsuario(x.u)}: horario ${fmtHoras(x.ho)}, 1to1 ${fmtHoras(x.un)}, sustituciones ${fmtHoras(x.su)}` },
+            h('span', { class: 'tr-barra-nom' }, nombreUsuario(x.u)),
+            h('span', { class: 'tr-barra-pista' }, h('i', { class: 'ho', style: `width:${pc(x.ho)}` }), h('i', { class: 'un', style: `width:${pc(x.un)}` }), h('i', { class: 'su', style: `width:${pc(x.su)}` })),
+            h('strong', { class: 'tr-barra-val' }, fmtHoras(x.ho + x.un + x.su))); })] : null),
       tabla([
         { t: 'Persona', s: (x) => nombreUsuario(x.u), v: (x) => h('button', { class: 'link-btn', type: 'button', onclick: () => { verPersona = x.u.id; pintarDet(); } }, nombreUsuario(x.u)) },
         { t: 'Horario fichado', num: true, s: (x) => x.ho, v: (x) => fmtHoras(x.ho) },
@@ -142,5 +155,5 @@ export async function renderFichar(view, ctx) {
       h('p', { class: 'small muted' }, 'El horario se corrige en Academia › Horarios › Por profesora.')));
   }
   clear(view, h('div', { style: 'display:flex; flex-direction:column; gap:12px' }, ...partes));
-  pintarDia();
+  if (ficha) pintarDia();
 }

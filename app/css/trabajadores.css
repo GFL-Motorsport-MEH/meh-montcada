@@ -46,3 +46,35 @@
 .tr-cal-menu[hidden] { display: none; }
 .tr-otros { margin: 16px 0 0; }
 .tr-subir summary, .tr-lista-nom summary { cursor: pointer; font-weight: 600; }
+
+/* Vista general de dirección y fichajes del equipo: tarjetas con icono, barras y avatares (un solo tono; el color de estado solo para bien/mal) */
+.tr-kpi { position: relative; }
+.tr-kpi-ico { position: absolute; top: 10px; right: 12px; font-size: 22px; opacity: .85; }
+.tr-avatar { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; flex: none; }
+.tr-persona { display: inline-flex; align-items: center; gap: 8px; }
+.tr-barras { display: flex; flex-direction: column; gap: 7px; }
+.tr-barra-fila { display: grid; grid-template-columns: minmax(70px, 120px) 1fr 56px; align-items: center; gap: 8px; font-size: 13px; }
+.tr-barra-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.tr-barra-pista { position: relative; display: flex; gap: 2px; height: 12px; background: var(--surface-2); border-radius: 6px; }
+.tr-barra-pista i { display: block; height: 100%; border-radius: 0 4px 4px 0; min-width: 0; }
+.tr-barra-pista i:first-child { border-radius: 6px 4px 4px 6px; }
+.tr-barra-pista i.ho { background: var(--accent); }
+.tr-barra-pista i.un { background: color-mix(in oklab, var(--accent) 45%, var(--surface)); }
+.tr-barra-pista i.su { background: var(--warning); }
+.tr-barra-pista .tr-marca { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; background: var(--text-primary); border-radius: 2px; }
+.tr-barra-pista.div { background: linear-gradient(var(--border-strong), var(--border-strong)) center / 1px 100% no-repeat, var(--surface-2); }
+.tr-barra-pista.div i { position: absolute; top: 0; border-radius: 4px; }
+.tr-barra-pista.div i.pos { background: var(--good); }
+.tr-barra-pista.div i.neg { background: var(--critical); }
+.tr-barra-val { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.tr-leyenda { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0 4px; font-size: 12px; color: var(--text-muted); }
+.tr-leyenda span { display: inline-flex; align-items: center; gap: 5px; }
+.tr-sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
+.tr-sw.un { background: color-mix(in oklab, var(--accent) 45%, var(--surface)); }
+.tr-sw.su { background: var(--warning); }
+.tr-sw.marca { width: 3px; height: 12px; background: var(--text-primary); border-radius: 2px; }
+.tr-mini { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.tr-mini-pista { width: 44px; height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; display: inline-block; }
+.tr-mini-pista i { display: block; height: 100%; background: var(--accent); }
+.tr-kpi h3 { padding-right: 28px; }
+[data-t=kpis].tr-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }

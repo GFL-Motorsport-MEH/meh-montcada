@@ -1771,6 +1771,7 @@ try:
         txt = page.locator("main").inner_text()
         check("Equipo de la empresa" in txt and "bolsa de horas global" in txt.lower() and "+2,5 h" in txt and "Admin Prueba" in txt and page.locator(".banner.error").count() == 0, "Mi portal de dirección: vista general del equipo con los totales de la empresa: " + txt[:700].replace("\n", " | "))
         check(page.locator("[data-t=kpis] .tr-card").count() >= 4 and "alertas" in txt.lower(), "Mi portal de dirección: tarjetas de totales y alertas")
+        page.screenshot(path=str(SHOTS / "tr_portal_general.png"), full_page=True)
         # contrato en borrador (pendiente de validar): no cuenta como contrato en vigor hasta que dirección lo valida
         page.evaluate("""(yo) => { window.__mock.db.tr_contratos.push({ id: 'borr1', profile_id: yo, tipo: 'fijo_discontinuo', categoria: 'Profesora', jornada: 'parcial', horas_semana: 20, fecha_inicio: '2026-08-01', fecha_fin: null, notas: 'BORRADOR', pendiente_validar: true }); }""", yo)
         ir(page, "tr_contrato"); page.wait_for_timeout(500)
@@ -1782,6 +1783,9 @@ try:
         check(next(c for c in db(page, "tr_contratos") if c["id"] == "borr1")["pendiente_validar"] is False and "Pendiente de validar" not in page.locator("main").inner_text(), "Validar: el contrato deja de estar pendiente")
         ir(page, "tr_equipo")
         check("Admin Prueba" in page.locator("main").inner_text() and "+2,5 h" in page.locator("main").inner_text() and page.locator(".banner.error").count() == 0, "Equipo muestra el saldo y el contrato de cada persona")
+        ir(page, "tr_fichar"); page.wait_for_timeout(500)
+        tf = page.locator("main").inner_text()
+        check("Fichajes del equipo" in tf and "Equipo ·" in tf and "Mi horario" not in tf and page.locator(".tr-barras").count() >= 1 and page.locator(".banner.error").count() == 0, "Fichar de dirección sin horario propio: solo la vista de todo el equipo (con barras): " + tf[:300].replace("\n", " | "))
         # Fichar: el horario sale de Academia › Horarios (la profesora «Paula» pasa a ser este usuario; su grupo KIDS 1 es L y X de 17 a 18)
         import datetime as _dt
         hoy_ = _dt.date.today(); lunes = hoy_ - _dt.timedelta(days=hoy_.weekday())
