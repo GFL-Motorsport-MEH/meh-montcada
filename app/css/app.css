@@ -403,7 +403,9 @@ table.tabla-plantillas { min-width: 980px; }
 .input-cuenta { padding: 5px 8px; font-size: 13px; }
 .card.cuenta .input-cuenta:first-child { font-weight: 600; font-size: 14px; }
 .filters.filters-conc { grid-template-columns: 2fr 1.2fr 1fr 1.2fr; }
-.acciones-mov { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+/* es una celda de tabla: no se le pone display:flex (rompía la altura de la fila y los botones se salían). Los botones saltan de línea dentro de la celda. */
+td.acciones-mov { text-align: right; min-width: 260px; max-width: 420px; line-height: 1; }
+td.acciones-mov > .btn { margin: 2px 0 2px 4px; white-space: nowrap; vertical-align: middle; }
 td.num.pos { color: var(--positive, #15803d); }
 tr.mov-ignorado > td { opacity: .55; }
 .lista-pares { font-size: 12.5px; max-height: 260px; overflow: auto; padding-left: 18px; }
