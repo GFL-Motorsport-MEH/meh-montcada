@@ -179,4 +179,9 @@ console.log('  ok: pasada por importe y fecha');
   const por = Object.fromEntries(r.pares.map((p) => [p.gasto.id, p.movs.map((x) => x.id).sort().join()]));
   ok(por.dom === 'a,b' && por.tpv === 'c,d', 'comisiones acumulativas: domiciliaciones (comisión + impuesto) y TPV (comisión + servicio) al gasto de su mes');
   ok(r.sin.length === 1 && r.sin[0].mov.id === 'e', 'comisiones acumulativas: sin gasto de ese mes se deja para a mano');
+  // gasto del mes con importe 0 (aún sin cargos): también recibe los movimientos del mes en curso
+  const g0 = gs.map((g) => ({ ...g, cantidad: 0 }));
+  const r0 = acumularComisiones(g0, ms, { banco: 'SABADELL' });
+  const por0 = Object.fromEntries(r0.pares.map((p) => [p.gasto.id, p.movs.map((x) => x.id).sort().join()]));
+  ok(por0.dom === 'a,b' && por0.tpv === 'c,d', 'comisiones acumulativas: un gasto de importe 0,00 € se concilia'); console.log('  ok: gasto de comisiones a 0,00 € (mes en curso)');
 }

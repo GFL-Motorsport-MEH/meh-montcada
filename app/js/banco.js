@@ -245,7 +245,7 @@ const tipoGastoCom = (g) => { const t = normalizar(g.concepto || ''); return /tp
 export const esGastoComision = (g) => g.tipo === 'Comisiones' || /comision/.test(normalizar(g.concepto || ''));
 export function acumularComisiones(gastos, movimientos, { enlaces = [], principal = null, banco = null } = {}) {
   const pend = movimientos.filter((m) => m.estado === 'pendiente' && num(m.importe) < 0 && restanteMov(m, enlaces) > 0.009 && TIPO_COM[familiaComision(m)]);
-  const cand = gastos.filter((g) => esGastoComision(g) && num(g.cantidad) > 0 && fechaGasto(g) && (!banco || bancoDeGasto(g) === banco));
+  const cand = gastos.filter((g) => esGastoComision(g) && num(g.cantidad) >= 0 && fechaGasto(g) && (!banco || bancoDeGasto(g) === banco));
   const porGasto = new Map(), sin = [];
   for (const m of pend) {
     const t = TIPO_COM[familiaComision(m)], mes = m.fecha.slice(0, 7);

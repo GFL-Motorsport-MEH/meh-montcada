@@ -624,7 +624,7 @@ async function renderConciliacion(cont, ctx) {
         // Comisión bancaria: ofrece los gastos mensuales de comisiones de ese banco de los meses cercanos (también el mes anterior: el banco puede cobrar al mes siguiente)
         if (pago && familiaComision(m) && !(q || '').trim()) {
           const bc = bancoDeCuenta(cuentas.find((c) => c.id === m.cuenta_id)), t0 = new Date(m.fecha).getTime(), dd = (g) => Math.abs(new Date(fg(g) || m.fecha).getTime() - t0);
-          const extra = todosGastos().filter((g) => esComisionG(g) && num(g.cantidad) > 0 && !l.includes(g) && (!bc || !/sabadell|bbva/i.test(g.empresa || '') || normalizar(g.empresa).includes(bc.toLowerCase())) && fg(g) && dd(g) <= 75 * 864e5).sort((x, y) => dd(x) - dd(y));
+          const extra = todosGastos().filter((g) => esComisionG(g) && num(g.cantidad) >= 0 && !l.includes(g) && (!bc || !/sabadell|bbva/i.test(g.empresa || '') || normalizar(g.empresa).includes(bc.toLowerCase())) && fg(g) && dd(g) <= 75 * 864e5).sort((x, y) => dd(x) - dd(y));
           l.push(...extra);
         }
         for (const id of previos.keys()) { const g = gastoPorId().get(id); if (g && !l.includes(g)) l.unshift(g); } const idsGrupo = new Set(grupo.map((x) => x.id)); return [...grupo, ...l.filter((g) => !idsGrupo.has(g.id)).map(info)]; },
@@ -635,7 +635,7 @@ async function renderConciliacion(cont, ctx) {
       // un gasto de comisiones es una «cuenta»: lo que se le enlaza se suma a su importe
       if (pago) for (const e of elegidos) {
         const g = gastoPorId().get(e.id);
-        if (!g || !(g.tipo === 'Comisiones' || /comision/.test(normalizar(g.concepto || ''))) || num(g.cantidad) <= 0) continue;
+        if (!g || !(g.tipo === 'Comisiones' || /comision/.test(normalizar(g.concepto || ''))) || num(g.cantidad) < 0) continue;
         const total = r2c(enlaces.filter((x) => x.gasto_id === g.id).reduce((t, x) => t + num(x.importe), 0));
         if (total > num(g.cantidad) + 0.004) refrescarGastos([await db.actualizarGasto(g.id, { cantidad: total })]);
       }
