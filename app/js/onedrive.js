@@ -140,3 +140,19 @@ export const progEnlaces = (items) => invocar({ accion: 'prog_enlace', items }).
 export const progArbol = (carpeta) => invocar({ accion: 'prog_arbol', carpeta });
 export const progVista = (item) => invocar({ accion: 'prog_vista', item });
 export const progBytes = (item) => invocar({ accion: 'prog_bytes', item });
+
+// Nóminas separadas → carpeta de cada trabajadora (función «onedrive-nominas», aparte de la principal)
+async function invocarNominas(cuerpo) {
+  const { data, error } = await supabase.functions.invoke('onedrive-nominas', { body: cuerpo });
+  let det = data;
+  if (error) { try { det = await error.context.json(); } catch { det = { error: error.message }; } }
+  if (!det || det.error) throw new Error(det?.error || 'OneDrive no responde.');
+  return det;
+}
+export const carpetasNominas = () => invocarNominas({ accion: 'carpetas' });
+// devuelve { id, nombre, ruta, existe }; nunca sobrescribe y no crea carpetas de personas nuevas
+export function subirNomina(file, { persona, antigua = false, curso, nombre }) {
+  const f = new FormData();
+  f.append('accion', 'subir'); f.append('persona', persona); f.append('antigua', antigua ? 'true' : 'false'); f.append('curso', curso); f.append('nombre', nombre); f.append('file', file, nombre);
+  return invocarNominas(f);
+}

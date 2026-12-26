@@ -10,6 +10,9 @@ import { analizarFactura, rutaSugerida, idPedido, tipoAbono, mejorNombre } from 
 import { esNomina, analizarNomina } from '../escaner-nomina.js';
 import { segmentar } from '../escaner-docs.js';
 import { comboEmpresa } from '../combo-empresa.js';
+import { cursoDeFecha, nombreNomina, elegirPersona } from '../nomina-archivo.js';
+import { supabase } from '../db.js';
+import * as trab from '../trabajadores/api.js';
 
 // Renombrado al formato estándar «AAMMDD - Empresa - Nº - Concepto»: preparado pero DESACTIVADO por ahora (20-nov-2026).
 // Con false se sigue subiendo con el nombre original del archivo y el botón «Renombrar» no hace nada.
@@ -579,6 +582,37 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
     const centroIni = defs.map(plDe).find((pl) => pl?.centro_id)?.centro_id || ultimo?.centro_id || ctx.centroActual()?.id || ctx.centroPrincipal()?.id || null;
     const sCentro = h('select', { 'aria-label': 'Centro' }, state.centros.map((c) => h('option', { value: c.id, selected: c.id === centroIni }, c.nombre)));
     const bp = bloquePago(iFecha);
+
+    // ---- guardar este PDF (solo esta nómina) en la carpeta de la profesora de OneDrive y en su espacio del software
+    const chkOD = h('input', { type: 'checkbox', disabled: true, 'aria-label': 'Guardar en la carpeta de la profesora (OneDrive)' });
+    const selCarpeta = h('select', { 'aria-label': 'Carpeta de la profesora en OneDrive', disabled: true }, h('option', { value: '' }, 'Cargando carpetas…'));
+    const chkPortal = h('input', { type: 'checkbox', disabled: true, 'aria-label': 'Añadir a su espacio en el software' });
+    const selPerfil = h('select', { 'aria-label': 'Espacio de la profesora en el software', disabled: true }, h('option', { value: '' }, 'Cargando personas…'));
+    const notaOD = h('div', { class: 'muted small' }), notaPortal = h('div', { class: 'muted small' });
+    let carpetasOD = [], perfiles = [];
+    const nombreArch = () => nombreNomina(n.trabajador || iTrab.value.trim(), iFecha.value);
+    const pintarDestino = () => {
+      const a = nombreArch(), curso = cursoDeFecha(iFecha.value), c = carpetasOD[Number(selCarpeta.value)];
+      notaOD.textContent = !a || !curso ? 'Falta la fecha para saber el curso y el nombre del archivo.' : c ? `Se guardará como «${a.archivo}» en 1. Trabajadores / ${c.antigua ? '!Old / ' : ''}${c.nombre} / Nominas / ${curso}` : '';
+      const p = perfiles.find((x) => x.id === selPerfil.value);
+      notaPortal.textContent = !a ? '' : p ? `Aparecerá en el espacio de ${p.nombre} como «${a.titulo}» (${a.periodo}).` : '';
+    };
+    [iTrab, iFecha, selCarpeta, selPerfil].forEach((el) => el.addEventListener('change', pintarDestino));
+    (async () => {
+      let puede = false;
+      try { puede = (await supabase.rpc('perm_edita_todo', { p: 'ac_portal' })).data === true; } catch { /* sin permiso */ }
+      if (!puede) { notaOD.textContent = 'Con tu usuario no se pueden guardar nóminas en las carpetas de las profesoras.'; clear(selCarpeta, h('option', { value: '' }, '—')); clear(selPerfil, h('option', { value: '' }, '—')); return; }
+      const nombreBuscado = n.trabajador || iTrab.value.trim();
+      try { perfiles = (await trab.usuarios()).filter((u) => u.nombre).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); } catch { perfiles = []; }
+      const pf = elegirPersona(nombreBuscado, perfiles);
+      clear(selPerfil, h('option', { value: '' }, perfiles.length ? '— elige a quién —' : 'No se han podido cargar las personas'), perfiles.map((u) => h('option', { value: u.id, selected: pf?.id === u.id }, u.nombre)));
+      selPerfil.disabled = !perfiles.length; chkPortal.disabled = !perfiles.length; chkPortal.checked = !!pf;
+      try { carpetasOD = (await od.carpetasNominas()).personas; } catch (ex) { carpetasOD = []; notaOD.textContent = 'No se pueden leer las carpetas de OneDrive (' + ex.message + '). La nómina se guardará solo en el software.'; }
+      const cf = elegirPersona(nombreBuscado, carpetasOD);
+      clear(selCarpeta, h('option', { value: '' }, carpetasOD.length ? '— elige la carpeta —' : 'Sin carpetas'), carpetasOD.map((c, i) => h('option', { value: String(i), selected: cf === c }, (c.antigua ? '!Old / ' : '') + c.nombre)));
+      selCarpeta.disabled = !carpetasOD.length; chkOD.disabled = !carpetasOD.length; chkOD.checked = !!cf;
+      pintarDestino();
+    })();
     const btnCrear = h('button', { class: 'btn primary', type: 'button', onclick: crear }, textoCrear('Crear los gastos marcados'));
     async function crear() {
       const emp = iTrab.value.trim(), fecha = iFecha.value;
@@ -599,6 +633,34 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       btnCrear.disabled = true; btnCrear.textContent = 'Subiendo la nómina…';
       let link = null;
       try { link = await subirFactura(file, 'general'); } catch (ex) { toast('No se ha podido subir la nómina (se crean los gastos sin adjunto): ' + ex.message, 'error'); }
+      // la misma nómina, en la carpeta de la profesora y en su espacio (cada paso avisa si falla; los gastos se crean igualmente)
+      const guardado = [];
+      const arch = nombreArch(), cursoDoc = cursoDeFecha(fecha);
+      let idOD = null;
+      if (chkOD.checked) {
+        const c = carpetasOD[Number(selCarpeta.value)];
+        if (!c || !arch || !cursoDoc) toast('No se ha guardado en OneDrive: falta elegir la carpeta de la profesora.', 'error');
+        else {
+          try { const r = await od.subirNomina(file, { persona: c.nombre, antigua: c.antigua, curso: cursoDoc, nombre: arch.archivo }); idOD = r.id; guardado.push(r.existe ? `ya estaba en OneDrive (${c.nombre})` : `OneDrive: ${c.nombre} / Nominas / ${cursoDoc}`); }
+          catch (ex) { toast('No se ha podido guardar en la carpeta de OneDrive: ' + ex.message, 'error'); }
+        }
+      }
+      if (chkPortal.checked) {
+        const p = perfiles.find((x) => x.id === selPerfil.value);
+        if (!p || !arch) toast('No se ha añadido al espacio de la profesora: falta elegir a quién.', 'error');
+        else {
+          try {
+            const ya = (await trab.portalDocs()).some((d) => d.profile_id === p.id && normalizar(d.titulo) === normalizar(arch.titulo));
+            if (ya) guardado.push(`ya estaba en el espacio de ${p.nombre}`);
+            else {
+              const ruta = idOD ? 'od:' + idOD : await trab.subirPortal(p.id, new File([file], arch.archivo, { type: 'application/pdf' }));
+              await trab.insDocumento({ profile_id: p.id, tipo: 'nomina', titulo: arch.titulo, periodo: arch.periodo, ruta, nombre_archivo: arch.archivo });
+              guardado.push(`espacio de ${p.nombre}`);
+            }
+          } catch (ex) { toast('No se ha podido añadir al espacio de la profesora: ' + ex.message, 'error'); }
+        }
+      }
+      if (guardado.length) toast('Nómina guardada → ' + guardado.join(' · '));
       const nombreEmp = normalizar(emp);
       const lista = elegidos.map(([d, v]) => {
         const centroId = sCentro.value || centroIni;
@@ -621,12 +683,14 @@ export function montarEscaner(cuerpo, ctx, { onDatos, onVarios = null, onCerrar 
       h('div', { class: 'escaner-res' },
         canvas ? h('div', { class: 'escaner-vista' }, (() => { canvas.classList.add('escaner-preview'); return canvas; })()) : null,
         h('div', { class: 'escaner-datos' },
-          h('div', { class: 'banner' }, h('strong', {}, 'Es una nómina. '), 'Se crean hasta 3 gastos con este mismo PDF: nómina (líquido), Seguridad Social (cuota del trabajador + cuota de la empresa) e IRPF si hay retención. Revisa los importes.'),
+          h('div', { class: 'banner' }, h('strong', {}, 'Es una nómina. '), 'Se crean hasta 3 gastos con este mismo PDF: nómina (líquido), Seguridad Social (cuota del trabajador + cuota de la empresa) e IRPF si hay retención. Este PDF también se guarda en la carpeta de la profesora y en su espacio del software (puedes desmarcarlo). Revisa los importes.'),
           h('table', { class: 'data escaner-tabla' }, h('tbody', {},
             h('tr', {}, h('th', { scope: 'row' }, 'Trabajador'), h('td', { colspan: 2 }, cbTrab, hallado ? null : h('span', { class: 'muted small' }, ' no está en el listado: se creará con este nombre'))),
             state.centros.length > 1 ? h('tr', {}, h('th', { scope: 'row' }, 'Centro'), h('td', { colspan: 2 }, sCentro)) : null,
             h('tr', {}, h('th', { scope: 'row' }, 'Fecha (fin de mes)'), h('td', { colspan: 2 }, iFecha, !n.fecha ? h('span', { class: 'muted small' }, ' no se ha encontrado el periodo: ponlo a mano') : null)),
             bp.fila,
+            h('tr', {}, h('th', { scope: 'row' }, h('label', { class: 'check' }, chkOD, 'Carpeta de la profesora')), h('td', { colspan: 2 }, selCarpeta, notaOD)),
+            h('tr', {}, h('th', { scope: 'row' }, h('label', { class: 'check' }, chkPortal, 'Su espacio en el software')), h('td', { colspan: 2 }, selPerfil, notaPortal)),
             defs.map(fila))),
           h('div', { class: 'escaner-acciones' },
             h('button', { class: 'btn', type: 'button', onclick: inicio }, 'Otro documento'),

@@ -1,0 +1,25 @@
+// node test/test_nomina_archivo.mjs — curso, nombre de archivo y elección de carpeta/perfil de cada nómina
+import { cursoDeFecha, nombreNomina, elegirPersona } from '../app/js/nomina-archivo.js';
+import assert from 'node:assert/strict';
+assert.equal(cursoDeFecha('2026-12-31'), '2026-27');
+assert.equal(cursoDeFecha('2027-01-31'), '2026-27');
+assert.equal(cursoDeFecha('2027-08-31'), '2026-27');
+assert.equal(cursoDeFecha('2026-09-30'), '2026-27');
+assert.equal(cursoDeFecha(''), null);
+let a = nombreNomina('Mar Franco Morales', '2026-12-31');
+assert.equal(a.archivo, 'Mar Franco Morales - 04 Diciembre - 2026.pdf');
+assert.equal(a.titulo, 'Mar Franco Morales - 04 Diciembre - 2026');
+assert.equal(a.periodo, 'Diciembre - 2026');
+assert.equal(nombreNomina('Ana', '2026-09-30').archivo, 'Ana - 01 Septiembre - 2026.pdf');
+assert.equal(nombreNomina('Ana', '2026-11-30').archivo, 'Ana - 03 Noviembre - 2026.pdf');
+assert.equal(nombreNomina('Ana', '2027-01-31').archivo, 'Ana - 05 Enero - 2027.pdf');
+assert.equal(nombreNomina('Ana', '2027-08-31').archivo, 'Ana - 12 Agosto - 2027.pdf');
+assert.equal(nombreNomina('', '2026-12-31'), null);
+const carpetas = ['Ana Lopez Garcia', 'Aroa Egea Mimbrero', 'Fabiana Leal', 'Mar Franco Morales', 'Mar Moreno', 'Maria Gomez Peñafiel', 'Maria Lopez', 'Paula Alcala', 'Nuria Ruiperez'].map((nombre) => ({ nombre, antigua: false }));
+const cas = { 'Maria del Mar Moreno Valero': 'Mar Moreno', 'Fabiana Alejandra Leal Largo': 'Fabiana Leal', 'Maria Lopez Garcia': 'Maria Lopez', 'Paula Alcala Muñoz': 'Paula Alcala', 'Maria Gomez Peñafiel': 'Maria Gomez Peñafiel', 'Mar Franco Morales': 'Mar Franco Morales', 'Ana Lopez Garcia': 'Ana Lopez Garcia', 'Aroa Egea Mimbrero': 'Aroa Egea Mimbrero' };
+for (const [n, esp] of Object.entries(cas)) assert.equal(elegirPersona(n, carpetas)?.nombre, esp, n);
+const perfiles = [{ id: 1, nombre: 'Ana Lopez' }, { id: 2, nombre: 'Mar Moreno' }, { id: 3, nombre: 'Mar Franco' }, { id: 4, nombre: 'María López' }, { id: 5, nombre: 'María Gómez Peñafiel' }, { id: 6, nombre: 'Fabiana Leal' }, { id: 7, nombre: 'Paula Alcala' }, { id: 8, nombre: 'Aroa Egea' }];
+const pf = { 'Maria del Mar Moreno Valero': 2, 'Mar Franco Morales': 3, 'Maria Lopez Garcia': 4, 'Maria Gomez Peñafiel': 5, 'Fabiana Alejandra Leal Largo': 6, 'Paula Alcala Muñoz': 7, 'Ana Lopez Garcia': 1, 'Aroa Egea Mimbrero': 8 };
+for (const [n, id] of Object.entries(pf)) assert.equal(elegirPersona(n, perfiles)?.id, id, n);
+assert.equal(elegirPersona('Persona Desconocida Nueva', perfiles), null);
+console.log('test_nomina_archivo OK');

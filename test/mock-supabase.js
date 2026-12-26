@@ -116,6 +116,11 @@ export function createClient() {
       async invoke(nombre, { body }) {
         window.__mock.calls.push({ fn: nombre, body });
         const yo = session && db.profiles.find((p) => p.id === session.user.id);
+        if (nombre === 'onedrive-nominas') {
+          if (window.__mock.nominasSinOD) return { data: { error: 'OneDrive no responde (prueba)' }, error: null };
+          if (body.accion === 'carpetas') return { data: { base: 'MEH/0. Gestoria/1. Trabajadores', personas: ['Ana Lopez Garcia', 'Aroa Egea Mimbrero', 'Fabiana Leal', 'Mar Franco Morales', 'Mar Moreno', 'Maria Gomez Peñafiel', 'Maria Lopez', 'Paula Alcala'].map((n) => ({ nombre: n, antigua: false })).concat([{ nombre: 'Nuria Ruiperez', antigua: true }]) }, error: null };
+          if (body instanceof FormData && body.get('accion') === 'subir') { const f = body.get('file'); (window.__mock.nominasOD ||= []).push({ persona: body.get('persona'), antigua: body.get('antigua'), curso: body.get('curso'), nombre: body.get('nombre'), size: f.size }); return { data: { id: 'od-nom-' + window.__mock.nominasOD.length, nombre: body.get('nombre'), ruta: 'x', existe: false }, error: null }; }
+        }
         if (nombre === 'onedrive') {
           if (body.accion === 'estado') return { data: { conectado: true, cuenta: 'prueba@example.com', carpeta: 'MEH Web' }, error: null };
           if (body.accion === 'facturas_listar') return { data: { carpetas: [{ trimestre: '2026 4T', carpeta: 'Gastos MIMAG', carpeta_id: 'cM', enviados: false, archivos: [{ id: 'od-prev', nombre: 'Previntegral_Factura P2026-15444.pdf' }, { id: 'od-dup', nombre: 'Copia dudosa.pdf' }] }] }, error: null };
@@ -152,6 +157,9 @@ export function createClient() {
       window.__mock.calls.push({ rpc: fn, args });
       const yo = session && db.profiles.find((p) => p.id === session.user.id);
       const norm = (x) => (x || '').toLowerCase().trim();
+      if (fn === 'perm_edita_todo') return { data: !window.__mock.sinPermisoPortal, error: null };
+      if (fn === 'equipo_tareas') return { data: db.profiles.filter((p) => p.activo).map((p) => ({ id: p.id, nombre: p.nombre, centro_id: null })), error: null };
+      if (fn === 'equipo_colores') return { data: [], error: null };
       if (fn === 'factcheck_facturacion') return { data: [{ periodo: '2026-10', metodo_pago: 'Tarjeta', total: 300 }, { periodo: '2026-11', metodo_pago: 'Transferencia', total: 150 }], error: null };
       if (fn === 'factcheck_banco') return { data: [{ periodo: '2026-10', centro_id: null, total: 300 }, { periodo: '2026-11', centro_id: null, total: 140 }], error: null };
       if (fn === 'factcheck_banco_metodo') return { data: [{ periodo: '2026-10', centro_id: null, metodo: 'tpv', total: 300 }], error: null };
