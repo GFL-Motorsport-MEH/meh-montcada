@@ -6,6 +6,7 @@ import { campo, txt, area, fecha, sel, drawer, tabla, pill, nombreAlumno, hhmm, 
 import { leerV, guardarV } from '../vista.js';
 import { vistaAgenda } from './recogidas_agenda.js';
 import { claseAlumno, claseDe, botonCarpeta } from './recogidas_util.js';
+import { refrescarCarpeta, avisoRefresco } from './carpeta_casar.js';
 
 const TIPOS = [['persona', 'La recoge otra persona'], ['sola', 'Sale solo']];
 const tipoTxt = (t) => (TIPOS.find(([k]) => k === t) || [0, t])[1];
@@ -14,6 +15,7 @@ const esMenor = (fnac) => { if (!fnac) return true; const n = new Date(`${fnac}T
 const estado = { q: '', tipo: '', sinFirma: false, archivadas: false };
 
 export async function vistaSalidas({ curso, editor, alumnos }) {
+  const verDoc = (r) => import('../visor-factura.js').then((m) => m.verDocumento(String(r.enlace).startsWith('od:') ? { url: async () => (await import('../onedrive.js')).enlace('ac_autorizaciones_salida', r.id) } : { url: async () => r.enlace }, `Autorización de salida · ${nombreAlumno(r.alumno)}`)).catch((ex) => toast(ex.message, 'error'));
   const [lista, enlaces, recogidas] = await Promise.all([api.autorizacionesSalida(curso.id), api.enlacesCarpeta(), api.recogidas(curso.id).catch(() => [])]);
   const claseRec = new Map(recogidas.filter((x) => claseDe(x.observaciones)).map((x) => [x.alumno_id, claseDe(x.observaciones)])); // «Clase: 5ºA» de sus Notas en Recogidas
   let modo = leerV('salidas.modo', 'listado') === 'agenda' ? 'agenda' : 'listado';
@@ -38,7 +40,14 @@ export async function vistaSalidas({ curso, editor, alumnos }) {
     const cabecera = h('div', { class: 'ac-fila', style: 'justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px' },
       h('div', { class: 'ac-fila', style: 'gap:10px;flex-wrap:wrap' }, seg, h('span', { class: 'small muted', id: 'sal-resumen' })),
       h('span', { class: 'ac-fila', style: 'gap:6px;flex-wrap:wrap' },
-        botonCarpeta({ url: enlaces.get('salidas'), editor, titulo: 'Autorizaciones de salida', guardar: (u) => api.guardarEnlaceCarpeta('salidas', u) }),
+        botonCarpeta({ url: enlaces.get('salidas'), editor, titulo: 'Autorizaciones de salida', guardar: (u) => api.guardarEnlaceCarpeta('salidas', u), refrescar: async () => {
+          try {
+            const r = await refrescarCarpeta({ clave: 'salidas', cursoNombre: curso.nombre, filas: lista.filter((x) => x.activa).map((x) => ({ fila: x, alumno: x.alumno?.nombre ? x.alumno : (alumnos || []).find((a) => a.id === x.alumno_id) || x.alumno })), tieneDoc: (x) => x.enlace,
+              guardar: (x, ruta) => api.upd('ac_autorizaciones_salida', x.id, { enlace: ruta, firmada: true }), alumnosTodos: alumnos || [] });
+            await avisoRefresco(r, { titulo: 'Autorizaciones de salida: carpeta leída', queFila: 'autorización', nombre: (x) => nombreAlumno(x.alumno) });
+            if (r.enlazados.length) recargar();
+          } catch (ex) { toast(ex.message, 'error'); }
+        } }),
         editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrir(null) }, '+ Nueva autorización') : null));
     clear(caja, cabecera, filtros, cuerpo);
     pintarCuerpo();
@@ -56,7 +65,7 @@ export async function vistaSalidas({ curso, editor, alumnos }) {
       { t: 'Tipo', v: (r) => (r.tipo === 'sola' ? pill('Sale solo', 'warn') : 'Otra persona') }, { t: 'Quién recoge', s: quien, v: quien },
       { t: 'Días', v: (r) => diasTxt(r.dias) }, { t: 'Hora', v: (r) => hhmm(r.hora) },
       { t: 'Firmada', s: (r) => (r.firmada ? 'firmada' : 'falta'), v: (r) => (r.firmada ? pill(r.fecha_firma ? `firmada ${fmtFecha(r.fecha_firma)}` : 'firmada', 'ok') : pill('falta', 'bad')) },
-      { t: 'Documento', s: (r) => (r.enlace ? 'sí' : 'no'), v: (r) => (r.enlace ? h('button', { type: 'button', class: 'btn small', onclick: (e) => { e.stopPropagation(); import('../visor-factura.js').then((m) => m.verDocumento({ url: async () => r.enlace }, `Autorización de salida · ${nombreAlumno(r.alumno)}`)).catch((ex) => toast(ex.message, 'error')); }, title: 'Abrir el documento firmado' }, '📄 Ver') : h('span', { class: 'muted' }, '—')) },
+      { t: 'Documento', s: (r) => (r.enlace ? 'sí' : 'no'), v: (r) => (r.enlace ? h('button', { type: 'button', class: 'btn small', onclick: (e) => { e.stopPropagation(); verDoc(r); }, title: 'Abrir el documento firmado' }, '📄 Ver') : h('span', { class: 'muted' }, '—')) },
       { t: 'Notas', s: (r) => r.observaciones || '', v: (r) => r.observaciones || '' },
     ];
     clear(cuerpo, tabla(cols, filas, { onClick: (r) => abrir(r), vacio: lista.length ? 'No hay autorizaciones con este filtro.' : 'Todavía no hay autorizaciones de salida. Usa «+ Nueva autorización».' }));
@@ -84,7 +93,7 @@ export async function vistaSalidas({ curso, editor, alumnos }) {
       const sola = F.tipo.value === 'sola';
       if (!sola && !F.persona.value.trim()) { toast('Escribe quién lo recoge.', 'error'); return; }
       const enlace = F.enlace.value.trim();
-      if (enlace && !/^https?:\/\//i.test(enlace)) { toast('El enlace al documento debe empezar por https://', 'error'); return; }
+      if (enlace && !/^(https?:\/\/|od:)/i.test(enlace)) { toast('El enlace al documento debe empezar por https://', 'error'); return; }
       const fila = { alumno_id: al.id, curso_id: curso.id, tipo: F.tipo.value, persona: sola ? null : F.persona.value.trim(), parentesco: sola ? null : F.parentesco.value.trim() || null, telefono: sola ? null : F.tel.value.trim() || null,
         dias: checks.map((c, i) => (c.querySelector('input').checked ? i + 1 : 0)).filter(Boolean), hora: F.hora.value || null, firmada: F.firmada.checked, fecha_firma: F.ffirma.value || null, enlace: enlace || null, observaciones: F.obs.value.trim() || null };
       try { r ? await api.upd('ac_autorizaciones_salida', r.id, fila) : await api.ins('ac_autorizaciones_salida', fila); toast('Autorización guardada'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }

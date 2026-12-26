@@ -48,10 +48,13 @@ export async function sincronizarFichas(ctx) {
     rel.forEach((r) => { if (r.revisar) revisar++; nuevas.push({ alumno_id: r.alumno_id, curso_id, tipo: TIPO_FICHA, nombre: a.nombre, ruta, tamano: a.tamano, origen: 'carpeta', revisar: r.revisar, nota: r.nota }); });
   }
   const quitar = docs.filter((d) => d.origen === 'carpeta' && !enCarpeta.has(d.ruta)).map((d) => d.id);
+  // archivos que siguen en la carpeta pero han cambiado (renombrados o sustituidos por una versión nueva): se actualiza el nombre y el tamaño
+  const cambiados = docs.filter((d) => d.origen === 'carpeta' && enCarpeta.has(d.ruta)).filter((d) => { const { a } = enCarpeta.get(d.ruta); return a.nombre !== d.nombre || (a.tamano != null && Number(a.tamano) !== Number(d.tamano)); });
+  for (const d of cambiados) { const { a } = enCarpeta.get(d.ruta); await api.upd('ac_alumno_docs', d.id, { nombre: a.nombre, tamano: a.tamano }); }
   if (nuevas.length) await api.insMany('ac_alumno_docs', nuevas);
   if (quitar.length) await api.delMany('ac_alumno_docs', quitar);
   api.invalidar();
-  return { archivos: enCarpeta.size, nuevas: nuevas.length, quitadas: quitar.length, sinRelacion, revisar };
+  return { archivos: enCarpeta.size, nuevas: nuevas.length, quitadas: quitar.length, cambiados: cambiados.length, sinRelacion, revisar };
 }
 
 // ---------- documentos dentro de la ficha de cada alumno ----------
@@ -79,7 +82,17 @@ export function pintarDocsAlumno(el, alumno, ctx, curso) {
         toast('Documento guardado'); pintar();
       } catch (ex) { toast(ex.message, 'error'); } finally { subir.disabled = false; }
     } }, 'Subir');
-    clear(el, ...lista, edita ? h('div', { class: 'ac-fila' }, tipo, archivo, subir) : null);
+    // volver a mirar la carpeta de fichas de OneDrive (archivos nuevos o actualizados de este alumno)
+    const refrescarC = edita && carpetaDe(ctx) ? h('button', { class: 'btn small', type: 'button', title: 'Volver a mirar en la carpeta de fichas de OneDrive por archivos nuevos o actualizados', onclick: async () => {
+      refrescarC.disabled = true; refrescarC.textContent = '🔄 Leyendo…';
+      try {
+        const r = await sincronizarFichas(ctx);
+        const antes = todos.length; await pintar();
+        const ahora = (await api.alumnoDocs()).filter((d) => d.alumno_id === alumno.id).length;
+        toast(`Carpeta leída: ${r.archivos} archivos${r.nuevas ? ` · ${r.nuevas} nuevos` : ''}${r.cambiados ? ` · ${r.cambiados} actualizados` : ''}${ahora > antes ? ` · ${ahora - antes} de este alumno` : ' · nada nuevo de este alumno'}`);
+      } catch (ex) { toast(ex.message, 'error'); refrescarC.disabled = false; refrescarC.textContent = '🔄 Refrescar carpeta'; }
+    } }, '🔄 Refrescar carpeta') : null;
+    clear(el, ...lista, edita ? h('div', { class: 'ac-fila' }, tipo, archivo, subir, refrescarC) : null);
   }
   pintar().catch((ex) => clear(el, h('div', { class: 'muted small' }, 'No se han podido cargar los documentos: ' + ex.message)));
 }
@@ -117,7 +130,7 @@ export async function renderFichasInscripcion(view, ctx) {
     btnSync.disabled = true; nota.textContent = 'Leyendo la carpeta de OneDrive…';
     try {
       const r = await sincronizarFichas(ctx);
-      toast(`Carpeta leída: ${r.archivos} archivos · ${r.nuevas} nuevos${r.quitadas ? ` · ${r.quitadas} ya no están` : ''}${r.revisar + r.sinRelacion ? ` · ${r.revisar + r.sinRelacion} por revisar` : ''}`);
+      toast(`Carpeta leída: ${r.archivos} archivos · ${r.nuevas} nuevos${r.cambiados ? ` · ${r.cambiados} actualizados` : ''}${r.quitadas ? ` · ${r.quitadas} ya no están` : ''}${r.revisar + r.sinRelacion ? ` · ${r.revisar + r.sinRelacion} por revisar` : ''}`);
       api.invalidar(); refrescar();
     } catch (ex) { nota.textContent = ''; toast(ex.message, 'error'); } finally { btnSync.disabled = false; }
   } }, '🔄 Sincronizar con la carpeta de OneDrive') : null;

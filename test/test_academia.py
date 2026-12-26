@@ -1569,6 +1569,17 @@ try:
         page.locator("main .seg-btn", has_text="Agenda").last.click(); page.wait_for_timeout(400)
         check(page.locator(".ac-rag").count() == 1, "autorizaciones de salida en formato agenda")
         page.locator("main .seg-btn", has_text="Listado").last.click(); page.wait_for_timeout(300)
+        # 🔄 Refrescar carpeta: los archivos «Nombre Apellido.pdf» de la carpeta del curso se enlazan con la autorización de su alumno
+        page.evaluate("""() => { window.__mock.db.ac_enlaces_carpeta.push({ clave: 'salidas', url: 'https://1drv.ms/f/c/x/abc' });
+          window.__carpetas = { salidas: [{ id: 'f-alba', nombre: 'Alba Bueno.pdf', ruta: '2026-27' }, { id: 'f-alba-vieja', nombre: 'ALBA BUENO FOZ.pdf', ruta: '2025-26' }, { id: 'f-otro', nombre: 'Persona Desconocida.pdf', ruta: '2026-27' }] };
+          return import('/js/academia/api.js').then((m) => m.invalidar()); }""")
+        ir(page, "ac_recogidas"); page.locator(".subtabs .subtab", has_text="Salida menores").click(); page.wait_for_timeout(700)
+        page.get_by_role("button", name="🔄 Refrescar carpeta").click(); page.wait_for_timeout(800)
+        dlg = page.locator(".dialog").last.inner_text()
+        sal = db(page, "ac_autorizaciones_salida")
+        check(sal[0]["enlace"] == "od:f-alba" and sal[0]["firmada"] is True, f"Refrescar carpeta: el archivo del curso se enlaza a su autorización ({sal[0].get('enlace')})")
+        check("Enlazados ahora (1)" in dlg and "Persona Desconocida.pdf" in dlg and "otros cursos" in dlg, "Refrescar carpeta: resumen con lo enlazado y lo que no casa: " + dlg[:300].replace("\n", " | "))
+        page.get_by_role("button", name="Cerrar").last.click(); page.wait_for_timeout(500)
         page.evaluate("""() => { const d = window.__mock.db; d.ac_recogidas.length = 0; d.ac_recogidas.push(...window.__bak.rec); d.ac_alumnos.length = window.__bak.nal; d.ac_autorizaciones_salida.length = 0; return import('/js/academia/api.js').then((m) => m.invalidar()); }""")
         ir(page, "ac_recogidas")
 
@@ -1832,6 +1843,14 @@ try:
         page.locator(".tr-grupos .fm-card", has_text="Contratos").click(); page.wait_for_timeout(300)
         page.locator("nav.tabs a.tab[href='#/tr_documentos']").click(); page.wait_for_timeout(500)
         check(page.locator(".tr-grupos .fm-card").count() == 4, "pinchar otra vez la pestaña vuelve a su origen")
+        # 🔄 Refrescar carpetas: lo nuevo de la carpeta de cada persona se enlaza (la persona se reconoce por los documentos que ya tiene)
+        page.evaluate("""() => { window.__carpetasTr = [{ nombre: 'Ana', archivos: [{ id: 'c', nombre: 'Ana Contrato 08092025.pdf', ruta: 'Contratos' }, { id: 'nueva', nombre: 'Ana - 03 Noviembre - 2026.pdf', ruta: 'Nominas/2026-27' }, { id: 'cert', nombre: 'certificado delitos.pdf', ruta: 'Documentos personales' }] }]; }""")
+        n0 = len(db(page, "ac_portal_docs"))
+        page.get_by_role("button", name="🔄 Refrescar carpetas").click(); page.wait_for_timeout(800)
+        nuevos = [d for d in db(page, "ac_portal_docs") if d["ruta"] in ("od:nueva", "od:cert")]
+        check(len(db(page, "ac_portal_docs")) == n0 + 2 and {d["tipo"] for d in nuevos} == {"nomina", "certificado"} and all(d["profile_id"] == yo for d in nuevos), f"Refrescar carpetas: 2 documentos nuevos enlazados con su tipo ({nuevos})")
+        check("2 documentos nuevos enlazados" in page.locator(".dialog").last.inner_text(), "Refrescar carpetas: resumen")
+        page.get_by_role("button", name="Cerrar").last.click(); page.wait_for_timeout(500)
         page.go_back(); page.wait_for_timeout(500)
         check("tr_documentos" not in page.url, "y la flecha ← ya va a la pestaña anterior (no a la subcapa)")
         # Horarios › Por profesora: el 1to1 sale aparte y no cuenta en el contrato

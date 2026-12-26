@@ -25,11 +25,16 @@ export function claseAlumno(obs, alumno, cursoNombre) {
   return { texto: c, calculada: !!c };
 }
 // enlace a una carpeta de OneDrive: abrir si hay, y enlazar o cambiar si se puede editar
-export function botonCarpeta({ url, editor, titulo, guardar }) {
+// refrescar (opcional): vuelve a leer la carpeta para enlazar archivos nuevos o cambiados (botón «🔄 Refrescar carpeta»)
+export function botonCarpeta({ url, editor, titulo, guardar, refrescar = null }) {
   const caja = h('span', { class: 'ac-fila', style: 'gap:6px;flex-wrap:nowrap' });
   const pintar = (u) => {
     caja.replaceChildren(
       u ? h('a', { class: 'btn small', href: u, target: '_blank', rel: 'noopener noreferrer', title: `Abrir la carpeta de OneDrive de ${titulo}` }, '📁 Carpeta OneDrive') : null,
+      u && refrescar && editor ? (() => { const b = h('button', { class: 'btn small', type: 'button', title: 'Volver a mirar en la carpeta por archivos nuevos o actualizados y enlazarlos con su alumno', onclick: async () => {
+        b.disabled = true; const t = b.textContent; b.textContent = '🔄 Leyendo…';
+        try { await refrescar(); } finally { b.disabled = false; b.textContent = t; }
+      } }, '🔄 Refrescar carpeta'); return b; })() : null,
       editor ? h('button', { class: 'btn small ghost', type: 'button', title: u ? 'Cambiar el enlace de la carpeta' : `Enlazar la carpeta de OneDrive de ${titulo}`, onclick: async () => {
         const nuevo = window.prompt(`Enlace de la carpeta de OneDrive (${titulo}). Déjalo vacío para quitarlo.`, u || '');
         if (nuevo === null) return;

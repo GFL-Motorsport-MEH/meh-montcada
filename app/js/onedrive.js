@@ -156,3 +156,9 @@ export function subirNomina(file, { persona, antigua = false, curso, nombre }) {
   f.append('accion', 'subir'); f.append('persona', persona); f.append('antigua', antigua ? 'true' : 'false'); f.append('curso', curso); f.append('nombre', nombre); f.append('file', file, nombre);
   return invocarNominas(f);
 }
+
+// ---- botón «🔄 Refrescar carpeta»: volver a leer una carpeta enlazada para encontrar archivos nuevos o cambiados ----
+// carpeta guardada por su enlace en ac_enlaces_carpeta (Recogidas › Autorizaciones de salida, Extraescolares…) → { carpeta, archivos:[{id,nombre,tamano,modificado,ruta}] }
+export const listarCarpetaEnlace = (clave) => invocar({ accion: 'carpeta_url_listar', clave });
+// carpetas de cada trabajadora (Teachers › Documentos) → { personas:[{ nombre, archivos:[{id,nombre,tamano,modificado,ruta}] }] }
+export const listarDocsTrabajadores = () => invocarNominas({ accion: 'docs_listar' });

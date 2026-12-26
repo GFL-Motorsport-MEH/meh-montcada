@@ -16,6 +16,7 @@ export const del = async (tabla, id) => { chk(await supabase.from(tabla).delete(
 // quitar un documento del portal también vacía la caché de Academia
 export const delDocumento = async (d) => { await ac.del('ac_portal_docs', d.id); await ac.quitarArchivoPortal(d.ruta); };
 export const insDocumento = (fila) => ac.ins('ac_portal_docs', fila);
+export const updDocumento = (id, parche) => ac.upd('ac_portal_docs', id, parche);
 
 // ---- horario de contrato (sale de Academia › Horarios › Por profesora) y fichaje ----
 const rpc = async (fn, args) => chk(await supabase.rpc(fn, args));

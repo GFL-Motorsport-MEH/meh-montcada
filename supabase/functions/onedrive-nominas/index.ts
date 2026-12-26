@@ -2,6 +2,7 @@
 // Función aparte y pequeña: usa la misma conexión de OneDrive (tabla onedrive_conexion) y la carpeta enlazada «teachers.documentos».
 // Acciones (POST con sesión de la app; hace falta poder editar el portal de trabajadores: perm_edita_todo('ac_portal')):
 //   carpetas -> { base, personas:[{nombre, antigua}] }   carpetas de personas (solo lectura)
+//   docs_listar -> { personas:[{nombre, archivos:[{id,nombre,tamano,modificado,ruta}]}] }  archivos de la carpeta de cada persona (solo lectura, hasta 3 niveles)
 //   subir (multipart: persona, curso «2026-27», nombre, file, antigua?) -> { id, nombre, ruta, existe }  nunca sobrescribe: si ya existe devuelve el existente
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
@@ -79,6 +80,26 @@ Deno.serve(async (req) => {
     };
 
     if (body.accion === 'carpetas') return json({ base, personas: await personasDe() });
+
+    if (body.accion === 'docs_listar') { // botón «Refrescar carpetas» de Teachers › Documentos: solo lee
+      const hijos = async (id: string) => { const out: any[] = []; let url: string | null = `${GRAPH}/me/drive/items/${encodeURIComponent(id)}/children?$top=200&$select=id,name,size,folder,file,lastModifiedDateTime`;
+        for (let i = 0; i < 10 && url; i++) { const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tk } }); if (!r.ok) throw new Error('OneDrive respondió ' + r.status); const j = await r.json(); out.push(...(j.value || [])); url = j['@odata.nextLink'] || null; }
+        return out; };
+      const raiz = (await hijosCarpeta(tk, base)).filter((x) => x.folder && !x.name.startsWith('!') && !/^\d+\./.test(x.name));
+      const personas: any[] = [];
+      for (const p of raiz) {
+        const archivos: any[] = [];
+        const recorrer = async (id: string, rel: string, nivel: number) => {
+          for (const it of await hijos(id)) {
+            if (it.file) archivos.push({ id: it.id, nombre: it.name, tamano: it.size, modificado: it.lastModifiedDateTime, ruta: rel });
+            else if (it.folder && nivel < 3 && !it.name.startsWith('!')) await recorrer(it.id, rel ? rel + '/' + it.name : it.name, nivel + 1);
+          }
+        };
+        await recorrer(p.id, '', 1);
+        personas.push({ nombre: p.name, archivos });
+      }
+      return json({ base, personas });
+    }
 
     if (body.accion === 'subir') {
       const f = form?.get('file');

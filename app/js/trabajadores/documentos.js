@@ -142,7 +142,46 @@ export async function renderDocumentos(view, ctx) {
       h('h3', { class: 'sub-titulo' }, `${g.icono} ${g.t}`, h('span', { class: 'muted small' }, ` · ${nombre.replace(/^Documentos de /, '')} · ${l.length}`)), selP),
       l.length ? (grupo === 'nomina' ? calendario(l) : porAnio(l)) : h('p', { class: 'muted' }, 'No hay documentos en este grupo.'));
   }
-  clear(view, cabecera('Documentos', veTodos ? 'Nóminas, contratos, certificados y documentos personales de cada persona.' : `Hola, ${yo.nombre || yo.email}. Aquí tienes tus nóminas, contratos y certificados; solo los ves tú.`),
+  const btnRefrescar = gestiona ? h('button', { class: 'btn small', type: 'button', title: 'Volver a mirar en las carpetas de OneDrive de cada persona por documentos nuevos o actualizados', onclick: async () => {
+    btnRefrescar.disabled = true; btnRefrescar.textContent = '🔄 Leyendo carpetas…';
+    try { await refrescarCarpetas(docs, personas); } catch (ex) { toast(ex.message, 'error'); } finally { btnRefrescar.disabled = false; btnRefrescar.textContent = '🔄 Refrescar carpetas'; }
+  } }, '🔄 Refrescar carpetas') : null;
+  clear(view, cabecera('Documentos', veTodos ? 'Nóminas, contratos, certificados y documentos personales de cada persona.' : `Hola, ${yo.nombre || yo.email}. Aquí tienes tus nóminas, contratos y certificados; solo los ves tú.`, btnRefrescar),
     cont, gestiona ? subir() : null);
   pintar();
+}
+
+// ---- 🔄 Refrescar carpetas: lee la carpeta de OneDrive de cada persona (Contratos, Nominas/<curso>, Documentos personales…) y enlaza
+// los archivos que aún no están en la app. No borra nada (hay documentos enlazados desde otras carpetas, p. ej. la de la gestoría).
+const tipoDeArchivo = (a) => { const t = sinTildes(`${a.ruta} ${a.nombre}`); if (/nomin/.test(t)) return 'nomina'; if (/certific|diploma|delito/.test(t)) return 'certificado'; if (/contrat|anexo|alta ss|\balta\b|baja|cambio/.test(t)) return 'contrato'; return 'otro'; };
+const cursoDeRuta = (r) => { const m = String(r || '').match(/(20\d{2})\D(\d{2})(?!\d)/); return m ? `${m[1]}-${m[2]}` : null; };
+async function refrescarCarpetas(docs, personas) {
+  const od = await import('../onedrive.js');
+  const { personas: carpetas } = await od.listarDocsTrabajadores();
+  const porRuta = new Map(docs.filter((d) => String(d.ruta).startsWith('od:')).map((d) => [d.ruta, d]));
+  const norm = (s) => sinTildes(s).split(/[^a-z0-9ñ]+/).filter(Boolean);
+  const nuevos = []; const cambiados = []; const sinPersona = [];
+  for (const c of carpetas) {
+    // de quién es la carpeta: por los documentos que ya están enlazados desde ella; si no hay, por el nombre de la carpeta
+    const votos = new Map(); for (const a of c.archivos) { const d = porRuta.get('od:' + a.id); if (d) votos.set(d.profile_id, (votos.get(d.profile_id) || 0) + 1); }
+    let pid = [...votos].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!pid) { const pc = norm(c.nombre); const cand = personas.filter((u) => { const pu = norm(u.nombre || u.email); return pc.length && pc.filter((x) => pu.includes(x)).length >= Math.min(2, pc.length); }); if (cand.length === 1) pid = cand[0].id; }
+    if (!pid) { sinPersona.push(c.nombre); continue; }
+    for (const a of c.archivos) {
+      if (/^~\$|\.(tmp|ini|db)$/i.test(a.nombre)) continue;
+      const ya = porRuta.get('od:' + a.id);
+      if (ya) { if (ya.nombre_archivo !== a.nombre) { await api.updDocumento(ya.id, { nombre_archivo: a.nombre }); cambiados.push(a.nombre); } continue; }
+      const tipo = tipoDeArchivo(a);
+      nuevos.push({ profile_id: pid, tipo, titulo: a.nombre.replace(/\.[A-Za-z0-9]{2,5}$/, ''), periodo: tipo === 'nomina' ? cursoDeRuta(a.ruta) : null, ruta: 'od:' + a.id, nombre_archivo: a.nombre, _quien: c.nombre });
+    }
+  }
+  for (const n of nuevos) { const { _quien, ...fila } = n; await api.insDocumento(fila); }
+  const nombreDe = new Map(personas.map((u) => [u.id, u.nombre || u.email]));
+  const total = carpetas.reduce((s, c) => s + c.archivos.length, 0);
+  await confirmar({ titulo: 'Carpetas de las trabajadoras leídas', ok: 'Cerrar', texto: h('div', {},
+    h('p', {}, `${carpetas.length} carpetas y ${total} archivos leídos. ${nuevos.length ? `${nuevos.length} documentos nuevos enlazados` : 'No había documentos nuevos'}${cambiados.length ? ` · ${cambiados.length} renombrados actualizados` : ''}.`),
+    nuevos.length ? h('ul', { class: 'small lista-viejos' }, nuevos.slice(0, 80).map((n) => h('li', {}, `${nombreDe.get(n.profile_id) || n._quien} · ${(TIPOS.find(([k]) => k === n.tipo) || [0, n.tipo])[1]} · ${n.nombre_archivo}`))) : null,
+    sinPersona.length ? h('p', { class: 'small' }, `Carpetas sin persona en la app (no se enlazan): ${sinPersona.join(', ')}`) : null,
+    h('p', { class: 'muted small' }, 'El tipo (nómina, contrato, certificado, otro) se deduce de la subcarpeta y del nombre del archivo; se puede cambiar quitándolo y subiéndolo de nuevo. No se borra nada.')) });
+  if (nuevos.length || cambiados.length) refrescar();
 }

@@ -12,6 +12,7 @@
 //   subir_factura (multipart: carpeta «AAAA nT/Gastos …», nombre?, file) -> { id, nombre }  guarda en Facturas & Nominas con el nombre original
 //   renombrar_factura (item, nombre) -> renombra un archivo de Facturas & Nominas
 //   enlace_factura / descargar_factura (item) -> enlace temporal / bytes en base64; solo archivos de Facturas & Nominas
+//   carpeta_url_listar (clave de ac_enlaces_carpeta) -> { carpeta, archivos:[{id,nombre,tamano,modificado,ruta}] }  archivos de una carpeta enlazada por su enlace de OneDrive (solo «1. Gestion Academica», solo lectura, 2 niveles)
 //   fichas_listar (carpeta:'1. MEH Montcada') -> archivos de «MEH\1. Gestion Academica\<carpeta>\Fichas de Inscripcion\<AAAA-AA>» (solo lectura; el enlace se pide con «enlace» sobre ac_alumno_docs)
 //   prog_listar (carpeta id) / prog_buscar (carpeta, q) / prog_ruta (carpeta) / prog_enlace (item) -> carpeta «MEH/1. Gestion Academica/1. Programaciones & recursos» (permiso ac_programaciones: ver)
 //   prog_enlace (item | items[]) / prog_arbol (carpeta) / prog_vista (item) / prog_bytes (item): visor y descargas (varios, carpetas en ZIP)
@@ -41,7 +42,7 @@ const ENVIADOS = '!Enviados FISCONTAL'; // nombre con el que se crea SOLO si no 
 // carpeta ya existente de enviados, con el nombre que le haya puesto la persona: «!Enviado Fiscontal», «!Enviadas FISCONTAL», «!Enviados FISCONTAL»…
 const esEnviados = (n: string) => /^!?\s*enviad[oa]s?\s+fiscontal\s*$/i.test(n);
 const esCarpetaGastos = (n: string) => /^Gastos/i.test(n) && !/maria/i.test(n); // «Gastos Maria» (no desgravables) no se toca
-const TABLAS: Record<string, string> = { ac_portal_docs: 'ruta', gastos: 'link_factura', ac_alumno_docs: 'ruta' };
+const TABLAS: Record<string, string> = { ac_portal_docs: 'ruta', gastos: 'link_factura', ac_alumno_docs: 'ruta', ac_autorizaciones_salida: 'enlace', ac_recogidas: 'doc_autorizacion' };
 // fichas de inscripción de los alumnos: carpeta que ya existe en el OneDrive de la persona (solo se lista)
 const GESTION = 'MEH/1. Gestion Academica';
 const FICHAS = 'Fichas de Inscripcion';
@@ -262,7 +263,7 @@ Deno.serve(async (req) => {
       const v = String(fila?.[col] || '');
       if (!v.startsWith('od:')) return json({ error: 'No hay archivo en OneDrive para este registro.' }, 404);
       const it = await (await graph(`/me/drive/items/${encodeURIComponent(v.slice(3))}?select=id,name,webUrl,parentReference`)).json();
-      if (body.tabla === 'ac_alumno_docs') { // documentos de alumnos: solo archivos de la carpeta de la web o de «1. Gestion Academica» (nunca el resto del OneDrive)
+      if (['ac_alumno_docs', 'ac_autorizaciones_salida', 'ac_recogidas'].includes(body.tabla)) { // documentos de alumnos: solo archivos de la carpeta de la web o de «1. Gestion Academica» (nunca el resto del OneDrive)
         let p = String(it.parentReference?.path || ''); try { p = decodeURIComponent(p); } catch { /* ya viene sin codificar */ }
         if (!p.includes(`/drive/root:/${GESTION}/`) && !p.includes(`/drive/root:/${RAIZ}`)) return json({ error: 'Ese archivo no está en las carpetas de la academia.' }, 403);
       }
@@ -352,6 +353,34 @@ Deno.serve(async (req) => {
         }
       }
       return json({ carpetas });
+    }
+    if (accion === 'carpeta_url_listar') { // botón «Refrescar carpeta»: lee la carpeta cuyo enlace está guardado en ac_enlaces_carpeta (la fila se lee con la sesión del usuario)
+      const clave = String(body.clave || '');
+      if (!/^[a-z0-9_\-]{2,40}$/.test(clave)) return json({ error: 'Carpeta no válida.' }, 400);
+      const { data: fila } = await usuario.from('ac_enlaces_carpeta').select('url').eq('clave', clave).maybeSingle();
+      const url = String(fila?.url || '');
+      if (!/^https:\/\//i.test(url)) return json({ error: 'Esta carpeta no tiene enlace de OneDrive guardado.' }, 404);
+      const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(url))).replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
+      let carpeta: any;
+      try { carpeta = await (await graph(`/shares/u!${b64}/driveItem?select=id,name,folder,parentReference`)).json(); } catch (e) { return json({ error: 'No se puede abrir el enlace de la carpeta: ' + (e as Error).message }, 404); }
+      if (!carpeta?.folder) return json({ error: 'El enlace no es de una carpeta.' }, 400);
+      try { carpeta = await (await graph(`/me/drive/items/${encodeURIComponent(carpeta.id)}?select=id,name,folder,parentReference`)).json(); } catch { return json({ error: 'Esa carpeta no está en el OneDrive de la academia.' }, 403); }
+      const rutaC = rutaDeItem(carpeta);
+      if (!(rutaC + '/').startsWith(GESTION + '/')) return json({ error: 'Solo se pueden leer carpetas de «1. Gestion Academica».' }, 403);
+      const archivos: any[] = [];
+      const recorrer = async (id: string, rel: string, nivel: number) => {
+        let u: string | null = `/me/drive/items/${encodeURIComponent(id)}/children?$top=200&$select=id,name,size,folder,file,lastModifiedDateTime`;
+        for (let i = 0; i < 10 && u; i++) {
+          const j = await (await graph(u)).json();
+          for (const it of j.value || []) {
+            if (it.file) archivos.push({ id: it.id, nombre: it.name, tamano: it.size, modificado: it.lastModifiedDateTime, ruta: rel });
+            else if (it.folder && nivel < 2 && !it.name.startsWith('!')) await recorrer(it.id, rel ? rel + '/' + it.name : it.name, nivel + 1);
+          }
+          u = j['@odata.nextLink'] ? String(j['@odata.nextLink']).replace(GRAPH, '') : null;
+        }
+      };
+      await recorrer(carpeta.id, '', 1);
+      return json({ carpeta: rutaC, archivos });
     }
     if (accion === 'fichas_listar') {
       const { data: ve } = await usuario.rpc('perm_ve', { p: 'ac_alumnos' });

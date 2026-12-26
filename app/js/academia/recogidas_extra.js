@@ -4,6 +4,7 @@ import { h, toast, descargarCSV, normalizar } from '../ui.js';
 import * as api from './api.js';
 import { hhmm, DIAS_CORTO } from './kit.js';
 import { claseAlumno, conClase, botonCarpeta } from './recogidas_util.js';
+import { refrescarCarpeta, avisoRefresco } from './carpeta_casar.js';
 
 const CENTROS_FIJOS = ['Mas Rampinyo', 'Elvira Cuyas', 'Fedac'];
 const slug = (c) => normalizar(c).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -46,7 +47,14 @@ export async function vistaExtraescolares({ recs, curso, editor, abrir, docs, fi
       h('div', { class: 'ac-fila', style: 'justify-content:space-between;flex-wrap:wrap;gap:8px' },
         h('h3', { style: 'margin:0' }, centro, h('span', { class: 'muted small' }, ` · ${filas.length} ${filas.length === 1 ? 'alumno' : 'alumnos'}`)),
         h('span', { class: 'ac-fila ac-extra-botones', style: 'gap:6px;flex-wrap:wrap' },
-          botonCarpeta({ url: enlaces.get('extra_' + slug(centro)), editor, titulo: `Extraescolares ${centro}`, guardar: (u) => api.guardarEnlaceCarpeta('extra_' + slug(centro), u) }),
+          botonCarpeta({ url: enlaces.get('extra_' + slug(centro)), editor, titulo: `Extraescolares ${centro}`, guardar: (u) => api.guardarEnlaceCarpeta('extra_' + slug(centro), u), refrescar: async () => {
+            try { // cada archivo de la carpeta del centro pasa a ser la autorización de su alumno (si aún no tenía)
+              const r = await refrescarCarpeta({ clave: 'extra_' + slug(centro), cursoNombre: curso.nombre, filas: filas.map((x) => ({ fila: x, alumno: x.alumno })), tieneDoc: (x) => x.doc_autorizacion,
+                guardar: (x, ruta) => api.upd('ac_recogidas', x.id, { doc_autorizacion: ruta }) });
+              await avisoRefresco(r, { titulo: `Extraescolares ${centro}: carpeta leída`, queFila: 'recogida', nombre: (x) => nomCompleto(x.alumno) });
+              if (r.enlazados.length) { api.invalidar(); window.dispatchEvent(new Event('hashchange')); }
+            } catch (ex) { toast(ex.message, 'error'); }
+          } }),
           h('button', { class: 'btn small', type: 'button', disabled: !filas.length, onclick: copiar }, 'Copiar'), h('button', { class: 'btn small', type: 'button', disabled: !filas.length, onclick: csv }, 'CSV'),
           h('button', { class: 'btn small', type: 'button', disabled: !filas.length, onclick: () => { document.body.classList.add('imprimir-extra'); document.querySelectorAll('.ac-extra-centro').forEach((s) => s.classList.toggle('imprimir', s.dataset.centro === centro)); window.print(); setTimeout(() => document.body.classList.remove('imprimir-extra'), 500); } }, 'Imprimir'),
           editor ? h('button', { class: 'btn small primary', type: 'button', onclick: () => abrir(null, { servicio: 'extraescolar', centro }) }, '+ Añadir alumno') : null)),

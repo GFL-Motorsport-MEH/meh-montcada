@@ -144,8 +144,11 @@ export function createClient() {
       async invoke(fn, { body } = {}) {
         window.__mock.calls.push({ fn, body });
         const ps = db.profiles;
+        if (fn === 'onedrive-nominas' && body?.accion === 'docs_listar') return { data: { personas: window.__carpetasTr || [] }, error: null };
         if (fn === 'onedrive') {
           if (body?.accion === 'estado') return { data: { conectado: true, cuenta: 'prueba@example.com', carpeta: 'MEH Web' }, error: null };
+          // «🔄 Refrescar carpeta»: archivos de una carpeta enlazada por su enlace (window.__carpetas[clave])
+          if (body?.accion === 'carpeta_url_listar') return { data: { carpeta: 'MEH/1. Gestion Academica/x', archivos: (window.__carpetas || {})[body.clave] || [] }, error: null };
           // Programaciones: árbol de prueba (carpeta '' = raíz)
           const PT = window.__PROG || (window.__PROG = {
             '': [{ id: 'c-kids', nombre: 'KIDS', carpeta: true, hijos: 2 }, { id: 'c-babies', nombre: 'BABIES', carpeta: true, hijos: 0 }, { id: 'c-songs', nombre: 'SONGS MEH', carpeta: true, hijos: 1 }],
