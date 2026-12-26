@@ -76,10 +76,8 @@ export async function subir(bucket, alumnoId, file) {
   if (error) throw new Error(traducirError(error));
   return ruta;
 }
-export async function abrir(bucket, ruta) {
-  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(ruta, 600);
-  if (error) throw new Error(traducirError(error));
-  window.open(data.signedUrl, '_blank', 'noopener');
+export async function abrir(bucket, ruta, titulo = 'Documento') {
+  await (await import('../visor-factura.js')).verDocumento({ bucket, ruta }, titulo); // visor de la app, no pestaña nueva
 }
 export async function quitarArchivo(bucket, ruta) { if (ruta) await supabase.storage.from(bucket).remove([ruta]); }
 // sello y firma de dirección y firmas del profesorado (bucket privado)

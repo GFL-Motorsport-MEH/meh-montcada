@@ -1,5 +1,6 @@
 // ALUMNOS · Informes y notas de las profesoras. Los informes pasan de «borrador» a «publicado» (solo lo publicado verá la familia);
 // las notas de las profesoras son las anotaciones del Seguimiento, con una casilla para enseñarlas a la familia.
+import { vistaPrevia } from '../visor-factura.js';
 import { h, clear, cargando, toast, confirmar, hoyISO } from '../ui.js';
 import * as api from './api.js';
 import { campo, sel, txt, area, drawer, cabecera, tabla, guardarBoton, buscadorAlumno, nombreAlumno, refrescar, pill } from '../academia/kit.js';
@@ -23,7 +24,7 @@ export async function renderInformes(view, ctx) {
       { t: 'Periodo', v: (i) => i.periodo }, { t: 'Informe', v: (i) => i.titulo },
       { t: 'Fecha', s: (i) => i.created_at, v: (i) => new Date(i.created_at).toLocaleDateString('es-ES') },
       { t: 'Profesora', v: (i) => i.profesora?.nombre || '' },
-      { t: 'PDF', sin: true, v: (i) => (i.ruta ? h('button', { class: 'btn small ghost', type: 'button', onclick: (ev) => { ev.stopPropagation(); api.abrir(api.BUCKET_MATERIAL, i.ruta).catch((ex) => toast(ex.message, 'error')); } }, 'Abrir') : '') },
+      { t: 'PDF', sin: true, v: (i) => (i.ruta ? h('button', { class: 'btn small ghost', type: 'button', onclick: (ev) => { ev.stopPropagation(); api.abrir(api.BUCKET_MATERIAL, i.ruta, i.titulo || 'Informe').catch((ex) => toast(ex.message, 'error')); } }, 'Abrir') : '') },
       { t: 'Estado', v: (i) => (i.estado === 'publicado' ? pill('publicado a la familia', 'ok') : pill('borrador', 'warn')), s: (i) => i.estado },
     ], informes.filter((i) => !idA || i.alumno_id === idA), { onClick: editor ? (i) => abrir(i) : undefined, vacio: 'No hay informes con este filtro.' }));
     const notas = anots.filter((n) => !idA || n.alumno_id === idA).sort((a, b) => (b.fecha + b.created_at).localeCompare(a.fecha + a.created_at)).slice(0, 300);
@@ -43,7 +44,7 @@ export async function renderInformes(view, ctx) {
   function abrir(i) {
     const d = drawer({ titulo: i ? `Informe · ${nombreAlumno(porId.get(i.alumno_id))}` : 'Nuevo informe', ancho: 620 });
     const F = { al: buscadorAlumno(alumnos, { valorId: i?.alumno_id, soloActivos: !i }), per: sel(PERIODOS, i?.periodo || '1T'), titulo: txt(i?.titulo, { placeholder: 'Informe del primer trimestre' }), cont: area(i?.contenido, { rows: 9 }),
-      arch: h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg' }), estado: sel([['borrador', 'Borrador (solo el centro)'], ['publicado', 'Publicado (lo verá la familia)']], i?.estado || 'borrador'),
+      arch: vistaPrevia(h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg' })), estado: sel([['borrador', 'Borrador (solo el centro)'], ['publicado', 'Publicado (lo verá la familia)']], i?.estado || 'borrador'),
       prof: sel(profes.filter((p) => p.activa || p.id === i?.profesora_id).map((p) => [p.id, p.nombre]), i?.profesora_id || yo?.id, { vacio: '—' }) };
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Alumno', F.al, { full: true, req: true }), campo('Periodo', F.per), campo('Profesora', F.prof), campo('Título', F.titulo, { full: true, req: true }), campo('Contenido', F.cont, { full: true }),
       campo(i?.ruta ? 'Cambiar PDF' : 'PDF del informe (opcional)', F.arch, { full: true }), campo('Estado', F.estado, { full: true })));

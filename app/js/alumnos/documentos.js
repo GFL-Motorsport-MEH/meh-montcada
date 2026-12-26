@@ -1,6 +1,7 @@
 // ALUMNOS · Documentación de las familias (DNI, autorización de recogida, libro de familia…).
 // Dos vistas: «Qué falta» (cada alumno con lo obligatorio, enlazado con los documentos de Recogidas) y «Archivo» (todo lo subido).
 // Los archivos van a un bucket privado; con el portal, la propia familia los subirá (origen «familia») y el centro los revisa.
+import { vistaPrevia } from '../visor-factura.js';
 import { h, clear, cargando, toast, confirmar, hoyISO } from '../ui.js';
 import * as api from './api.js';
 import { campo, sel, txt, area, fecha, drawer, cabecera, tabla, guardarBoton, buscadorAlumno, nombreAlumno, refrescar, pill } from '../academia/kit.js';
@@ -47,7 +48,7 @@ export async function renderDocumentosFamilia(view, ctx) {
         { t: 'Origen', v: (d) => (d.origen === 'familia' ? 'Familia' : 'Centro') },
         { t: 'Caduca', s: (d) => d.caduca || '', v: (d) => (d.caduca ? h('span', {}, new Date(d.caduca).toLocaleDateString('es-ES'), d.caduca < hoy ? h('span', { class: 'pill warn', style: 'margin-left:6px' }, 'caducado') : null) : '') },
         { t: 'Estado', v: (d) => pill(ESTADOS_DOC.find(([k]) => k === d.estado)?.[1] || d.estado, d.estado === 'revisado' ? 'ok' : d.estado === 'rechazado' ? 'off' : 'warn'), s: (d) => d.estado },
-        { t: 'Archivo', sin: true, v: (d) => h('button', { class: 'btn small ghost', type: 'button', onclick: (ev) => { ev.stopPropagation(); api.abrir(api.BUCKET_DOCS, d.ruta).catch((ex) => toast(ex.message, 'error')); } }, 'Abrir') },
+        { t: 'Archivo', sin: true, v: (d) => h('button', { class: 'btn small ghost', type: 'button', onclick: (ev) => { ev.stopPropagation(); api.abrir(api.BUCKET_DOCS, d.ruta, d.titulo || d.nombre || 'Documento').catch((ex) => toast(ex.message, 'error')); } }, 'Abrir') },
         { t: 'Familia', v: (d) => familiaPill(d.visible_familia), s: (d) => (d.visible_familia ? 'visible' : 'interno') },
       ], docs.filter((d) => !idA || d.alumno_id === idA), { onClick: editor ? (d) => abrir(d) : undefined, vacio: 'Todavía no hay documentos subidos.' }));
     }
@@ -57,7 +58,7 @@ export async function renderDocumentosFamilia(view, ctx) {
     const a0 = d ? porId.get(d.alumno_id) : alumnoFijo;
     const dr = drawer({ titulo: d ? `${NOM_DOC[d.tipo] || 'Documento'} · ${nombreAlumno(a0)}` : 'Subir documento', ancho: 520 });
     const F = { al: buscadorAlumno(alumnos, { valorId: a0?.id, soloActivos: !d }), tipo: sel(TIPOS_DOC, d?.tipo || OBLIGATORIOS.find((t) => a0 && tiene(a0, t) === 'no') || 'dni_responsable'), titulo: txt(d?.titulo, { placeholder: 'Opcional: «DNI de la madre»' }),
-      arch: h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg,.heic' }), caduca: fecha(d?.caduca), estado: sel(ESTADOS_DOC, d?.estado || 'revisado'), notas: area(d?.notas, { rows: 2 }), fam: casillaFamilia(d ? d.visible_familia : true, 'La familia ve que lo ha entregado') };
+      arch: vistaPrevia(h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg,.heic' })), caduca: fecha(d?.caduca), estado: sel(ESTADOS_DOC, d?.estado || 'revisado'), notas: area(d?.notas, { rows: 2 }), fam: casillaFamilia(d ? d.visible_familia : true, 'La familia ve que lo ha entregado') };
     dr.cuerpo.append(h('div', { class: 'form-section' }, campo('Alumno', F.al, { full: true, req: true }), campo('Tipo', F.tipo), campo('Estado', F.estado), campo('Título', F.titulo, { full: true }),
       campo(d ? 'Cambiar archivo' : 'Archivo (PDF o foto)', F.arch, { full: true, req: !d }), campo('Caduca (opcional)', F.caduca), campo('Notas', F.notas, { full: true }), h('div', { class: 'full' }, F.fam)),
       h('div', { class: 'small muted' }, 'Documento personal: se guarda en un almacén privado y solo lo abren quienes tienen este permiso.'));

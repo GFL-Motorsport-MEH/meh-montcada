@@ -48,7 +48,7 @@ export async function renderPortal(view, ctx) {
     const d = mios(docs).slice(0, 5);
     bloques.push(h('div', { class: 'card tr-card' }, h('h3', {}, 'Mis últimos documentos'),
       d.length ? h('ul', { class: 'tr-lista' }, d.map((x) => h('li', {}, h('span', {}, h('strong', {}, x.titulo), h('span', { class: 'muted' }, ` · ${NOM_DOC[x.tipo] || x.tipo}${x.periodo ? ' · ' + x.periodo : ''}`)),
-        h('button', { class: 'btn small', type: 'button', onclick: () => abrir(x.ruta) }, 'Abrir')))) : h('div', { class: 'muted' }, 'Todavía no tienes documentos.'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => abrir(x.ruta, x.titulo) }, 'Abrir')))) : h('div', { class: 'muted' }, 'Todavía no tienes documentos.'),
       h('div', { style: 'margin-top:8px' }, enlace('tr_documentos', 'Ver todos mis documentos →'))));
   }
   clear(view, cabecera('Mi portal', `Hola, ${yo.nombre || yo.email}. Aquí tienes tus cosas: solo las ves tú${ctx.ve('tr_horas') || ctx.ve('tr_contrato') || ctx.ve('ac_portal') ? ' (la gestión del equipo está en la pestaña Equipo)' : ''}.`),

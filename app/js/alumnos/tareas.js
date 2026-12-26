@@ -1,4 +1,5 @@
 // ALUMNOS · Tareas y material: tareas extra y material didáctico para un alumno o para todo un grupo (una fila por alumno, para seguir cada entrega).
+import { vistaPrevia } from '../visor-factura.js';
 import { h, clear, cargando, toast, confirmar, hoyISO } from '../ui.js';
 import * as api from './api.js';
 import { campo, sel, txt, area, fecha, drawer, cabecera, tabla, guardarBoton, buscadorAlumno, nombreAlumno, refrescar, pill } from '../academia/kit.js';
@@ -31,7 +32,7 @@ export async function renderTareas(view, ctx) {
       { t: 'Asignada', s: (t) => t.fecha_asignada, v: (t) => (t.fecha_asignada ? new Date(t.fecha_asignada).toLocaleDateString('es-ES') : '') },
       { t: 'Entrega', s: (t) => t.fecha_entrega || '', v: (t) => (t.fecha_entrega ? h('span', {}, new Date(t.fecha_entrega).toLocaleDateString('es-ES'), t.estado === 'pendiente' && t.fecha_entrega < hoy ? h('span', { class: 'pill warn', style: 'margin-left:6px' }, 'vencida') : null) : '') },
       { t: 'Estado', v: (t) => pill(ESTADOS_TAREA.find(([k]) => k === t.estado)?.[1] || t.estado, ESTADO_PILL[t.estado]), s: (t) => t.estado },
-      { t: 'Archivo', sin: true, v: (t) => (t.ruta ? h('button', { class: 'btn small ghost', type: 'button', onclick: (ev) => { ev.stopPropagation(); api.abrir(api.BUCKET_MATERIAL, t.ruta).catch((ex) => toast(ex.message, 'error')); } }, 'Abrir') : t.enlace ? h('a', { href: t.enlace, target: '_blank', rel: 'noopener', onclick: (ev) => ev.stopPropagation() }, 'Enlace') : '') },
+      { t: 'Archivo', sin: true, v: (t) => (t.ruta ? h('button', { class: 'btn small ghost', type: 'button', onclick: (ev) => { ev.stopPropagation(); api.abrir(api.BUCKET_MATERIAL, t.ruta, t.titulo || 'Tarea').catch((ex) => toast(ex.message, 'error')); } }, 'Abrir') : t.enlace ? h('a', { href: t.enlace, target: '_blank', rel: 'noopener', onclick: (ev) => ev.stopPropagation() }, 'Enlace') : '') },
       { t: 'Familia', v: (t) => familiaPill(t.visible_familia), s: (t) => (t.visible_familia ? 'visible' : 'interno') },
     ], lista, { onClick: editor ? (t) => abrir(t) : undefined, vacio: 'No hay tareas ni material con este filtro.' }));
   }
@@ -40,7 +41,7 @@ export async function renderTareas(view, ctx) {
     const gs = t ? [] : (await api.grupos(curso.id)).filter((g) => g.activo !== false).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
     const d = drawer({ titulo: t ? `${t.tipo === 'material' ? 'Material' : 'Tarea'} · ${nombreAlumno(porId.get(t.alumno_id))}` : 'Nueva tarea o material', ancho: 560 });
     const F = { tipo: sel(TIPOS, t?.tipo || 'tarea'), titulo: txt(t?.titulo, { placeholder: 'Unit 4 · repaso de verbos irregulares' }), desc: area(t?.descripcion), enlace: txt(t?.enlace, { placeholder: 'https://…' }),
-      arch: h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg,.doc,.docx,.mp3,.mp4' }), asig: fecha(t?.fecha_asignada || hoy), entrega: fecha(t?.fecha_entrega),
+      arch: vistaPrevia(h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg,.doc,.docx,.mp3,.mp4' })), asig: fecha(t?.fecha_asignada || hoy), entrega: fecha(t?.fecha_entrega),
       estado: sel(ESTADOS_TAREA, t?.estado || 'pendiente'), prof: sel(profes.filter((p) => p.activa || p.id === t?.profesora_id).map((p) => [p.id, p.nombre]), t?.profesora_id || yo?.id, { vacio: '—' }), fam: casillaFamilia(t ? t.visible_familia : true),
       dest: sel([['alumno', 'Un alumno'], ['grupo', 'Todo un grupo']], 'alumno'), al: buscadorAlumno(alumnos, { soloActivos: true }), grupo: sel(gs.map((g) => [g.id, g.nombre]), '', { vacio: 'Elige grupo…' }) };
     const cDest = campo('Para', h('span', { class: 'al-dest' }, F.dest, F.al, F.grupo), { full: true });

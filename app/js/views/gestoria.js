@@ -12,6 +12,7 @@ import { parsearN43, cuentaN43, esN43 } from '../n43.js';
 import { ponerClaves } from '../banco.js';
 import { ponerPopup } from '../popup-detalle.js';
 import * as od from '../onedrive.js';
+import { vistaPrevia } from '../visor-factura.js';
 import { emparejarFacturas, trimestresDe, cruzarMarcas } from '../facturas-enviadas.js';
 import { faltaFactura, rangoPeriodo, nombrePeriodo, nombreSeleccion, etiquetaArchivo, mesesTrimestre, trimestreDe, inicioTrimestre, esTrimestre, datosPeriodo, esNomina, hojasPaquete, hojasBanco, pdfExtracto, hojasResumen, textoLeeme, lineaGasto, fechaGasto, enviado, NOMBRES_MES } from '../gestoria-datos.js';
 
@@ -214,7 +215,7 @@ async function renderGestoria(cont, ctx) {
 
   function seccionExtractos(d) {
     const filas = [...extractos].sort((a, b) => b.fecha_hasta.localeCompare(a.fecha_hasta) || nombreCuenta(a.cuenta_id).localeCompare(nombreCuenta(b.cuenta_id)));
-    const abrir = async (ruta) => { const w = window.open('', '_blank'); try { const u = await db.urlArchivo('gestoria', ruta); if (w) { w.opener = null; w.location.href = u; } } catch (ex) { w?.close(); toast(ex.message, 'error'); } };
+    const abrir = async (ruta) => { try { await (await import('../visor-factura.js')).verDocumento({ bucket: 'gestoria', ruta }, 'Extracto bancario'); } catch (ex) { toast(ex.message, 'error'); } };
     const enPeriodo = (e) => e.fecha_hasta >= d.desde && e.fecha_desde <= d.hasta;
     return h('section', { class: 'card lista-card' },
       h('div', { class: 'section-head' }, h('div', {}, h('h3', {}, 'Extractos bancarios'),
@@ -245,7 +246,7 @@ async function renderGestoria(cont, ctx) {
   async function subirExtracto(ext = null) {
     if (!cuentas.length) { toast('Primero da de alta las cuentas bancarias (con su IBAN) en Control > Conciliación bancaria.', 'error'); return; }
     const selCuenta = h('select', { 'aria-label': 'Cuenta' }, cuentas.filter((c) => c.activo !== false || c.id === ext?.cuenta_id).map((c) => h('option', { value: c.id, selected: c.id === ext?.cuenta_id }, c.nombre)));
-    const fPdf = h('input', { type: 'file', accept: '.pdf,application/pdf', 'aria-label': 'Extracto en PDF' });
+    const fPdf = vistaPrevia(h('input', { type: 'file', accept: '.pdf,application/pdf', 'aria-label': 'Extracto en PDF' }), 'Extracto bancario');
     const fN43 = h('input', { type: 'file', accept: '.n43,.txt,.aeb,.csb,.q43,text/plain', 'aria-label': 'Extracto N43' });
     const ps = periodos();
     const [d0] = rangoPeriodo(ps[0]), [, h0] = rangoPeriodo(ps[ps.length - 1]);

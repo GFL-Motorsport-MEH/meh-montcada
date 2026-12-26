@@ -28,7 +28,7 @@ export function iconoDoc(r, [col, tipo, etiqueta], { editor, recargar }) {
     try { const ruta = await api.subirDocRecogida(file, r.alumno_id, tipo); await api.upd('ac_recogidas', r.id, { [col]: ruta }); toast(`${etiqueta} subida`); recargar(); } catch (ex) { toast('No se ha subido: ' + ex.message, 'error'); } };
   input.addEventListener('change', sube);
   const para = (fn) => (e) => { e.stopPropagation(); fn(); };
-  const abre = async () => { const w = window.open('', '_blank'); try { const url = await api.urlDocRecogida(r[col]); if (w) { w.opener = null; w.location.href = url; } else window.location.href = url; } catch (ex) { w?.close(); toast('No se puede abrir: ' + ex.message, 'error'); } };
+  const abre = async () => { try { await (await import('../visor-factura.js')).verDocumento({ bucket: 'recogidas-docs', ruta: r[col], nombre: `${etiqueta} · ${nombreAlumno(r.alumno)}`.replace(/[^\w ñÑáéíóúÁÉÍÓÚüÜ·.-]+/g, '') + '.pdf' }, `${etiqueta} · ${nombreAlumno(r.alumno)}`); } catch (ex) { toast('No se puede abrir: ' + ex.message, 'error'); } };
   const ico = tipo === 'autorizacion' ? '📄' : '🪪';
   return h('span', { class: 'ac-fila', onclick: (e) => e.stopPropagation(), style: 'gap:4px;flex-wrap:nowrap' }, input,
     r[col] ? h('button', { class: 'btn small', type: 'button', title: `Ver ${etiqueta}`, disabled: !editor, onclick: para(abre) }, ico + ' ✓') : null,

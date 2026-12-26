@@ -56,7 +56,7 @@ export async function vistaSalidas({ curso, editor, alumnos }) {
       { t: 'Tipo', v: (r) => (r.tipo === 'sola' ? pill('Sale solo', 'warn') : 'Otra persona') }, { t: 'Quién recoge', s: quien, v: quien },
       { t: 'Días', v: (r) => diasTxt(r.dias) }, { t: 'Hora', v: (r) => hhmm(r.hora) },
       { t: 'Firmada', s: (r) => (r.firmada ? 'firmada' : 'falta'), v: (r) => (r.firmada ? pill(r.fecha_firma ? `firmada ${fmtFecha(r.fecha_firma)}` : 'firmada', 'ok') : pill('falta', 'bad')) },
-      { t: 'Documento', s: (r) => (r.enlace ? 'sí' : 'no'), v: (r) => (r.enlace ? h('a', { href: r.enlace, target: '_blank', rel: 'noopener noreferrer', class: 'btn small', onclick: (e) => e.stopPropagation(), title: 'Abrir el documento firmado' }, '📄 Ver') : h('span', { class: 'muted' }, '—')) },
+      { t: 'Documento', s: (r) => (r.enlace ? 'sí' : 'no'), v: (r) => (r.enlace ? h('button', { type: 'button', class: 'btn small', onclick: (e) => { e.stopPropagation(); import('../visor-factura.js').then((m) => m.verDocumento({ url: async () => r.enlace }, `Autorización de salida · ${nombreAlumno(r.alumno)}`)).catch((ex) => toast(ex.message, 'error')); }, title: 'Abrir el documento firmado' }, '📄 Ver') : h('span', { class: 'muted' }, '—')) },
       { t: 'Notas', s: (r) => r.observaciones || '', v: (r) => r.observaciones || '' },
     ];
     clear(cuerpo, tabla(cols, filas, { onClick: (r) => abrir(r), vacio: lista.length ? 'No hay autorizaciones con este filtro.' : 'Todavía no hay autorizaciones de salida. Usa «+ Nueva autorización».' }));

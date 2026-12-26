@@ -75,7 +75,7 @@ export async function renderContrato(view, ctx) {
 
     const docsContrato = docs.filter((d) => d.profile_id === pid && d.tipo === 'contrato');
     const secDocs = docsContrato.length ? h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, 'Contratos firmados'),
-      h('ul', { class: 'tr-lista' }, docsContrato.map((d) => h('li', {}, h('span', {}, h('strong', {}, d.titulo), d.periodo ? h('span', { class: 'muted' }, ' · ' + d.periodo) : null), h('button', { class: 'btn small', type: 'button', onclick: () => abrir(d.ruta) }, 'Abrir'))))) : null;
+      h('ul', { class: 'tr-lista' }, docsContrato.map((d) => h('li', {}, h('span', {}, h('strong', {}, d.titulo), d.periodo ? h('span', { class: 'muted' }, ' · ' + d.periodo) : null), h('button', { class: 'btn small', type: 'button', onclick: () => abrir(d.ruta, d.titulo) }, 'Abrir'))))) : null;
 
     const altaFranja = gestiona ? (() => {
       const F = { dia: sel([1, 2, 3, 4, 5, 6, 7].map((d) => [String(d), DIAS[d]]), '1'), desde: h('input', { type: 'time', value: '16:00', 'aria-label': 'Desde' }), hasta: h('input', { type: 'time', value: '20:00', 'aria-label': 'Hasta' }), concepto: txt('', { placeholder: 'Clases, coordinación, reunión…' }) };

@@ -1,6 +1,7 @@
 // Fichas de inscripción: todas las fichas de los alumnos en un sitio, con estadística de quién no la ha entregado o actualizado este curso.
 // Los archivos ya están en OneDrive (carpeta «Fichas de Inscripcion\<curso>»): se relacionan con cada alumno por el número del nombre del
 // archivo (o por el nombre), sin abrirlos. «Sin archivo = sin ficha».
+import { vistaPrevia } from '../visor-factura.js';
 import { guardarV } from '../vista.js';
 import { h, clear, cargando, toast, confirmar, fmtFecha, normalizar } from '../ui.js';
 import * as api from './api.js';
@@ -18,7 +19,10 @@ const carpetaDe = (ctx) => CENTRO_CLAVE[String(ctx.centroActual?.()?.nombre || '
 const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
 
 export async function abrirDoc(doc) {
-  try { const url = await api.urlDocAlumno(doc); window.open(url, '_blank', 'noopener'); } catch (ex) { toast(ex.message, 'error'); }
+  try { // visor de la app (PDF o imagen); los de OneDrive salen por su enlace temporal
+    const { verDocumento } = await import('../visor-factura.js');
+    await verDocumento(String(doc.ruta || '').startsWith('od:') ? { url: () => api.urlDocAlumno(doc), nombre: doc.nombre } : { bucket: 'alumnos-docs', ruta: doc.ruta, nombre: doc.nombre }, doc.nombre || 'Documento');
+  } catch (ex) { toast(ex.message, 'error'); }
 }
 
 // Sincroniza la carpeta de OneDrive con la base de datos: crea el registro de cada archivo nuevo (relacionado con su alumno), quita los de
@@ -65,7 +69,7 @@ export function pintarDocsAlumno(el, alumno, ctx, curso) {
         try { await api.quitarDocAlumno(d); toast('Quitado'); pintar(); } catch (ex) { toast(ex.message, 'error'); }
       } }, '✕') : null)) : [h('div', { class: 'muted small' }, 'Sin documentos. Aquí van la ficha de inscripción, las autorizaciones para salir solo…')];
     const tipo = h('select', { 'aria-label': 'Tipo de documento' }, TIPOS_DOC.map((t) => h('option', { value: t }, t)));
-    const archivo = h('input', { type: 'file', accept: 'application/pdf,image/*', 'aria-label': 'Archivo' });
+    const archivo = vistaPrevia(h('input', { type: 'file', accept: 'application/pdf,image/*', 'aria-label': 'Archivo' }));
     const subir = h('button', { class: 'btn small primary', type: 'button', onclick: async () => {
       const f = archivo.files[0]; if (!f) { toast('Elige un archivo.', 'error'); return; }
       subir.disabled = true;

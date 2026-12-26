@@ -2,6 +2,7 @@
 // y dentro de cada grupo sus documentos por año. Las nóminas, en un calendario (un año por fila, un mes por casilla).
 // Cada persona ve solo SUS documentos; quien gestiona el portal (permiso «Portal del trabajador» con alcance «todo») elige a la persona,
 // sube documentos y puede quitarlos. Los archivos están en OneDrive (od:…) o en el bucket privado; se abren con un enlace temporal.
+import { vistaPrevia } from '../visor-factura.js';
 import { leerV, guardarV } from '../vista.js';
 import * as subcapas from '../subcapas.js';
 import { h, clear, cargando, toast, confirmar, fmtFecha } from '../ui.js';
@@ -44,9 +45,11 @@ export function fechaDoc(d) {
   return { anio, mes };
 }
 
-export async function abrir(ruta) {
-  const w = window.open('', '_blank');
-  try { const url = await api.urlPortal(ruta); if (w) { w.opener = null; w.location.href = url; } else window.location.href = url; } catch (ex) { w?.close(); toast('No se ha podido abrir: ' + ex.message, 'error'); }
+export async function abrir(ruta, titulo = 'Documento') {
+  try { // visor de la app; los de OneDrive salen por su enlace temporal
+    const { verDocumento } = await import('../visor-factura.js');
+    await verDocumento(String(ruta).startsWith('od:') ? { url: () => api.urlPortal(ruta) } : { bucket: 'trabajadores', ruta }, titulo);
+  } catch (ex) { toast('No se ha podido abrir: ' + ex.message, 'error'); }
 }
 
 export async function renderDocumentos(view, ctx) {
@@ -70,7 +73,7 @@ export async function renderDocumentos(view, ctx) {
     try { await api.delDocumento(d); toast('Documento quitado'); refrescar(); } catch (ex) { toast(ex.message, 'error'); }
   } }, '✕');
   const tarjetaDoc = (d) => { const f = fechaDoc(d);
-    return h('div', { class: 'fm-card tr-doc', role: 'button', tabindex: '0', title: 'Abrir', onclick: () => abrir(d.ruta), onkeydown: (e) => { if (e.key === 'Enter') abrir(d.ruta); } },
+    return h('div', { class: 'fm-card tr-doc', role: 'button', tabindex: '0', title: 'Abrir', onclick: () => abrir(d.ruta, d.titulo), onkeydown: (e) => { if (e.key === 'Enter') abrir(d.ruta, d.titulo); } },
       h('div', { class: 'fm-card-top' }, h('span', { class: 'fm-fam' }, f.mes ? `${MESES[f.mes - 1]} ${f.anio}` : (d.periodo || String(f.anio || ''))), gestiona ? quitar(d) : null),
       h('strong', { class: 'fm-tit' }, d.titulo), h('span', { class: 'small muted' }, /^od:/.test(d.ruta) ? 'OneDrive' : `Subido el ${fmtFecha((d.created_at || '').slice(0, 10))}`)); };
   // agrupados por año (el más reciente arriba)
@@ -86,8 +89,8 @@ export async function renderDocumentos(view, ctx) {
     const casilla = (a, m) => {
       const l = conMes.filter((d) => { const f = fechaDoc(d); return f.anio === a && f.mes === m; });
       if (!l.length) return h('div', { class: 'tr-cal-c vacia', title: `${MESES[m - 1]} ${a}: sin nómina` }, MES_CORTO[m - 1]);
-      if (l.length === 1) return h('button', { class: 'tr-cal-c ok', type: 'button', title: `Abrir ${l[0].titulo}`, onclick: () => abrir(l[0].ruta) }, MES_CORTO[m - 1]);
-      const menu = h('div', { class: 'tr-cal-menu', hidden: true }, l.map((d) => h('button', { type: 'button', class: 'link-btn', onclick: (e) => { e.stopPropagation(); abrir(d.ruta); } }, d.titulo)));
+      if (l.length === 1) return h('button', { class: 'tr-cal-c ok', type: 'button', title: `Abrir ${l[0].titulo}`, onclick: () => abrir(l[0].ruta, l[0].titulo) }, MES_CORTO[m - 1]);
+      const menu = h('div', { class: 'tr-cal-menu', hidden: true }, l.map((d) => h('button', { type: 'button', class: 'link-btn', onclick: (e) => { e.stopPropagation(); abrir(d.ruta, d.titulo); } }, d.titulo)));
       return h('div', { class: 'tr-cal-c ok varias', tabindex: '0', role: 'button', title: `${l.length} documentos en ${MESES[m - 1]} ${a}`, onclick: () => { menu.hidden = !menu.hidden; } }, MES_CORTO[m - 1], h('span', { class: 'tr-cal-n' }, String(l.length)), menu);
     };
     return [anios.length ? h('div', { class: 'tr-cal' }, anios.map((a) => h('div', { class: 'tr-cal-fila' }, h('strong', { class: 'tr-cal-anio' }, String(a)),
@@ -99,7 +102,7 @@ export async function renderDocumentos(view, ctx) {
 
   const subir = () => {
     const F = { quien: sel(personas.map((u) => [u.id, u.nombre || u.email]), quien), tipo: sel(TIPOS, grupo || 'nomina'), titulo: txt('', { placeholder: 'Nómina de noviembre 2026' }), periodo: txt('', { placeholder: 'Noviembre - 2026' }),
-      archivo: h('input', { type: 'file', accept: 'application/pdf,image/*', 'aria-label': 'Archivo' }) };
+      archivo: vistaPrevia(h('input', { type: 'file', accept: 'application/pdf,image/*', 'aria-label': 'Archivo' })) };
     const b = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
       const f = F.archivo.files[0];
       if (!F.quien.value || !F.titulo.value.trim() || !f) { toast('Elige persona, escribe un título y selecciona el archivo.', 'error'); return; }
