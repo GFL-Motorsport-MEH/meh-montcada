@@ -84,7 +84,8 @@ export function vistaLecciones(d, libro) {
 // k: { de(nivel, f) -> fila del plan Kids, chip(x), nombreTaller }
 export function parrillaSemanal(d, k) {
   const hoy = d.hoyISO();
-  let lunes = d.lunesDe(leerV('talleres.parrilla.f', '') || hoy);
+  // misma semana que la vista «Talleres» (clave compartida): moverse en una mueve la otra
+  let lunes = d.lunesDe(leerV('talleres.semana', '') || hoy);
   const mapa = new Map(d.lecciones.map((x) => [`${x.libro}|${x.fecha}`, x]));
   const caja = h('div', { class: 'ac-tall-parrilla-caja' });
   const pintar = () => {
@@ -102,9 +103,9 @@ export function parrillaSemanal(d, k) {
     ];
     clear(caja,
       h('div', { class: 'section-actions' },
-        h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.sumar(lunes, -7); guardarV('talleres.parrilla.f', lunes); pintar(); } }, '← Anterior'),
-        h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.lunesDe(hoy); guardarV('talleres.parrilla.f', lunes); pintar(); } }, 'Esta semana'),
-        h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.sumar(lunes, 7); guardarV('talleres.parrilla.f', lunes); pintar(); } }, 'Siguiente →'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.sumar(lunes, -7); guardarV('talleres.semana', lunes); pintar(); } }, '← Anterior'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.lunesDe(hoy); guardarV('talleres.semana', lunes); pintar(); } }, 'Esta semana'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { lunes = d.sumar(lunes, 7); guardarV('talleres.semana', lunes); pintar(); } }, 'Siguiente →'),
         h('b', { class: 'ac-tall-semana' }, `Semana del ${d.corto(lunes)} al ${d.corto(d.sumar(lunes, 4))}`)),
       h('div', { class: 'ac-par-scroll' }, h('table', { class: 'ac-tall-tabla ac-par-tabla' }, h('thead', {}, cab), h('tbody', {}, filas))));
   };

@@ -100,7 +100,7 @@ try:
         check(any(m["material"] == "Cartulinas" and m["cantidad"] == "10" and m["lugar"] == "Amazon" and m["edicion"] == 2 for m in db(page, "ac_taller_materiales")) and len(db(page, "ac_taller_compras")) == 1, "materiales en lista con cantidad y lugar (editable) y marcar comprado")
         dr.locator(".ac-tall-notas textarea").first.fill("Cuidado con la pintura de dedos (bata)"); dr.locator(".ac-tall-notas textarea").first.dispatch_event("change"); page.wait_for_timeout(400)
         check(any(n["texto"] == "Cuidado con la pintura de dedos (bata)" for n in db(page, "ac_taller_notas")), "las notas se editan")
-        dr.locator("summary", has_text="Añadir enlace").click(); dr.locator("input[aria-label='Enlace']").fill("youtube.com/watch?v=abc"); dr.locator("input[aria-label='Texto del enlace']").fill("Vídeo")
+        dr.get_by_role("button", name=re.compile("Enlace")).click(); dr.locator("input[aria-label='Enlace']").fill("youtube.com/watch?v=abc"); dr.locator("input[aria-label='Texto del enlace']").fill("Vídeo")
         dr.locator(".ac-tall-add.fila").get_by_role("button", name="Añadir").click(); page.wait_for_timeout(400)
         import zlib, struct
         def _png(w=30, h=20):
@@ -145,14 +145,31 @@ try:
         page.screenshot(path=str(SHOTS / "ac_talleres_reunion.png"), full_page=True)
         # listado de todos los talleres (sin días): filtros y ficha
         page.locator("button[data-g='listado']").click(); page.wait_for_timeout(400)
-        check(page.locator(".ac-tall-lis tbody tr").count() >= 1, "listado: todos los talleres de la edición, sin calendario")
+        check(page.locator(".ac-lis-card").count() >= 1, "listado: todos los talleres de la edición, sin calendario (tarjetas)")
+        page.screenshot(path=str(SHOTS / "ac_talleres_listado.png"), full_page=True)
         page.locator(".ac-tall-listado").locator("..").locator("input[type=search]").fill("Cartulinas"); page.wait_for_timeout(300)
-        n1 = page.locator(".ac-tall-lis tbody tr").count()
+        n1 = page.locator(".ac-lis-card").count()
         check(n1 >= 1 and n1 < page.evaluate("() => 9999"), "el buscador encuentra por material")
-        page.locator(".ac-tall-lis tbody tr").first.click(); page.wait_for_timeout(400)
+        page.locator(".ac-lis-card").first.click(); page.wait_for_timeout(400)
         check(page.locator(".drawer").last.locator(".ac-tall-ficha").count() == 1, "clic en el listado abre la ficha del taller")
         page.locator(".drawer").last.get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(300)
         page.locator(".ac-tall-listado").locator("..").locator("input[type=search]").fill(""); page.wait_for_timeout(200)
+        # la semana de «Talleres» y la de «Parrilla semanal» van juntas
+        page.locator("button[data-g='reunion']").click(); page.wait_for_timeout(300)
+        page.get_by_role("button", name="Siguiente →").click(); page.wait_for_timeout(300)
+        sem = page.locator(".ac-tall-semana").inner_text()
+        page.locator("button[data-g='parrilla']").click(); page.wait_for_timeout(300)
+        check(page.locator(".ac-tall-semana").inner_text() == sem, "Parrilla semanal enseña la misma semana que Talleres")
+        page.get_by_role("button", name="← Anterior").click(); page.wait_for_timeout(300)
+        sem2 = page.locator(".ac-tall-semana").inner_text()
+        page.locator("button[data-g='reunion']").click(); page.wait_for_timeout(300)
+        check(page.locator(".ac-tall-semana").inner_text() == sem2 and sem2 != sem, "y al moverse en la parrilla también se mueve Talleres")
+        # días de taller (viernes y extraescolares)
+        page.get_by_role("button", name=re.compile("Días de taller")).click(); page.wait_for_timeout(300)
+        dr = page.locator(".drawer").last
+        dr.locator("select").first.select_option("1"); dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(400)
+        cfg = db(page, "ac_talleres_config")[0]["config"]["dias"]
+        check(cfg["viernes"] == 1 and any(e["nombre"] == "Fedac" and e["dia"] == "1" for e in cfg["extra"]) and any(e["nombre"] == "Mas Rampinyó" and e["dia"] == "normal" for e in cfg["extra"]), "días de taller: viernes y extraescolares configurables")
         # cosas a revisar
         page.get_by_role("button", name=re.compile("Cosas a revisar")).click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last
