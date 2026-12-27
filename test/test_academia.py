@@ -1608,6 +1608,28 @@ try:
           const k = m.claveCarpeta('salidas'); const enl = await m.enlacesCarpeta(); const caja = await ex.vistaExtraescolares({ recs: [], curso: { nombre: 'Curso 2026.27' }, editor: true, abrir() {}, docs() { return ''; } });
           const txt = caja.textContent; m.setCentro(act || '', null, antes); await m.invalidar(); return { k, salidas: enl.get('salidas') || null, mas: txt.includes('Mas Rampinyo') }; }""")
         check(r["k"] == "salidas--alcantarilla" and r["salidas"] is None and not r["mas"], f"Alcantarilla: sin los colegios de Montcada en Extraescolares y con su propia carpeta de salidas ({r})")
+        # Qué sale en Recogidas: tarde siempre; extraescolares solo del colegio donde recogemos (Montcada: Mas Rampinyo)
+        r = page.evaluate("""async () => { const u = await import('/js/academia/recogidas_util.js');
+          return [u.esRecogida({ servicio: 'extraescolar', centro: 'MAS RAMPINYO' }), u.esRecogida({ servicio: 'extraescolar', centro: 'Elvira Cuyas' }), u.esRecogida({ servicio: 'tarde', centro: 'Elvira Cuyas' })]; }""")
+        check(r == [True, False, True], f"Recogidas: las extraescolares de Elvira/Fedac no salen, las de Mas Rampinyo sí ({r})")
+        page.locator(".drawer").get_by_role("button", name="Cerrar").first.click() if page.locator(".drawer").count() else None
+        page.wait_for_timeout(200)
+        # Traspasar autorizaciones de salida a otro curso (y crear la carpeta en OneDrive)
+        page.evaluate("""async () => { const api = await import('/js/academia/api.js'); const t = await import('/js/academia/recogidas_traspaso.js');
+          const al = window.__mock.db.ac_alumnos[0]; window.__carpetasAlumno = [];
+          const n = await api.ins('ac_autorizaciones_salida', { alumno_id: al.id, curso_id: 'c2', tipo: 'sola', activa: true, enlace: 'od:ABC', firmada: true });
+          await t.crearCarpetaAlumno('ac_autorizaciones_salida', n, { aviso: false });
+          t.abrirTraspaso({ tabla: 'ac_autorizaciones_salida', filas: [{ ...n, alumno: al }], curso: { id: 'c2', nombre: '2026.27' }, ctx: { state: { cursos: [{ id: 'c1', nombre: '2025.26', fecha_inicio: '2025-09-01' }, { id: 'c2', nombre: '2026.27', fecha_inicio: '2026-09-01' }, { id: 'c3', nombre: '2027.28', fecha_inicio: '2027-09-01' }] } } }); }""")
+        page.wait_for_timeout(500)
+        check(page.locator(".drawer select").last.input_value() == "c3", "Traspaso: propone el curso siguiente")
+        page.locator(".drawer").last.get_by_role("button", name="Traspasar").click(); page.wait_for_timeout(300)
+        page.locator(".dialog").get_by_role("button", name="Traspasar").click(); page.wait_for_timeout(800)
+        tr = [x for x in db(page, "ac_autorizaciones_salida") if x.get("curso_id") == "c3"]
+        check(len(tr) == 1 and tr[0].get("enlace") == "od:ABC" and tr[0].get("firmada") and "Traspasada desde 2026.27" in (tr[0].get("observaciones") or ""), f"Traspaso: copia la autorización al curso siguiente con su documento ({tr})")
+        ca = page.evaluate("window.__carpetasAlumno")
+        check(len(ca) == 2 and all(c["tabla"] == "ac_autorizaciones_salida" for c in ca), f"Carpeta OneDrive del alumno al dar de alta y al traspasar ({ca})")
+        page.evaluate("async () => { (await import('/js/academia/api.js')).invalidar(); }")
+        page.get_by_role("button", name="📄 Documentos base").click(); page.wait_for_timeout(500)
         page.get_by_role("button", name="+ Nuevo documento base").click(); page.wait_for_timeout(300)
         page.locator(".drawer input[placeholder^='Título']").fill("Autorización de excursión")
         page.locator(".drawer input[type=file]").last.set_input_files({"name": "excursion.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 x"})

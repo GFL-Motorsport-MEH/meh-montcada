@@ -162,3 +162,12 @@ export function subirNomina(file, { persona, antigua = false, curso, nombre }) {
 export const listarCarpetaEnlace = (clave) => invocar({ accion: 'carpeta_url_listar', clave });
 // carpetas de cada trabajadora (Teachers › Documentos) → { personas:[{ nombre, archivos:[{id,nombre,tamano,modificado,ruta}] }] }
 export const listarDocsTrabajadores = () => invocarNominas({ accion: 'docs_listar' });
+
+// Carpeta «ID - Nombre - Level X» del alumno en Autorizaciones (Recogidas / Salida menores) — función «onedrive-organizar»
+export async function carpetaAlumno(tabla, id) {
+  const { data, error } = await supabase.functions.invoke('onedrive-organizar', { body: { accion: 'carpeta_alumno', tabla, id } });
+  let det = data;
+  if (error) { try { det = await error.context.json(); } catch { det = { error: error.message }; } }
+  if (!det || det.error) throw new Error(det?.error || 'OneDrive no responde.');
+  return det;
+}

@@ -7,7 +7,8 @@ import { parseFecha } from './importar.js';
 import { vistaAgenda } from './recogidas_agenda.js';
 import { vistaExtraescolares } from './recogidas_extra.js';
 import { vistaSalidas } from './recogidas_salidas.js';
-import { claseAlumno, botonPlantillas } from './recogidas_util.js';
+import { claseAlumno, botonPlantillas, esRecogida } from './recogidas_util.js';
+import { crearCarpetaAlumno, botonTraspaso, abrirTraspaso } from './recogidas_traspaso.js';
 import { vista as vistaEstado, leerV, guardarV, vincular, crearAviso, busqueda } from '../vista.js';
 
 const SERVICIOS = [['tarde', 'Tarde (colegio → academia)'], ['extraescolar', 'Extraescolar'], ['otro', 'Otro']];
@@ -59,7 +60,9 @@ export async function renderRecogidas(view, ctx) {
   f = vistaEstado('recogidas.f', { archivadas: false, q: '', servicio: '', centro: '', dia: '', diaFecha: '', pq: '', pmes: '' });
   vista = leerV('recogidas.vista', 'dia');
   if (!['dia', 'todas', 'agenda', 'pagos'].includes(vista)) vista = 'dia';
-  const [recs, alumnos, auts, pagos] = await Promise.all([api.recogidas(curso.id), api.alumnos(), api.autorizados(), api.recogidasPagos(curso.id)]);
+  const [recsTodas, alumnos, auts, pagos] = await Promise.all([api.recogidas(curso.id), api.alumnos(), api.autorizados(), api.recogidasPagos(curso.id)]);
+  const recs = recsTodas.filter(esRecogida); // las extraescolares de colegios donde no recogemos solo salen en Extraescolares
+  const fuera = recsTodas.filter((r) => r.activa && !esRecogida(r)).length;
   const autDe = new Map(); for (const a of auts) (autDe.get(a.alumno_id) || autDe.set(a.alumno_id, []).get(a.alumno_id)).push(a);
   const recargar = () => { refrescar(); };
   const centros = [...new Set(recs.map((r) => r.centro).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
@@ -148,13 +151,14 @@ export async function renderRecogidas(view, ctx) {
     limpiar: () => { f.q = ''; f.servicio = ''; f.centro = ''; f.pq = ''; f.pmes = ''; pintar(); },
   });
   seg.addEventListener('click', () => avisoF.actualizar());
-  clear(view, cabecera(`Autorizaciones · Recogidas · ${curso.nombre}`, 'Quién recoge a cada niño, de dónde y a qué hora',
+  clear(view, cabecera(`Autorizaciones · Recogidas · ${curso.nombre}`, `Quién recoge a cada niño, de dónde y a qué hora${fuera ? ` · ${fuera} extraescolares de colegios donde no recogemos están solo en Extraescolares` : ''}`,
     h('a', { class: 'btn small', href: '#/ac_recogidas_importar' }, 'Importar del Excel'), botonPlantillas('recogidas', editor), h('button', { class: 'btn small', type: 'button', onclick: () => window.print() }, '🖨 Imprimir'),
     h('button', { class: 'btn small', type: 'button', title: 'Autorización y DNI de todos los alumnos que se ven con los filtros, juntos en un solo PDF', onclick: () => {
       const q = normalizar(f.q);
       const filas = recs.filter((r) => r.activa && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)) && DOCS.some(([c]) => r[c]));
       imprimirDocsRecogidas(filas);
     } }, '🖨 Autorizaciones y DNIs'),
+    editor ? botonTraspaso(() => ({ tabla: 'ac_recogidas', filas: recs.filter((x) => x.activa), curso, ctx, recargar })) : null,
     editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrir(null, { alumnos, autDe, centros, curso, ctx, recargar }) }, '+ Nueva recogida') : null),
     h('div', { class: 'filters filters-4' }, vincular(f, 'q', h('input', { type: 'search', placeholder: 'Buscar alumno, centro o persona…', oninput: (e) => { f.q = e.target.value; pintar(); } })),
       h('div', {}, seg, selDia, chkArch), selServ, selCentro), avisoF, aviso, resumen, cont);
@@ -216,7 +220,7 @@ async function abrir(r, { alumnos, autDe, centros, curso, ctx, recargar, nuevo =
     if (!al) { toast('Elige un alumno de la lista.', 'error'); return; }
     const fila = { alumno_id: al.id, curso_id: curso.id, servicio: F.servicio.value, centro: F.centro.value.trim() || null, dias: checks.map((c, i) => (c.querySelector('input').checked ? i + 1 : 0)).filter(Boolean), hora_recogida: F.hora.value || null,
       sale_solo: F.solo.checked, autorizacion_firmada: F.firmada.checked, fecha_autorizacion: F.fautor.value || null, observaciones: F.obs.value.trim() || null };
-    try { r ? await api.upd('ac_recogidas', r.id, fila) : await api.ins('ac_recogidas', fila); toast('Recogida guardada'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+    try { if (r) await api.upd('ac_recogidas', r.id, fila); else { const n = await api.ins('ac_recogidas', fila); crearCarpetaAlumno('ac_recogidas', n); } toast('Recogida guardada'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
   });
   guardar.disabled = !editor;
   const quitarDef = async () => { if (await confirmar({ titulo: 'Eliminar definitivamente', texto: `${nombreAlumno(r.alumno)}: se borran también sus pagos de recogida y el total de cada mes en Pagos (0.7 Recogidas) se recalcula. No se puede deshacer. Para conservar el historial, mejor déjala archivada.`, ok: 'Eliminar', peligro: true })) { try { await api.del('ac_recogidas', r.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } };
@@ -224,7 +228,8 @@ async function abrir(r, { alumnos, autDe, centros, curso, ctx, recargar, nuevo =
   const borrar = r && editor ? (r.activa
     ? h('button', { class: 'btn', type: 'button', title: 'Deja de salir en las hojas y en la agenda; se conservan sus pagos y se puede reactivar', onclick: async () => { if (await confirmar({ titulo: 'Archivar recogida', texto: `${nombreAlumno(r.alumno)} dejará de salir en la hoja del día y en la agenda. Sus pagos se conservan y puedes reactivarla cuando quieras.`, ok: 'Archivar' })) await cambiarActiva(false); } }, 'Archivar')
     : h('span', { class: 'ac-fila' }, h('button', { class: 'btn', type: 'button', onclick: () => cambiarActiva(true) }, 'Reactivar'), h('button', { class: 'btn danger', type: 'button', onclick: quitarDef }, 'Eliminar definitivamente'))) : h('span');
-  d.pie.append(borrar, guardar);
+  d.pie.append(borrar, r && editor ? h('button', { class: 'btn', type: 'button', onclick: () => { d.cerrar(); abrirTraspaso({ tabla: 'ac_recogidas', filas: [r], curso, ctx, recargar }); } }, '⇄ Pasar a otro curso') : h('span'),
+    r && editor && esRecogida(r) ? h('button', { class: 'btn', type: 'button', title: 'Crea (o encuentra) la carpeta «ID - Nombre - Level X» en OneDrive', onclick: () => crearCarpetaAlumno('ac_recogidas', r) }, '📁 Carpeta OneDrive') : h('span'), guardar);
 }
 
 // ---- Extraescolares y Salida menores: pantallas propias del módulo Autorizaciones ----

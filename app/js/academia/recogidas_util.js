@@ -1,5 +1,6 @@
 // Utilidades de Recogidas: la clase del colegio va en Notas (observaciones) como «Clase: 5ºA»; si falta se calcula por el año de nacimiento.
-import { h } from '../ui.js';
+import { h, normalizar } from '../ui.js';
+import * as api from './api.js';
 
 export const claseDe = (obs) => { const m = /(?:^|\n)\s*Clase\s*:\s*([^\n]*)/i.exec(obs || ''); return m ? m[1].trim() : ''; };
 // pone o cambia «Clase: X» en las notas sin tocar el resto del texto
@@ -55,3 +56,9 @@ export function botonPlantillas(ambito, editor) {
   return h('button', { class: 'btn small', type: 'button', title: 'Documentos base en blanco para imprimir', onclick: () => abrirPlantillas(ambito, editor) }, '📄 Documentos base');
 }
 async function abrirPlantillas(ambito, editor) { (await import('./plantillas_doc.js')).abrirPlantillas(ambito, editor); }
+
+// ---- Qué sale en la pestaña Recogidas: las recogidas de tarde y las extraescolares de los colegios donde de verdad vamos a buscar
+// a los niños (Montcada: Mas Rampinyo). Las extraescolares de los demás colegios (Elvira Cuyas, Fedac…) son clases en el propio
+// colegio: salen solo en Extraescolares. Por centro de la academia.
+export const COLEGIOS_RECOGEMOS = { montcada: ['Mas Rampinyo'] };
+export const esRecogida = (r) => r.servicio !== 'extraescolar' || (COLEGIOS_RECOGEMOS[api.centroCarpetas()] || []).some((c) => normalizar(c) === normalizar(r.centro));

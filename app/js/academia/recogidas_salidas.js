@@ -7,6 +7,7 @@ import { leerV, guardarV } from '../vista.js';
 import { vistaAgenda } from './recogidas_agenda.js';
 import { claseAlumno, claseDe, botonCarpeta } from './recogidas_util.js';
 import { refrescarCarpeta, avisoRefresco } from './carpeta_casar.js';
+import { crearCarpetaAlumno, botonTraspaso, abrirTraspaso } from './recogidas_traspaso.js';
 
 const TIPOS = [['persona', 'La recoge otra persona'], ['sola', 'Sale solo']];
 const tipoTxt = (t) => (TIPOS.find(([k]) => k === t) || [0, t])[1];
@@ -69,6 +70,7 @@ export async function vistaSalidas({ curso, editor, alumnos, ctx = null }) {
         } }),
         h('button', { class: 'btn small', type: 'button', title: 'Imprimir la vista activa (listado, semana o mes)', onclick: () => { document.body.classList.add('imprimir-salidas'); window.onafterprint = () => document.body.classList.remove('imprimir-salidas'); window.print(); } }, '🖨 Imprimir'),
         h('button', { class: 'btn small', type: 'button', title: 'Todos los documentos firmados que se ven con los filtros, juntos en un solo PDF', onclick: () => imprimirDocs(visibles()) }, '🖨 Documentos'),
+        editor && ctx ? botonTraspaso(() => ({ tabla: 'ac_autorizaciones_salida', filas: lista.filter((x) => x.activa), curso, ctx, recargar })) : null,
         editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrir(null) }, '+ Nueva autorización') : null));
     clear(caja, cabecera, filtros, cuerpo);
     pintarCuerpo();
@@ -125,7 +127,7 @@ export async function vistaSalidas({ curso, editor, alumnos, ctx = null }) {
       if (enlace && enlace !== (r?.enlace || '') && !/^(https?:\/\/|od:)/i.test(enlace)) { toast('El enlace al documento debe empezar por https://', 'error'); return; }
       const fila = { alumno_id: al.id, curso_id: curso.id, tipo: F.tipo.value, persona: sola ? null : F.persona.value.trim(), parentesco: sola ? null : F.parentesco.value.trim() || null, telefono: sola ? null : F.tel.value.trim() || null,
         dias: checks.map((c, i) => (c.querySelector('input').checked ? i + 1 : 0)).filter(Boolean), hora: F.hora.value || null, firmada: F.firmada.checked, fecha_firma: F.ffirma.value || null, enlace: enlace || null, observaciones: F.obs.value.trim() || null };
-      try { r ? await api.upd('ac_autorizaciones_salida', r.id, fila) : await api.ins('ac_autorizaciones_salida', fila); toast('Autorización guardada'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
+      try { if (r) await api.upd('ac_autorizaciones_salida', r.id, fila); else { const n = await api.ins('ac_autorizaciones_salida', fila); crearCarpetaAlumno('ac_autorizaciones_salida', n); } toast('Autorización guardada'); d.cerrar(); recargar(); } catch (ex) { toast('No se ha guardado: ' + ex.message, 'error'); }
     });
     guardar.disabled = !editor;
     const cambiar = async (activa) => { try { await api.upd('ac_autorizaciones_salida', r.id, { activa }); toast(activa ? 'Autorización reactivada' : 'Autorización archivada'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } };
@@ -133,7 +135,8 @@ export async function vistaSalidas({ curso, editor, alumnos, ctx = null }) {
       ? h('button', { class: 'btn', type: 'button', title: 'Deja de salir en el listado y la agenda; se puede reactivar', onclick: async () => { if (await confirmar({ titulo: 'Archivar autorización', texto: `${nombreAlumno(r.alumno)} dejará de salir en el listado y en la agenda. Puedes reactivarla cuando quieras.`, ok: 'Archivar' })) await cambiar(false); } }, 'Archivar')
       : h('span', { class: 'ac-fila' }, h('button', { class: 'btn', type: 'button', onclick: () => cambiar(true) }, 'Reactivar'),
         h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmar({ titulo: 'Eliminar definitivamente', texto: nombreAlumno(r.alumno), ok: 'Eliminar', peligro: true })) { try { await api.del('ac_autorizaciones_salida', r.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } } }, 'Eliminar definitivamente'))) : h('span');
-    d.pie.append(pie, guardar);
+    d.pie.append(pie, r && editor && ctx ? h('button', { class: 'btn', type: 'button', onclick: () => { d.cerrar(); abrirTraspaso({ tabla: 'ac_autorizaciones_salida', filas: [r], curso, ctx, recargar }); } }, '⇄ Pasar a otro curso') : h('span'),
+      r && editor ? h('button', { class: 'btn', type: 'button', title: 'Crea (o encuentra) la carpeta «ID - Nombre - Level X» en OneDrive', onclick: () => crearCarpetaAlumno('ac_autorizaciones_salida', r) }, '📁 Carpeta OneDrive') : h('span'), guardar);
   }
 
   pintar();

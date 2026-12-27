@@ -1,5 +1,8 @@
 // Ordena archivos dentro de «MEH/1. Gestion Academica/0. MEH Montcada/Autorizaciones» (carpetas por alumno, renombrar DNI).
-// SOLO desde el servidor (pg_net con el secreto del Vault, cabecera x-avisos-secreto). Nunca borra nada y no sale de esa carpeta.
+// Desde el servidor (pg_net con el secreto del Vault, cabecera x-avisos-secreto) o, solo la acción carpeta_alumno, desde la app con
+// la sesión de quien edita Autorizaciones. Nunca borra nada y no sale de esa carpeta.
+//   carpeta_alumno { tabla: 'ac_recogidas'|'ac_autorizaciones_salida', id } -> { id, nombre, ruta, nueva }  (desde la app)
+//     crea «Recogidas/<2026-27>/<COLEGIO>/<TARDE|EXTRAESCOLARES>/ID - Nombre - Level X» o «Salida menores sin acompañamiento/<2026-27>/ID - …»
 // Acciones (POST JSON):
 //   carpeta { padre, nombre } -> { id, nombre, nueva }   crea la subcarpeta (o devuelve la que ya existe con ese nombre)
 //   mover   { item, padre, nombre? } -> { id, nombre }   mueve (y renombra) un archivo; si el nombre existe, OneDrive lo renombra
@@ -13,7 +16,9 @@ const GRAPH = 'https://graph.microsoft.com/v1.0';
 const SCOPE = 'Files.ReadWrite offline_access User.Read';
 const BASE = 'MEH/1. Gestion Academica/0. MEH Montcada/Autorizaciones';
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
+const ORIGENES = ['https://meh-montcada.netlify.app', 'https://prueba--meh-montcada.netlify.app', 'http://127.0.0.1:8765', 'http://localhost:8765'];
+let CORS: Record<string, string> = {};
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json', ...CORS } });
 
 let tk = '';
 async function token() {
@@ -63,10 +68,49 @@ async function moverCopiar(accion: string, item: string, padre: string, nombre?:
   return { copiado: true };
 }
 
+// ruta de carpetas (las crea si no existen) a partir de BASE
+async function asegurarRuta(partes: string[]) {
+  let actual = await (await graph(`/me/drive/root:/${BASE.split('/').map(encodeURIComponent).join('/')}?select=id,name,folder,parentReference`)).json();
+  for (const p of partes) actual = await crearCarpeta(actual.id, p);
+  return actual;
+}
+const quitarTildes = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+async function carpetaAlumno(usuario: any, tabla: string, id: string) {
+  if (!['ac_recogidas', 'ac_autorizaciones_salida'].includes(tabla) || !/^[0-9a-f-]{36}$/.test(id)) throw new Error('Petición no válida.');
+  const { data: fila } = await usuario.from(tabla).select('*').eq('id', id).maybeSingle(); // RLS: tiene que poder ver la fila
+  if (!fila) throw new Error('No se encuentra el registro.');
+  const { data: al } = await admin.from('ac_alumnos').select('num,nombre,apellidos,nivel,centro_id').eq('id', fila.alumno_id).maybeSingle();
+  const { data: cur } = await admin.from('cursos').select('nombre').eq('id', fila.curso_id).maybeSingle();
+  const { data: cen } = al?.centro_id ? await admin.from('centros').select('nombre').eq('id', al.centro_id).maybeSingle() : { data: null };
+  if (cen && quitarTildes(String(cen.nombre)).toUpperCase() !== 'MONTCADA') return { omitido: 'Este centro todavía no tiene carpeta de autorizaciones en OneDrive.' };
+  const m = String(cur?.nombre || '').match(/(20\d{2})\D(\d{2})/); if (!m) throw new Error('Curso sin año.');
+  const anio = `${m[1]}-${m[2]}`;
+  const lv = String(al?.nivel || '').replace(/^level\s*/i, '').trim();
+  const nombre = `${al?.num ?? ''} - ${`${al?.nombre || ''} ${al?.apellidos || ''}`.trim()}${lv ? ` - Level ${lv}` : ''}`.replace(/^ - /, '');
+  const partes = tabla === 'ac_autorizaciones_salida' ? ['Salida menores sin acompañamiento', anio]
+    : ['Recogidas', anio, String(fila.centro || 'SIN COLEGIO').toUpperCase(), fila.servicio === 'extraescolar' ? 'EXTRAESCOLARES' : 'TARDE'];
+  const padre = await asegurarRuta(partes);
+  const c = await crearCarpeta(padre.id, nombre);
+  return { ...c, ruta: [...partes, c.nombre].join('/') };
+}
+
 Deno.serve(async (req) => {
+  const o = req.headers.get('origin') || '';
+  CORS = { 'Access-Control-Allow-Origin': ORIGENES.includes(o) ? o : ORIGENES[0], 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', Vary: 'Origin' };
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const secreto = req.headers.get('x-avisos-secreto');
-    if (!secreto) return json({ error: 'no autorizado' }, 401);
+    if (!secreto) { // desde la app: solo carpeta_alumno, con sesión y permiso de editar Autorizaciones
+      const auth = req.headers.get('Authorization') || '';
+      const usuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: quien } = await usuario.auth.getUser();
+      if (!quien?.user) return json({ error: 'Sin sesión.' }, 401);
+      const { data: puede } = await usuario.rpc('perm_edita_todo', { p: 'ac_recogidas' });
+      if (puede !== true) return json({ error: 'No tienes permiso.' }, 403);
+      const b = await req.json().catch(() => ({}));
+      if (b.accion !== 'carpeta_alumno') return json({ error: 'Acción no reconocida.' }, 400);
+      return json(await carpetaAlumno(usuario, String(b.tabla), String(b.id)));
+    }
     const { data: vale } = await admin.rpc('avisos_comprobar_secreto', { p: secreto });
     if (!vale) return json({ error: 'no autorizado' }, 401);
     const b = await req.json().catch(() => ({}));

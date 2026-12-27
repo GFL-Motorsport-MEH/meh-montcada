@@ -331,19 +331,23 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
     const sal = sals.filter((x) => x.alumno_id === alumno.id && x.activa);
     const edita = ctx.edita('ac_recogidas');
     const SERV = { tarde: 'Recogida de tarde', extraescolar: 'Extraescolar', otro: 'Otro' };
+    const { esRecogida: esRec } = await import('./recogidas_util.js');
     const DS = ['', 'L', 'M', 'X', 'J', 'V'];
     const rehacer = () => { api.invalidar(); onCambio?.(); pintarRecogidas(el); };
     const docsRellenos = h('div');
     const apuntar = (servicio) => Object.assign(guardarBoton(`+ ${SERV[servicio]}`, async () => {
       const arch = mias.find((x) => !x.activa && x.servicio === servicio);
       try {
-        if (arch) await api.upd('ac_recogidas', arch.id, { activa: true });
-        else await api.ins('ac_recogidas', { alumno_id: alumno.id, curso_id: curso.id, servicio, centro: alumno.colegio || null, activa: true });
-        toast(`${nombreAlumno(alumno)} está en Recogidas (${SERV[servicio]}). Completa días, hora y documentos en Autorizaciones › Recogidas.`); rehacer();
+        const fila = arch ? await api.upd('ac_recogidas', arch.id, { activa: true }).then(() => ({ ...arch, activa: true }))
+          : await api.ins('ac_recogidas', { alumno_id: alumno.id, curso_id: curso.id, servicio, centro: alumno.colegio || null, activa: true });
+        const { esRecogida } = await import('./recogidas_util.js');
+        const donde = esRecogida(fila) ? 'Recogidas' : 'Extraescolares';
+        toast(`${nombreAlumno(alumno)} está en ${donde} (${SERV[servicio]}). Completa días, hora y documentos en Autorizaciones › ${donde}.`); rehacer();
+        import('./recogidas_traspaso.js').then((m) => m.crearCarpetaAlumno('ac_recogidas', fila));
       } catch (ex) { toast(ex.message, 'error'); }
     }), { className: 'btn small', title: 'Apuntar a Recogidas este curso' });
     clear(el,
-      activas.length ? activas.map((x) => h('div', { class: 'ac-fila', 'data-t': 'rec-alumno' }, pill('En Recogidas', 'ok'), h('strong', {}, SERV[x.servicio] || x.servicio),
+      activas.length ? activas.map((x) => h('div', { class: 'ac-fila', 'data-t': 'rec-alumno' }, pill(esRec(x) ? 'En Recogidas' : 'En Extraescolares', 'ok'), h('strong', {}, SERV[x.servicio] || x.servicio),
         h('span', { class: 'small' }, [x.centro, (x.dias || []).slice().sort().map((n) => DS[n]).join(' ') || 'sin días', x.hora_recogida ? String(x.hora_recogida).slice(0, 5) : null].filter(Boolean).join(' · ')),
         !x.doc_autorizacion || !x.doc_dni_padres ? pill(`falta ${[!x.doc_autorizacion && 'autorización', !x.doc_dni_padres && 'DNI'].filter(Boolean).join(' y ')}`, 'bad') : pill('documentos ✓', 'ok'),
         edita ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {

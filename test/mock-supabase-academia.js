@@ -144,6 +144,7 @@ export function createClient() {
       async invoke(fn, { body } = {}) {
         window.__mock.calls.push({ fn, body });
         const ps = db.profiles;
+        if (fn === 'onedrive-organizar' && body?.accion === 'carpeta_alumno') { (window.__carpetasAlumno = window.__carpetasAlumno || []).push(body); return { data: { id: 'x', nombre: `carpeta ${body.id}`, nueva: true }, error: null }; }
         if (fn === 'onedrive-nominas' && body?.accion === 'docs_listar') return { data: { personas: window.__carpetasTr || [] }, error: null };
         if (fn === 'onedrive') {
           if (body?.accion === 'estado') return { data: { conectado: true, cuenta: 'prueba@example.com', carpeta: 'MEH Web' }, error: null };
