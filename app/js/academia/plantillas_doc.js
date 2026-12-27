@@ -11,35 +11,43 @@ import * as api from './api.js';
 import { nombreAlumno, hhmm, DIAS_CORTO } from './kit.js';
 import { claseAlumno, claseDe } from './recogidas_util.js';
 
-export const CAMPOS_CENTRO = [['nombre_comercial', 'Nombre en los documentos'], ['razon_social', 'Razón social'], ['cif', 'CIF'], ['direccion', 'Dirección'], ['poblacion', 'Población'], ['telefono', 'Teléfono'], ['email', 'Email'], ['web', 'Web']];
+export const CAMPOS_CENTRO = [['nombre_comercial', 'Nombre en los documentos'], ['razon_social', 'Razón social'], ['cif', 'CIF'], ['direccion', 'Dirección'], ['cp', 'Código postal'], ['poblacion', 'Población'], ['telefono', 'Teléfono'], ['email', 'Email'], ['web', 'Web']];
 // huecos que entiende la plantilla (se enseñan al editarla)
 export const HUECOS = [
-  ['alumno', 'Nombre y apellidos del alumno'], ['fecha_nacimiento', 'Fecha de nacimiento'], ['colegio', 'Colegio'], ['clase', 'Curso del colegio'], ['curso', 'Curso de la academia'],
+  ['alumno', 'Nombre y apellidos del alumno'], ['fecha_nacimiento', 'Fecha de nacimiento'], ['nivel', 'Nivel en la academia (LEVEL 5)'], ['horario', 'Horario de clase'], ['colegio', 'Colegio'], ['clase', 'Curso del colegio'], ['curso', 'Curso de la academia (2026.27)'], ['curso_barra', 'Curso 2026/2027'],
   ['responsable', 'Padre / madre / tutor'], ['dni_responsable', 'DNI del responsable (siempre a mano)'], ['telefono', 'Teléfono de contacto'], ['email', 'Email de contacto'],
   ['dias', 'Días (de la recogida o de la salida)'], ['hora', 'Hora (de la recogida o de la salida)'], ['persona', 'Quién lo recoge'], ['parentesco', 'Parentesco'], ['telefono_persona', 'Teléfono de quien lo recoge'],
   ['marca_sola', 'X si sale solo'], ['marca_persona', 'X si lo recoge otra persona'], ['marca_rrss_si', 'X si autoriza imágenes'], ['marca_rrss_no', 'X si no las autoriza'],
-  ['fecha', 'Fecha de hoy'], ['centro.nombre', 'Nombre del centro'], ...CAMPOS_CENTRO.filter(([k]) => k !== 'nombre_comercial').map(([k, t]) => [`centro.${k}`, `${t} del centro`]),
+  ['fecha', 'Fecha de hoy'], ['dia', 'Día de hoy'], ['mes', 'Mes de hoy'], ['anio', 'Año de hoy'], ['centro.nombre', 'Nombre del centro'], ...CAMPOS_CENTRO.filter(([k]) => k !== 'nombre_comercial').map(([k, t]) => [`centro.${k}`, `${t} del centro`]),
 ];
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fechaLarga = (d = new Date()) => d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
 const fmtF = (s) => (s ? new Date(`${s}T00:00:00`).toLocaleDateString('es-ES') : '');
-const diasTxt = (d) => (d || []).slice().sort().map((n) => DIAS_CORTO[n]).join(', ');
+const DIAS_LARGO = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+const diasTxt = (d) => { const l = (d || []).slice().sort().map((n) => DIAS_LARGO[n]); return l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}` : l[0] || ''; };
+const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 export const centroDe = (id) => { const cs = api.centrosLista(); return cs.find((c) => c.id === id) || cs.find((c) => c.id === api.centroActual?.()) || cs.find((c) => c.principal) || cs[0] || null; };
 const nombreCentroDoc = (c) => (c?.datos?.nombre_comercial || (c?.nombre ? `My English House ${c.nombre.charAt(0)}${c.nombre.slice(1).toLowerCase()}` : 'la academia'));
 
 // datos para rellenar: alumno (con su responsable si viene), su recogida (rec) y/o su autorización de salida (sal). Sin alumno: en blanco.
-export function datosDoc({ alumno = null, rec = null, sal = null, curso = null, centro = null } = {}) {
-  const c = centro || centroDe(alumno?.centro_id);
-  const d = { fecha: fechaLarga(), 'centro.nombre': nombreCentroDoc(c), curso: curso?.nombre?.replace(/^Curso\s+/i, '') || '' };
+export function datosDoc({ alumno = null, rec = null, sal = null, curso = null, centro = null, plantilla = null, horario = '' } = {}) {
+  const c = centro || centroDe(alumno?.centro_id || plantilla?.centro_id);
+  const cur = curso;
+  const nomCurso = (cur?.nombre || cur || '').toString().replace(/^Curso\s+/i, '');
+  const y = nomCurso.match(/(20\d{2})\D(\d{2,4})/);
+  const hoy = new Date();
+  const d = { fecha: fechaLarga(hoy), dia: String(hoy.getDate()), mes: MESES_L[hoy.getMonth()], anio: String(hoy.getFullYear()), 'centro.nombre': nombreCentroDoc(c), curso: nomCurso,
+    curso_barra: y ? `${y[1]}/${y[2].length === 2 ? y[1].slice(0, 2) + y[2] : y[2]}` : '', colegio: plantilla?.colegio || '' };
+  if (!alumno) { d.dia = ''; d.mes = ''; d.anio = ''; d.fecha = ''; } // en blanco: la fecha se escribe a mano
   for (const [k] of CAMPOS_CENTRO) if (k !== 'nombre_comercial') d[`centro.${k}`] = c?.datos?.[k] || '';
   if (!d['centro.razon_social']) d['centro.razon_social'] = d['centro.nombre'];
   if (!alumno) return { ...d, _blanco: true };
   const r = alumno.responsable || {};
   Object.assign(d, {
-    alumno: `${alumno.nombre || ''} ${alumno.apellidos || ''}`.trim() || nombreAlumno(alumno), fecha_nacimiento: fmtF(alumno.fecha_nacimiento),
-    colegio: rec?.centro || alumno.colegio || '', clase: claseDe(rec?.observaciones) || (curso ? claseAlumno('', alumno, curso.nombre).texto : ''),
+    alumno: `${alumno.nombre || ''} ${alumno.apellidos || ''}`.trim() || nombreAlumno(alumno), fecha_nacimiento: fmtF(alumno.fecha_nacimiento), nivel: String(alumno.nivel || '').toUpperCase(), horario,
+    colegio: rec?.centro || plantilla?.colegio || alumno.colegio || '', clase: claseDe(rec?.observaciones) || (curso ? claseAlumno('', alumno, curso.nombre).texto : ''),
     responsable: `${r.nombre || ''} ${r.apellidos || ''}`.trim(), telefono: r.telefono || '', email: r.email || '',
     marca_rrss_si: alumno.autoriza_rrss === true ? 'X' : '', marca_rrss_no: alumno.autoriza_rrss === false ? 'X' : '',
   });
@@ -52,35 +60,35 @@ export function datosDoc({ alumno = null, rec = null, sal = null, curso = null, 
 // HTML del documento (una página A4)
 export function htmlDoc(p, datos) {
   const valor = (k) => { const v = datos[k.trim()]; return v ? `<b>${esc(v)}</b>` : `<span class="hueco${/^marca_/.test(k.trim()) ? ' marca' : ''}"></span>`; };
-  const linea = (t) => esc(t).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => valor(k));
+  const linea = (t) => esc(t).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => valor(k)).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>');
   const cuerpo = String(p.texto || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
     let m;
     if ((m = l.match(/^#\s+(.*)/))) return `<h1>${linea(m[1])}</h1>`;
     if ((m = l.match(/^>\s?(.*)/))) return `<p class="nota">${linea(m[1])}</p>`;
-    if ((m = l.match(/^@firma\s*(.*)/i))) return `<div class="firma"><div class="caja"></div><div>${linea(m[1] || 'Firma')}</div></div>`;
+    if ((m = l.match(/^@firma\s*(.*)/i))) return `<div class="firma"><div>${linea(m[1] || 'Firma')}</div><div class="caja"></div></div>`;
     if ((m = l.match(/^\[(.*?)\]\s*(.*)/))) { const x = m[1].replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => datos[k.trim()] || ''); return `<p class="casilla"><span class="box">${esc(x.trim())}</span> ${linea(m[2])}</p>`; }
     return `<p>${linea(l)}</p>`;
   }).join('\n');
-  const pie = [datos['centro.razon_social'], datos['centro.cif'] && `CIF ${datos['centro.cif']}`, datos['centro.direccion'], datos['centro.poblacion'], datos['centro.telefono'], datos['centro.email'], datos['centro.web']].filter(Boolean).map(esc).join(' · ');
+  const pie = [datos['centro.razon_social'], datos['centro.cif'] && `CIF: ${datos['centro.cif']}`, datos['centro.telefono'] && `TLF: ${datos['centro.telefono']}`, datos['centro.email']].filter(Boolean).map(esc).join('<br>');
+  const logo = esc(datos['centro.logo'] || `${location.origin}/logo.png`);
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(p.titulo)}${datos.alumno ? ' · ' + esc(datos.alumno) : ''}</title><style>
-    @page { size: A4 portrait; margin: 18mm 18mm 16mm; }
-    body { font: 12pt/1.55 Georgia, 'Times New Roman', serif; color: #111; margin: 0; }
-    header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #222; padding-bottom: 6px; margin-bottom: 18px; }
-    header strong { font: 700 15pt/1.2 Arial, sans-serif; letter-spacing: .02em; } header span { font: 9pt Arial, sans-serif; color: #444; text-align: right; }
-    h1 { font: 700 14pt/1.3 Arial, sans-serif; text-align: center; margin: 6px 0 18px; text-transform: uppercase; }
-    p { margin: 0 0 12px; text-align: justify; } p.nota { font-size: 10pt; color: #333; font-style: italic; }
-    .hueco { display: inline-block; min-width: 150px; border-bottom: 1px solid #000; height: 1em; vertical-align: -2px; } .hueco.marca { min-width: 0; border: 0; }
-    .casilla { display: flex; gap: 10px; align-items: flex-start; } .box { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid #000; font: 700 11pt Arial; margin-top: 3px; }
-    .firma { margin-top: 34px; width: 60%; font-size: 10pt; } .firma .caja { height: 70px; border-bottom: 1px solid #000; margin-bottom: 4px; }
-    footer { position: fixed; bottom: 0; left: 0; right: 0; font: 8pt Arial, sans-serif; color: #555; text-align: center; border-top: 1px solid #bbb; padding-top: 4px; }
-  </style></head><body><header><strong>${esc(datos['centro.nombre'])}</strong><span>${esc([datos['centro.direccion'], datos['centro.poblacion']].filter(Boolean).join(', '))}<br>${esc([datos['centro.telefono'], datos['centro.email']].filter(Boolean).join(' · '))}</span></header>
+    @page { size: A4 portrait; margin: 14mm 20mm 12mm; }
+    body { font: 11.5pt/1.7 Arial, Helvetica, sans-serif; color: #111; margin: 0; }
+    .logo { display: block; margin: 0 auto 10px; width: 34mm; height: auto; }
+    h1 { font: 700 15pt/1.3 Arial, sans-serif; text-align: center; margin: 4px 12mm 26px; text-transform: uppercase; }
+    p { margin: 0 0 14px; text-align: justify; } p.nota { font-size: 10pt; color: #333; font-style: italic; }
+    .hueco { display: inline-block; min-width: 170px; border-bottom: 1px solid #000; height: 1em; vertical-align: -2px; } .hueco.marca { min-width: 0; border: 0; }
+    .casilla { display: flex; gap: 10px; align-items: flex-start; } .box { flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1.5px solid #000; font: 700 10pt Arial; margin-top: 4px; }
+    .firma { margin-top: 22px; } .firma .caja { box-sizing: border-box; height: 32mm; border: 1px solid #000; margin-top: 10px; }
+    footer { position: fixed; bottom: 0; left: 0; right: 0; font: 700 7.5pt/1.4 Arial, sans-serif; text-align: center; }
+  </style></head><body><img class="logo" src="${logo}" alt="">
   ${cuerpo}${pie ? `<footer>${pie}</footer>` : ''}</body></html>`;
 }
 
 // imprime una o varias (alumnos) en un solo trabajo de impresión: cada documento en su página
 export function imprimirPlantilla(p, contextos = [null]) {
   if (!p?.texto) { toast('Este documento base no tiene texto para rellenar: imprime el original.', 'error'); return; }
-  const lista = (contextos.length ? contextos : [null]).map((cx) => htmlDoc(p, datosDoc(cx || {})));
+  const lista = (contextos.length ? contextos : [null]).map((cx) => htmlDoc(p, datosDoc({ ...(cx || {}), plantilla: p })));
   const partes = lista.map((x) => x.match(/<body>([\s\S]*)<\/body>/)[1]);
   const html = lista[0].replace(/<body>[\s\S]*<\/body>/, `<body>${partes.map((b, i) => `<section style="${i ? 'break-before:page;' : ''}">${b}</section>`).join('')}</body>`);
   window.__ultimaPlantilla = { titulo: p.titulo, html, n: lista.length }; // para los tests

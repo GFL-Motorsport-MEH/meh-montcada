@@ -1571,9 +1571,10 @@ try:
         check(page.locator(".ac-rag").count() == 1, "autorizaciones de salida en formato agenda")
         page.locator("main .seg-btn", has_text="Listado").last.click(); page.wait_for_timeout(300)
         # 🔄 Refrescar carpeta: los archivos «Nombre Apellido.pdf» de la carpeta del curso se enlazan con la autorización de su alumno
-        page.evaluate("""() => { window.__mock.db.ac_enlaces_carpeta.push({ clave: 'salidas', url: 'https://1drv.ms/f/c/x/abc' });
-          window.__carpetas = { salidas: [{ id: 'f-alba', nombre: 'Alba Bueno.pdf', ruta: '2026-27' }, { id: 'f-alba-vieja', nombre: 'ALBA BUENO FOZ.pdf', ruta: '2025-26' }, { id: 'f-otro', nombre: 'Persona Desconocida.pdf', ruta: '2026-27' }] };
-          return import('/js/academia/api.js').then((m) => m.invalidar()); }""")
+        page.evaluate("""async () => { const m = await import('/js/academia/api.js'); const k = m.claveCarpeta('salidas'); // cada centro con su carpeta («salidas--montcada»)
+          window.__mock.db.ac_enlaces_carpeta.push({ clave: k, url: 'https://1drv.ms/f/c/x/abc' });
+          window.__carpetas = { [k]: [{ id: 'f-alba', nombre: 'Alba Bueno.pdf', ruta: '2026-27' }, { id: 'f-alba-vieja', nombre: 'ALBA BUENO FOZ.pdf', ruta: '2025-26' }, { id: 'f-otro', nombre: 'Persona Desconocida.pdf', ruta: '2026-27' }] };
+          return m.invalidar(); }""")
         ir(page, "ac_recogidas"); page.locator(".subtabs .subtab", has_text="Salida menores").click(); page.wait_for_timeout(700)
         page.get_by_role("button", name="🔄 Refrescar carpeta").click(); page.wait_for_timeout(800)
         dlg = page.locator(".dialog").last.inner_text()
@@ -1602,6 +1603,11 @@ try:
         page.locator(".drawer [data-t=plantilla]").first.get_by_role("button", name="🖨 Original").click()
         page.wait_for_function("() => window.__ultimoPdfImpreso", timeout=8000)
         check(True, "Documentos base: imprimir el archivo original")
+        r = page.evaluate("""async () => { const m = await import('/js/academia/api.js'); const ex = await import('/js/academia/recogidas_extra.js'); const antes = m.centrosLista(); const act = m.centroActual();
+          m.setCentro('alc', 'mon', [{ id: 'mon', nombre: 'MONTCADA', principal: true }, { id: 'alc', nombre: 'ALCANTARILLA' }]);
+          const k = m.claveCarpeta('salidas'); const enl = await m.enlacesCarpeta(); const caja = await ex.vistaExtraescolares({ recs: [], curso: { nombre: 'Curso 2026.27' }, editor: true, abrir() {}, docs() { return ''; } });
+          const txt = caja.textContent; m.setCentro(act || '', null, antes); await m.invalidar(); return { k, salidas: enl.get('salidas') || null, mas: txt.includes('Mas Rampinyo') }; }""")
+        check(r["k"] == "salidas--alcantarilla" and r["salidas"] is None and not r["mas"], f"Alcantarilla: sin los colegios de Montcada en Extraescolares y con su propia carpeta de salidas ({r})")
         page.get_by_role("button", name="+ Nuevo documento base").click(); page.wait_for_timeout(300)
         page.locator(".drawer input[placeholder^='Título']").fill("Autorización de excursión")
         page.locator(".drawer input[type=file]").last.set_input_files({"name": "excursion.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 x"})

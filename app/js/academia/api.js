@@ -1,7 +1,7 @@
 // Acceso a datos del módulo Academia (tablas ac_*). Una pequeña caché de 60 s evita repetir consultas al cambiar de pestaña;
 // cualquier escritura la vacía entera.
 import { supabase, traducirError } from '../db.js';
-import { limpiarNombres } from '../ui.js';
+import { limpiarNombres, normalizar } from '../ui.js';
 import * as od from '../onedrive.js';
 import { registrarPersonas } from '../personas.js';
 
@@ -221,8 +221,11 @@ export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(aw
 export const plantillas = () => memo('plantillas', async () => chk(await supabase.from('ac_plantillas').select('*').eq('activa', true).order('orden').order('titulo')));
 export const autorizacionesSalida = (curso) => memo('asal' + curso, async () => delCentro(await all('ac_autorizaciones_salida', '*, alumno:ac_alumnos(id,apellidos,nombre,colegio,nivel,fecha_nacimiento)', (q) => q.eq('curso_id', curso))));
 // enlaces a carpetas de OneDrive (clave → url): extraescolares por centro y autorizaciones de salida
-export const enlacesCarpeta = () => memo('enlcarp', async () => new Map(chk(await supabase.from('ac_enlaces_carpeta').select('clave,url')).map((x) => [x.clave, x.url])));
-export async function guardarEnlaceCarpeta(clave, url) { chk(await supabase.from('ac_enlaces_carpeta').upsert({ clave, url: url || null }, { onConflict: 'clave' })); invalidarTabla('ac_enlaces_carpeta'); }
+// cada centro tiene sus carpetas: la clave se guarda como «salidas--montcada», «extra_fedac--alcantarilla»… («Todos los centros» = el principal)
+export const centroCarpetas = () => { const c = listaCentros.find((x) => x.id === centroActivo) || listaCentros.find((x) => x.principal) || listaCentros[0]; return normalizar(c?.nombre || 'montcada').replace(/[^a-z0-9]+/g, '_'); };
+export const claveCarpeta = (clave) => `${clave}--${centroCarpetas()}`;
+export const enlacesCarpeta = () => memo('enlcarp' + centroCarpetas(), async () => { const suf = `--${centroCarpetas()}`; return new Map(chk(await supabase.from('ac_enlaces_carpeta').select('clave,url')).filter((x) => x.clave.endsWith(suf)).map((x) => [x.clave.slice(0, -suf.length), x.url])); });
+export async function guardarEnlaceCarpeta(clave, url) { chk(await supabase.from('ac_enlaces_carpeta').upsert({ clave: claveCarpeta(clave), url: url || null }, { onConflict: 'clave' })); invalidarTabla('ac_enlaces_carpeta'); }
 export const recogidasPagos = (curso) => memo('rpag' + curso, async () => delCentro(await all('ac_recogidas_pagos', '*, alumno:ac_alumnos(id,apellidos,nombre)', (q) => q.eq('curso_id', curso))));
 export const autorizados = () => memo('autorizados', async () => (await delCentro(await all('ac_autorizados'))).sort((a, b) => a.orden - b.orden));
 export const autorizadosPriv = (ids) => (ids?.length ? supabase.from('ac_autorizados_priv').select('*').in('autorizado_id', ids).then(chk) : Promise.resolve([]));

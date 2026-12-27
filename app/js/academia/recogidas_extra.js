@@ -6,7 +6,8 @@ import { hhmm, DIAS_CORTO } from './kit.js';
 import { claseAlumno, conClase, botonCarpeta } from './recogidas_util.js';
 import { refrescarCarpeta, avisoRefresco } from './carpeta_casar.js';
 
-const CENTROS_FIJOS = ['Mas Rampinyo', 'Elvira Cuyas', 'Fedac'];
+// colegios donde damos extraescolares, por centro de la academia (los demás salen solos en cuanto tienen alumnos)
+const CENTROS_FIJOS = { montcada: ['Mas Rampinyo', 'Elvira Cuyas', 'Fedac'] };
 const slug = (c) => normalizar(c).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const esMas = (c) => normalizar(c) === 'mas rampinyo';
 const nomCompleto = (a) => `${a?.nombre || ''} ${a?.apellidos || ''}`.trim();
@@ -16,7 +17,7 @@ const diasTxt = (dias) => (dias || []).slice().sort().map((d) => DIAS_CORTO[d]).
 export async function vistaExtraescolares({ recs, curso, editor, abrir, docs, filtro = () => true }) {
   const enlaces = await api.enlacesCarpeta();
   const extras = recs.filter((r) => r.activa && r.servicio === 'extraescolar' && r.alumno && filtro(r));
-  const centros = [...CENTROS_FIJOS];
+  const centros = [...(CENTROS_FIJOS[api.centroCarpetas()] || [])];
   for (const r of extras) if (r.centro && !centros.some((c) => normalizar(c) === normalizar(r.centro))) centros.push(r.centro);
   const caja = h('div', { class: 'ac-extra' });
 

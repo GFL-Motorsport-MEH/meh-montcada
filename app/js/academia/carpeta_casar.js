@@ -44,7 +44,7 @@ export const ordenArchivos = (a, b) => /\s\d+\.\w+$/.test(a.nombre) - /\s\d+\.\w
 // filas: [{ fila, alumno }]; guardar(fila, 'od:<id>') la actualiza. Devuelve el resumen para enseñarlo.
 export async function refrescarCarpeta({ clave, cursoNombre, filas, tieneDoc, guardar, alumnosTodos = [] }) {
   const od = await import('../onedrive.js');
-  const { archivos } = await od.listarCarpetaEnlace(clave);
+  const { archivos } = await od.listarCarpetaEnlace((await import('./api.js')).claveCarpeta(clave));
   const { delCurso, otros } = archivosDelCurso(archivos.filter((a) => !/^~\$/.test(a.nombre)), cursoNombre);
   const ids = new Set(archivos.map((a) => 'od:' + a.id));
   const candidatos = filas.map((x) => x.alumno).filter(Boolean);
