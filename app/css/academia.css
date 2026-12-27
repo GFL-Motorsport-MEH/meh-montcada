@@ -1499,3 +1499,16 @@ td.ac-cuota-cambio input { text-decoration: underline #d6291f 2px; text-underlin
   /* Salida menores: solo la vista activa */
   body.imprimir-salidas main .filters, body.imprimir-salidas main .ac-fila input[type=search], body.imprimir-salidas main .ac-fila select, body.imprimir-salidas main label.check, body.imprimir-salidas main .segmented, body.imprimir-salidas .section-head .section-actions { display: none !important; }
 }
+/* Mejoras software › Registro de cambios */
+.ac-mej-logbtn { margin-left: auto; }
+.ac-log { display: flex; flex-direction: column; gap: 10px; }
+.ac-log-dia h3 { margin: 0 0 6px; }
+.ac-log-l { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-top: 1px solid var(--border, #eee); }
+.ac-log-l:first-of-type { border-top: 0; }
+.ac-log-tag { flex: 0 0 auto; min-width: 84px; font-size: 11px; font-weight: 600; color: #8a4508; background: #fdf1e6; border-radius: 10px; padding: 1px 8px; text-align: center; }
+.ac-log-txt { flex: 1; min-width: 0; }
+input.ac-log-txt { border: 1px solid transparent; background: transparent; padding: 2px 6px; font: inherit; }
+input.ac-log-txt:hover, input.ac-log-txt:focus { border-color: var(--border, #ccc); background: #fff; }
+.ac-log-nuevo { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 8px; align-items: center; margin-bottom: 8px; padding: 10px 12px; }
+.ac-log-nuevo > * { width: auto; min-width: 0; }
+@media (max-width: 800px) { .ac-log-nuevo { grid-template-columns: 1fr 1fr; } .ac-log-nuevo > input[type=text] { grid-column: 1 / -1; } }
