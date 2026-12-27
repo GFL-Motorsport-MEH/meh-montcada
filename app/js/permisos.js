@@ -3,58 +3,58 @@
 // mismos permisos en sus políticas de seguridad: aquí solo se decide qué pestañas y botones se enseñan.
 //
 // tipo del permiso (qué niveles se pueden elegir):
-//   'propio' -> sin acceso · ver lo suyo · editar lo suyo · ver todo · editar todo   («lo suyo» = lo asignado a su ficha de profesora)
+//   'propio' -> sin acceso · ver asignados · editar asignados · ver todo · editar todo   (asignados = lo asignado a su ficha de profesora)
 //   'todo'   -> sin acceso · ver · editar
 //   'ver'    -> sin acceso · ver
 //   'si'     -> no · sí
 export const GRUPOS_PERMISOS = [
-  { grupo: 'Academia', items: [
-    { k: 'ac_resumen', t: 'Resumen', tipo: 'ver' },
-    { k: 'ac_alumnos', t: 'Alumnos (fichas e importar)', tipo: 'todo' },
-    { k: 'ac_pagos', t: 'Pagos (cuotas, DNI e IBAN de las familias)', tipo: 'todo', dinero: true },
-    { k: 'ac_remesas', t: 'Remesas', tipo: 'todo', dinero: true },
-    { k: 'ac_seguimiento', t: 'Seguimiento (captación y anotaciones de alumnos)', tipo: 'propio' },
-    { k: 'ac_tutorias', t: 'Tutorías', tipo: 'propio' },
-    { k: 'ac_bajas', t: 'Bajas', tipo: 'todo' },
-    { k: 'ac_grupos', t: 'Grupos (y sus alumnos)', tipo: 'propio' },
-    { k: 'ac_calendario', t: 'Horarios (franjas, parrilla, profesoras y aulas) y Calendario anual', tipo: 'propio' },
-    { k: 'ac_recogidas', t: 'Autorizaciones', tipo: 'todo' },
-    { k: 'ac_tareas', t: 'Agenda y tareas («lo suyo» = las asignadas a la persona, las que creó y las de quien le hayan dado permiso en Agenda › Quién ve qué; las de dinero solo con permiso de Pagos). La reunión de Profesoras la ve cualquiera con acceso', tipo: 'propio' },
-    { k: 'ac_reuniones', t: 'Reuniones de Coordinación y otras (en la Agenda)', tipo: 'todo' },
-    { k: 'ac_biblioteca', t: 'Stocks (biblioteca, mascotas y merchandising)', tipo: 'todo' },
-    { k: 'ac_documentos', t: 'Protocolos (leer; editar = crear y modificar protocolos y fichas)', tipo: 'todo' },
-    { k: 'ac_fichas', t: 'Fichas rellenables de los protocolos («lo suyo» = las que rellenó la persona; «todo» = las de todos, incluidas las confidenciales)', tipo: 'propio' },
-    { k: 'ac_programaciones', t: 'Programaciones y recursos (carpetas de OneDrive: ver, descargar y subir archivos; editar = crear carpetas)', tipo: 'todo' },
-    { k: 'ac_formularios', t: 'Formularios (respuestas de las familias y su procesado)', tipo: 'todo' },
+  { grupo: 'Academia', icono: '🎓', items: [
+    { k: 'ac_resumen', n: 'Resumen', t: 'Resumen', tipo: 'ver' },
+    { k: 'ac_alumnos', n: 'Alumnos', t: 'Alumnos — Fichas de alumnos e importación', tipo: 'todo' },
+    { k: 'ac_pagos', n: 'Pagos', t: 'Pagos — Cuotas, DNI e IBAN de las familias', tipo: 'todo', dinero: true },
+    { k: 'ac_remesas', n: 'Remesas', t: 'Remesas', tipo: 'todo', dinero: true },
+    { k: 'ac_seguimiento', n: 'Seguimiento', t: 'Seguimiento — Captación y anotaciones de alumnos', tipo: 'propio' },
+    { k: 'ac_tutorias', n: 'Tutorías', t: 'Tutorías', tipo: 'propio' },
+    { k: 'ac_bajas', n: 'Bajas', t: 'Bajas', tipo: 'todo' },
+    { k: 'ac_grupos', n: 'Grupos', t: 'Grupos — Grupos y sus alumnos', tipo: 'propio' },
+    { k: 'ac_calendario', n: 'Horarios y calendario', t: 'Horarios y calendario — Franjas, parrilla, profesoras, aulas y calendario anual', tipo: 'propio' },
+    { k: 'ac_recogidas', n: 'Autorizaciones', t: 'Autorizaciones — Recogidas (con sus pagos y documentos), extraescolares y salidas', tipo: 'todo' },
+    { k: 'ac_tareas', n: 'Agenda y tareas', t: 'Agenda y tareas — Asignadas: las suyas, las que creó y las de quien se lo permita en «Agenda: quién ve las tareas de quién». Las de dinero, solo con permiso de Pagos. La reunión de Profesoras la ve cualquiera con acceso a la Agenda.', tipo: 'propio' },
+    { k: 'ac_reuniones', n: 'Reuniones', t: 'Reuniones — Reuniones de Coordinación y otras, en la Agenda', tipo: 'todo' },
+    { k: 'ac_biblioteca', n: 'Stocks', t: 'Stocks — Biblioteca, mascotas y merchandising', tipo: 'todo' },
+    { k: 'ac_documentos', n: 'Protocolos', t: 'Protocolos — Ver: leerlos · Editar: crear y modificar protocolos y fichas', tipo: 'todo' },
+    { k: 'ac_fichas', n: 'Fichas de protocolos', t: 'Fichas de protocolos — Asignadas: las que rellenó la persona · Todo: las de todos, también las confidenciales', tipo: 'propio' },
+    { k: 'ac_programaciones', n: 'Programaciones', t: 'Programaciones — Carpetas de OneDrive: ver, descargar y subir · Editar: crear carpetas', tipo: 'todo' },
+    { k: 'ac_formularios', n: 'Formularios', t: 'Formularios — Respuestas de las familias y su procesado', tipo: 'todo' },
   ] },
-  { grupo: 'Teachers (portal de las profesoras y el equipo)', items: [
-    { k: 'ac_portal', t: 'Documentos (nóminas, contratos y certificados: «lo suyo» = los suyos; «todo» = los de todos)', tipo: 'propio', dinero: true },
-    { k: 'tr_contrato', t: 'Contrato, horario y fichaje («lo suyo» = fichar y ver lo suyo; «todo» = ver y corregir los de todos)', tipo: 'propio' },
-    { k: 'tr_horas', t: 'Bolsa de horas', tipo: 'propio' },
+  { grupo: 'Teachers', icono: '👩‍🏫', items: [
+    { k: 'ac_portal', n: 'Documentos del equipo', t: 'Documentos del equipo — Nóminas, contratos y certificados · Asignados: los suyos · Todo: los de todos', tipo: 'propio', dinero: true },
+    { k: 'tr_contrato', n: 'Contrato y fichaje', t: 'Contrato y fichaje — Asignados: fichar y ver los suyos · Todo: ver y corregir los de todos', tipo: 'propio' },
+    { k: 'tr_horas', n: 'Bolsa de horas', t: 'Bolsa de horas', tipo: 'propio' },
   ] },
-  { grupo: 'Alumnos (ficha y portal de familias)', items: [
-    { k: 'al_ficha', t: 'Ficha del alumno (vista completa: «lo suyo» = sus alumnos, los de sus grupos y tutorías)', tipo: 'propio' },
-    { k: 'al_notas', t: 'Notas (evaluaciones)', tipo: 'propio' },
-    { k: 'al_tareas', t: 'Tareas extra y material didáctico', tipo: 'propio' },
-    { k: 'al_informes', t: 'Informes y notas de las profesoras', tipo: 'propio' },
-    { k: 'al_comunicaciones', t: 'Comunicaciones con las familias', tipo: 'propio' },
-    { k: 'al_documentos', t: 'Documentación de las familias (DNI, autorizaciones…)', tipo: 'propio' },
-    { k: 'al_actividades', t: 'Actividades y apuntados', tipo: 'todo' },
-    { k: 'al_studyclub', t: 'Study Club (sesiones, apuntados y asistencia; la profesora de una sesión puede editar su temario y asistencia)', tipo: 'todo' },
-    { k: 'al_teens', t: 'TEENS Championship (clasificación de los test de inglés)', tipo: 'todo' },
-    { k: 'al_business', t: 'Business (alumnos de empresa: informe de progreso, pruebas y asistencia FUNDAE)', tipo: 'propio' },
+  { grupo: 'Alumnos y familias', icono: '🧒', items: [
+    { k: 'al_ficha', n: 'Ficha del alumno', t: 'Ficha del alumno — Vista completa · Asignados: sus alumnos, los de sus grupos y tutorías', tipo: 'propio' },
+    { k: 'al_notas', n: 'Notas', t: 'Notas — Evaluaciones', tipo: 'propio' },
+    { k: 'al_tareas', n: 'Tareas extra', t: 'Tareas extra — Tareas extra y material didáctico', tipo: 'propio' },
+    { k: 'al_informes', n: 'Informes', t: 'Informes — Informes y notas de las profesoras', tipo: 'propio' },
+    { k: 'al_comunicaciones', n: 'Comunicaciones', t: 'Comunicaciones — Con las familias', tipo: 'propio' },
+    { k: 'al_documentos', n: 'Documentación familias', t: 'Documentación familias — DNI, autorizaciones…', tipo: 'propio' },
+    { k: 'al_actividades', n: 'Actividades', t: 'Actividades — Actividades y apuntados', tipo: 'todo' },
+    { k: 'al_studyclub', n: 'Study Club', t: 'Study Club — Sesiones, apuntados y asistencia; la profesora de una sesión puede editar su temario y asistencia', tipo: 'todo' },
+    { k: 'al_teens', n: 'TEENS Championship', t: 'TEENS Championship — Clasificación de los test de inglés', tipo: 'todo' },
+    { k: 'al_business', n: 'Business', t: 'Business — Alumnos de empresa: informe de progreso, pruebas y asistencia FUNDAE', tipo: 'propio' },
   ] },
-  { grupo: 'Facturación y contabilidad', items: [
-    { k: 'fact', t: 'Contabilidad: Panel, Gastos, Ingresos, Balance, Facturación, Control y Listados y datos', tipo: 'todo', dinero: true },
-    { k: 'escaner', t: 'Escáner de gastos (solo añade gastos, que quedan pendientes de revisar)', tipo: 'si' },
+  { grupo: 'Contabilidad', icono: '💶', items: [
+    { k: 'fact', n: 'Contabilidad', t: 'Contabilidad — Panel, Gastos, Ingresos, Balance, Facturación, Control y Listados', tipo: 'todo', dinero: true },
+    { k: 'escaner', n: 'Escáner de gastos', t: 'Escáner de gastos — Solo añade gastos, que quedan pendientes de revisar', tipo: 'si' },
   ] },
 ];
 export const TODOS_PERMISOS = GRUPOS_PERMISOS.flatMap((g) => g.items);
 export const PERMISO = Object.fromEntries(TODOS_PERMISOS.map((p) => [p.k, p]));
 
-// valor de cada celda de la matriz: '' = sin acceso, 'propio:0' = ver lo suyo, 'propio:1' = editar lo suyo, 'todo:0' = ver todo, 'todo:1' = editar todo
+// valor de cada celda de la matriz: '' = sin acceso, 'propio:0' = ver asignados, 'propio:1' = editar asignados, 'todo:0' = ver todo, 'todo:1' = editar todo
 export const OPCIONES = {
-  propio: [['', 'Sin acceso'], ['propio:0', 'Ver lo suyo'], ['propio:1', 'Editar lo suyo'], ['todo:0', 'Ver todo'], ['todo:1', 'Editar todo']],
+  propio: [['', 'Sin acceso'], ['propio:0', 'Ver asignados'], ['propio:1', 'Editar asignados'], ['todo:0', 'Ver todo'], ['todo:1', 'Editar todo']],
   todo: [['', 'Sin acceso'], ['todo:0', 'Ver'], ['todo:1', 'Editar']],
   ver: [['', 'Sin acceso'], ['todo:0', 'Ver']],
   si: [['', 'No'], ['todo:1', 'Sí']],
