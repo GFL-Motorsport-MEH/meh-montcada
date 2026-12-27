@@ -130,9 +130,7 @@ try:
         cel.click(); page.wait_for_timeout(500)
         dr = page.locator(".drawer").last
         txt = dr.locator(".ac-tall-alerg").inner_text()
-        check("Lucía Prueba (Gluten)" in txt and "Pau" not in txt and dr.locator(".ac-tall-receta").count() == 1, "ficha de Cooking: alergias de los alumnos de ese día (sin «No tiene») y receta")
-        dr.locator(".ac-tall-receta").fill("Ingredientes:\n- 2 huevos"); dr.locator(".ac-tall-receta").dispatch_event("change"); page.wait_for_timeout(400)
-        check(any(f.get("receta") == "Ingredientes:\n- 2 huevos" and f["taller"] == "cooking" for f in db(page, "ac_taller_fichas")), "la receta se guarda")
+        check("Lucía Prueba (Gluten)" in txt and "Pau" not in txt and dr.locator(".ac-tall-receta").count() == 0 and dr.locator(".ac-tall-pack").count() == 0, "ficha de Cooking: alergias de los alumnos de ese día (sin «No tiene»), sin receta y sin pack")
         dr.get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(400)
         lunC = _dt.date.fromisoformat(coc["fecha"]) - _dt.timedelta(days=_dt.date.fromisoformat(coc["fecha"]).weekday())
         page.locator("button[data-g='reunion']").click(); page.wait_for_timeout(400)
@@ -142,6 +140,14 @@ try:
         page.locator("button[data-g='reunion']").click(); page.wait_for_timeout(400)
         page.locator(".ac-tall-reunion input[type=date]").fill(lun.isoformat()); page.locator(".ac-tall-reunion input[type=date]").dispatch_event("change"); page.wait_for_timeout(500)
         check(page.locator(".ac-tall-grupo").count() == 10 and "Cartulinas" in page.locator(".ac-tall-compra").inner_text(), "semana: los talleres de la semana elegida con su ficha y la lista de la compra")
+        check(page.locator(".ac-tall-nivel").count() >= 1 and page.locator(".ac-comp-taller").count() >= 1, "semana: talleres por nivel y lista de la compra por taller")
+        lin = page.locator(".ac-comp-taller", has_text="Cartulinas").first
+        lin.locator("input.ac-comp-n").fill("3"); lin.locator("input.ac-comp-n").dispatch_event("change"); page.wait_for_timeout(300)
+        fila = page.locator(".ac-comp-sug tr", has_text="Cartulinas").first
+        check(fila.locator("input.ac-comp-cant").input_value() == "30", "lista sugerida: cantidad de 1 grupo × grupos (10 × 3)")
+        fila.locator("input.ac-comp-cant").fill("32"); fila.locator("input.ac-comp-cant").dispatch_event("change"); page.wait_for_timeout(200)
+        page.locator("input[aria-label='Añadir a la lista sugerida']").fill("Pilas AA"); page.get_by_role("button", name="Añadir", exact=True).last.click(); page.wait_for_timeout(300)
+        check("Pilas AA" in page.locator(".ac-comp-sug").inner_text() and page.locator(".ac-comp-sug tr", has_text="Cartulinas").first.locator("input.ac-comp-cant").input_value() == "32", "la lista sugerida se puede cambiar y se recuerda")
         page.screenshot(path=str(SHOTS / "ac_talleres_reunion.png"), full_page=True)
         # listado de todos los talleres (sin días): filtros y ficha
         page.locator("button[data-g='listado']").click(); page.wait_for_timeout(400)
@@ -170,6 +176,12 @@ try:
         dr.locator("select").first.select_option("1"); dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(400)
         cfg = db(page, "ac_talleres_config")[0]["config"]["dias"]
         check(cfg["viernes"] == 1 and any(e["nombre"] == "Fedac" and e["dia"] == "1" for e in cfg["extra"]) and any(e["nombre"] == "Mas Rampinyó" and e["dia"] == "normal" for e in cfg["extra"]), "días de taller: viernes y extraescolares configurables")
+        # imprimir todo: todos los calendarios, la parrilla y los talleres de la semana, una hoja por vista
+        page.evaluate("() => { window.print = () => {}; }")
+        page.get_by_role("button", name="🖨 Imprimir todo").click(); page.wait_for_timeout(600)
+        check(page.locator(".ac-imp-todo .ac-imp-hoja").count() == 9 and page.locator(".ac-imp-todo .ac-par-tabla").count() == 1, "imprimir todo prepara 9 hojas (todos, L1–L5, Elvira, parrilla y talleres)")
+        page.evaluate("() => window.dispatchEvent(new Event('afterprint'))"); page.wait_for_timeout(200)
+        check(page.locator(".ac-imp-todo").count() == 0, "y al terminar de imprimir lo quita")
         # cosas a revisar
         page.get_by_role("button", name=re.compile("Cosas a revisar")).click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last

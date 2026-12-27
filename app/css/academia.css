@@ -1545,3 +1545,47 @@ input.ac-log-txt:hover, input.ac-log-txt:focus { border-color: var(--border, #cc
 .ac-lis-filtros { flex-wrap: wrap; }
 .ac-lis-filtros select { width: auto; min-width: 150px; }
 .ac-lis-filtros input[type=search] { flex: 1; min-width: 200px; max-width: 360px; width: auto; }
+/* Talleres: barra de arriba (botones a la derecha) */
+.ac-tall-derecha { margin-left: auto; display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+/* Talleres de la semana: por nivel, con el color del nivel y el del taller; tarjetas compactas */
+.ac-tall-nivel { margin: 10px 0 14px; border-left: 5px solid var(--cn); padding-left: 10px; }
+.ac-tall-nivel-cab { margin: 0 0 6px; color: var(--cn); font-size: 15px; }
+.ac-tall-nivel .ac-tall-grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
+.ac-tall-nivel .ac-tall-grupo { border-top: 4px solid var(--c); padding: 8px 10px; margin: 0; }
+.ac-tall-nivel .ac-tall-ficha .ac-tall-sec { margin: 6px 0; }
+.ac-tall-nivel .ac-tall-ficha h4 { margin: 4px 0; font-size: 12.5px; }
+.ac-tall-nivel .ac-tall-foto { width: 64px; height: 64px; }
+.ac-tall-nivel .ac-tall-mats { font-size: 12px; }
+.ac-tall-nivel .ac-tall-mats input, .ac-tall-nivel .ac-tall-mats select { font-size: 12px; padding: 2px 4px; }
+.ac-niv-tag { display: inline-block; background: var(--cn); color: #fff; font-weight: 700; font-size: 11px; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
+/* lista de la compra: por taller (1 grupo) con línea discontinua, y la sugerida */
+.ac-comp-talleres { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 16px; }
+.ac-comp-taller { border-bottom: 2px dashed #c8ccd6; padding: 6px 0 8px; border-left: 4px solid var(--c); padding-left: 8px; }
+.ac-comp-cab { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.ac-comp-grupos { margin-left: auto; }
+.ac-comp-n { width: 56px; }
+.ac-tall-lista li.comprado { text-decoration: line-through; opacity: .6; }
+.ac-comp-sug-cab { margin-top: 14px; }
+.ac-comp-sug { font-size: 13px; }
+.ac-comp-cant { width: 110px; }
+/* imprimir */
+.ac-imp-todo { display: none; }
+@media print {
+  @page { size: A4 landscape; margin: 8mm; }
+  body.imp-talleres .ac-tall .segmented, body.imp-talleres .ac-tall-derecha, body.imp-talleres .ac-tall > .small.muted, body.imp-talleres .ac-tall input[type=checkbox],
+  body.imp-talleres .ac-x, body.imp-talleres .ac-tall-foto.nueva, body.imp-talleres .ac-tall-add, body.imp-talleres details.ac-tall-mas, body.imp-talleres .section-actions { display: none !important; }
+  body.imp-talleres .ac-tall input, body.imp-talleres .ac-tall textarea, body.imp-talleres .ac-tall select { border: none; background: none; padding: 0; appearance: none; }
+  body.imp-talleres .ac-tall-grupo, body.imp-talleres .ac-comp-taller, body.imp-talleres .ac-tall-mes, body.imp-talleres tr { break-inside: avoid; }
+  body.imp-talleres-todo .page > *:not(.ac-imp-todo), body.imp-talleres-todo > *:not(.ac-imp-todo) { display: none !important; }
+  body.imp-talleres-todo .ac-imp-todo { display: block; }
+  .ac-imp-hoja { break-after: page; }
+  .ac-imp-hoja:last-child { break-after: auto; }
+  .ac-imp-titulo { font-size: 15px; margin: 0 0 6px; }
+}
+.ac-tall-nivel .ac-tall-grupos { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.ac-tall-pack { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ac-tall-pack h4 { width: 100%; }
+.ac-tall-pack input[type=text] { flex: 1; min-width: 160px; width: auto; margin: 0; }
+.ac-tall-pack .ac-tall-fotos { margin: 0; }
+.ac-tall-nivel .ac-tall-nombre { font-size: 15px; padding: 4px 8px; }
+.ac-comp-sug { width: 100%; }
