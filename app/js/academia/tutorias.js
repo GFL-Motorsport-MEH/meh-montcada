@@ -5,6 +5,7 @@ import * as api from './api.js';
 import { vista, vincular, avisoFiltros, busqueda } from '../vista.js';
 import { campo, txt, area, fecha, sel, drawer, cabecera, tabla, pill, nombreAlumno, hhmm, guardarBoton, buscadorAlumno, refrescar } from './kit.js';
 import { abrirSeguimiento } from './seguimientos.js';
+import { botonesFichas } from './documentos.js';
 
 export async function renderTutorias(view, ctx) {
   clear(view, cargando());
@@ -87,6 +88,8 @@ function abrir(t, { alumnos, profes, curso, ctx, recargar }) {
     e.pie.append(h('button', { class: 'btn ghost', type: 'button', onclick: e.cerrar }, 'Cancelar'), h('button', { class: 'btn primary', type: 'button', onclick: () => { e.cerrar(); abrirSeguimiento(null, { alumnos, ctx, recargar, alumno: al, prefill: pre }); } }, '+ Nuevo seguimiento'));
   } }, 'Añadir seguimiento') : null;
   const borrar = t && ctx.esAdmin() ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmar({ titulo: 'Borrar tutoría', texto: nombreAlumno(t.alumno), ok: 'Borrar', peligro: true })) { try { await api.del('ac_tutorias', t.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } } }, 'Borrar') : h('span');
-  d.pie.append(borrar, h('div', { class: 'ac-fila' }, btnSeg, guardar));
+  const fichasBox = h('span', { class: 'ac-fila', style: 'gap:6px' });
+  if (t) botonesFichas(ctx, 'tutorias', { alumno_id: t.alumno?.id || null, tutoria_id: t.id }, { recargar }).then((bs) => clear(fichasBox, bs)).catch(() => {});
+  d.pie.append(borrar, h('div', { class: 'ac-fila' }, fichasBox, btnSeg, guardar));
 }
 const textoTut = (f) => [f.motivo && `Motivo: ${f.motivo}`, f.acuerdos && `Acuerdos: ${f.acuerdos}`].filter(Boolean).join('\n') || 'Tutoría realizada.';

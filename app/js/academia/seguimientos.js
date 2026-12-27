@@ -3,6 +3,7 @@
 // más adelante «proxima» alimentará el calendario de esa persona y el aviso/correo del día.
 import { h, clear, toast, confirmar, fmtFecha, hoyISO } from '../ui.js';
 import * as api from './api.js';
+import { botonesFichas } from './documentos.js';
 import { campo, txt, area, fecha, sel, drawer, pill, numero, nombreAlumno, guardarBoton, buscadorAlumno } from './kit.js';
 
 export const UNIDADES = [['dias', 'días'], ['semanas', 'semanas'], ['meses', 'meses']];
@@ -124,12 +125,14 @@ export async function abrirSeguimiento(seg, { alumnos, ctx, recargar, alumno = n
             if (!await confirmar({ titulo: 'Borrar comentario', texto: '¿Seguro?', ok: 'Borrar', peligro: true })) return;
             try { await api.del('ac_anotaciones', c.id); pintar(); recargar(); } catch (ex) { toast(ex.message, 'error'); }
           } }, '✕') : null)) : h('div', { class: 'muted small' }, 'Todavía no hay comentarios.'))));
+    const fichasBox = h('span', { class: 'ac-fila', style: 'gap:6px' });
+    botonesFichas(ctx, 'seguimiento', { alumno_id: seg.alumno_id || al.id || null, seguimiento_id: seg.id }, { recargar }).then((bs) => clear(fichasBox, bs)).catch(() => {});
     clear(d.pie,
       editor ? h('button', { class: 'btn danger', type: 'button', onclick: async () => {
         if (!await confirmar({ titulo: 'Borrar seguimiento', texto: 'Se borra el seguimiento con todos sus comentarios.', ok: 'Borrar', peligro: true })) return;
         try { await api.del('ac_seguimientos', seg.id); toast('Seguimiento borrado'); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); }
       } }, 'Borrar') : h('span'),
-      h('div', { class: 'ac-fila' },
+      h('div', { class: 'ac-fila' }, fichasBox,
         editor ? h('button', { class: 'btn', type: 'button', onclick: async () => {
           if (!cerrado && !await confirmar({ titulo: 'Archivar seguimiento', texto: `Se archiva el seguimiento${seg.titulo ? ` «${seg.titulo}»` : ''}${al.id ? ` de ${nombreAlumno(al)}` : ''} y deja de avisar. Se puede desarchivar después.`, ok: 'Archivar seguimiento' })) return;
           const ok = cerrado

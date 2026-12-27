@@ -96,7 +96,7 @@ const CLAVES = {
   ac_grupos: /^(grupos|ag|gruposTodos)/, ac_sesiones: /^grupos/, ac_alumno_grupo: /^(grupos|ag|gruposTodos)/,
   ac_recogidas: /^rec/, ac_recogidas_pagos: /^rpag/, ac_autorizaciones_salida: /^asal/, ac_enlaces_carpeta: /^enlcarp/, ac_tareas: /^tareas$/, ac_prestamos: /^prestamos$/, ac_contactos: /^contactos$/,
   ac_cuotas_tarifa: /^cuotasTarifa$/, ac_descuentos: /^(descuentos|listas)$/, ac_listas: /^listas/, ac_autorizados: /^autorizados$/, ac_autorizados_priv: /^$/,
-  ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
+  ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_fichas: /^fichas/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
   ac_biblioteca_items: /^(bibitems|merchmov)$/, ac_merch_movimientos: /^(merchmov|bibitems)$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/, ac_calendario_eventos: /^cal/, ac_evento_asignados: /^evAsig$/,
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|merchmov|tutorias|anot|rec|rpag|ag)/,
@@ -234,6 +234,15 @@ export const temas = () => memo('temas', async () => {
   return t.filter((x) => r.has(x.reunion_id));
 });
 export const documentos = () => memo('documentos', () => all('ac_documentos'));
+export const fichas = () => memo('fichas', () => all('ac_fichas'));
+// hoja firmada escaneada (bucket privado academia-fichas)
+export async function subirFichaFirmada(fichaId, file) {
+  const ext = (file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ruta = `${fichaId}/firmada-${Date.now()}.${ext}`;
+  const { error } = await supabase.storage.from('academia-fichas').upload(ruta, file, { upsert: true, contentType: file.type || undefined });
+  if (error) throw new Error(traducirError(error));
+  return ruta;
+}
 // compañeros de equipo (para asignar tareas): lo devuelve una función del servidor porque un usuario normal solo puede leer su propio perfil
 export const usuarios = () => memo('usuarios', async () => {
   const [lista, colores] = await Promise.all([supabase.rpc('equipo_tareas').then(chk), supabase.rpc('equipo_colores').then(({ data }) => data || [], () => [])]);

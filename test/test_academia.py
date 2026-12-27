@@ -1423,7 +1423,7 @@ try:
         check(page.locator(".ac-mej").count() == 1, "la mejora aparece en el listado")
         page.locator(".ac-conm [data-k=agenda]").click(); page.wait_for_timeout(400)
         ir(page, "ac_documentos")
-        page.get_by_role("button", name="+ Nuevo documento").click()
+        page.get_by_role("button", name="+ Protocolo").click()
         page.locator(".drawer label.field", has_text="Título").locator("input").fill("Protocolo de recogidas")
         page.locator(".drawer label.field", has_text="Contenido").locator("textarea").fill("# Recogidas\n\n- Solo recoge quien esté autorizado\n- **Siempre** pedir DNI\n\n<script>alert(1)</script>")
         page.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(500)

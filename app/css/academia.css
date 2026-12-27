@@ -1442,3 +1442,32 @@ td.ac-cuota-cambio input { text-decoration: underline #d6291f 2px; text-underlin
   body.imprimir-alergias .ac-al-sec, body.imprimir-alergias .ac-rag + .count, body.imprimir-alergias .small.muted { display: none !important; }
 }
 .vista-previa { margin-left: 6px; vertical-align: middle; }
+
+/* ---- Protocolos y fichas rellenables ---- */
+.ac-doc-fila { display: flex; align-items: center; gap: 8px; }
+.ac-doc-fila .ac-doc-item { flex: 1; text-align: left; }
+.ac-doc-hija { margin-left: 22px; }
+.ac-doc-ic { margin-right: 6px; }
+.fi-ficha .fi-seccion { margin: 14px 0; padding-bottom: 6px; border-bottom: 1px solid var(--border, #e5e7eb); }
+.fi-ficha h4 { margin: 8px 0; font-size: 14px; }
+.fi-campo { display: grid; grid-template-columns: minmax(150px, 30%) 1fr; gap: 8px; align-items: start; margin: 6px 0; }
+.fi-campo.fi-ancho, .fi-campo:has(.fi-tabla) { grid-template-columns: 1fr; }
+.fi-et { font-weight: 600; font-size: 13px; }
+.fi-ficha input[type=text], .fi-ficha input[type=date], .fi-ficha input[type=time], .fi-ficha select, .fi-ficha textarea { width: 100%; }
+.fi-casillas, .fi-escala { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.fi-op { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; }
+.fi-esc { white-space: nowrap; }
+.fi-sel { padding: 0 6px; border: 1px solid #111; border-radius: 4px; }
+.fi-valor { white-space: pre-wrap; }
+.fi-nota { margin: 4px 0; }
+.fi-bloque-firmas { margin-top: 14px; }
+.fi-firma-fila { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
+#ficha-impresion { display: none; }
+@media print {
+  body.imprimir-ficha > *:not(#ficha-impresion) { display: none !important; }
+  body.imprimir-ficha #ficha-impresion { display: block !important; padding: 12mm; font-size: 12px; color: #000; background: #fff; }
+  .fi-cab { border-bottom: 2px solid #000; margin-bottom: 10px; padding-bottom: 6px; }
+  .fi-firmas { display: flex; gap: 24px; margin-top: 24px; }
+  .fi-firma { flex: 1; } .fi-firma-caja { height: 64px; border-bottom: 1px solid #000; }
+  #ficha-impresion .fi-seccion { break-inside: avoid; }
+}
