@@ -1667,3 +1667,41 @@ li.nota-receta textarea { width: 100%; }
 .ac-comp-tabla select, .ac-comp-sug select { width: auto !important; display: inline-block; }
 .ac-tall-compra > div > select { width: auto; max-width: 100%; }
 .ac-comp-sug th { text-align: left; }
+/* Stocks › Welcome Packs */
+.wp-niveles { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.wp-punto { color: #d08a00; margin-left: 4px; font-size: 10px; }
+.wp-punto.bad { color: #c62828; }
+.wp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.wp-kpi { display: flex; flex-direction: column; gap: 2px; }
+.wp-num { font-size: 24px; font-weight: 700; }
+.wp-aviso { background: #fff6e5; border: 1px solid #f1d39a; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13px; }
+.wp-sobra-falta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.wp-sobra-falta ul { margin: 4px 0 0 18px; padding: 0; }
+@media (max-width: 800px) { .wp-sobra-falta { grid-template-columns: 1fr; } }
+.wp-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+.wp-tabla th { text-align: left; font-size: 12px; color: var(--muted, #777); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--border, #ddd); }
+.wp-tabla td { padding: 4px 6px; border-bottom: 1px solid var(--border, #eee); vertical-align: middle; }
+.wp-tabla td.num, .wp-tabla th.num { text-align: right; }
+.wp-tabla tfoot td { font-weight: 700; border-top: 2px solid var(--border, #ccc); }
+.wp-fila { cursor: pointer; }
+.wp-fila:hover { background: #f7f7f9; }
+.wp-fila.revisar { background: #fffaf0; }
+.wp-packs tr.choque { background: #fdecea; }
+.wp-packs tr.vacio td { color: var(--muted, #999); }
+.wp-al { display: inline-flex; align-items: center; gap: 4px; margin: 1px 6px 1px 0; padding: 1px 6px; border-radius: 10px; background: #f3f4f6; font-size: 12.5px; }
+.wp-al.fuera { background: #fdecea; text-decoration: line-through; }
+.wp-al.dia { background: #fff3cd; }
+.wp-al.sinpack { background: #e8f1fd; }
+.wp-al-aviso { font-size: 11px; font-weight: 600; color: #8a4508; text-decoration: none; }
+.wp-hueco { font-size: 12px; }
+.wp-tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 9px; background: #eef0f3; color: #555; margin-right: 4px; }
+.wp-tag.dos { background: #e6f4ea; color: #1e6b34; }
+.wp-tag.cambio { background: #eef0f3; }
+.wp-tag.comentario { background: #fdf1e6; }
+.wp-sin { margin-top: 8px; font-size: 13px; }
+.wp-lista { display: flex; flex-wrap: wrap; }
+.wp-reg { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; max-height: 420px; overflow: auto; }
+.wp-reg-l { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 2px 0; border-bottom: 1px dashed var(--border, #eee); }
+.btn.tiny { padding: 0 5px; font-size: 11px; line-height: 16px; }
+.wp-packs select { width: auto; max-width: 260px; padding: 2px 6px; font-size: 12.5px; }
+.wp-kpi .pill { align-self: flex-start; margin-top: 2px; }

@@ -13,7 +13,7 @@ const PAGE = 1000;
 // (La base de datos aplica lo mismo a los usuarios con centro fijo: esto es para que el resto vea solo el centro elegido.)
 let centroActivo = '';
 let centroPrincipal = null;
-const RAIZ = new Set(['al_teens_grupos', 'al_teens_alumnos', 'al_teens_notas', 'al_teens_config', 'al_actividades', 'ac_alumnos', 'ac_grupos', 'ac_aulas', 'ac_profesoras', 'ac_tareas', 'ac_reuniones', 'ac_documentos', 'ac_biblioteca_items', 'ac_remesas', 'ac_responsables']);
+const RAIZ = new Set(['al_teens_grupos', 'al_teens_alumnos', 'al_teens_notas', 'al_teens_config', 'al_actividades', 'ac_alumnos', 'ac_grupos', 'ac_aulas', 'ac_profesoras', 'ac_tareas', 'ac_reuniones', 'ac_documentos', 'ac_biblioteca_items', 'ac_remesas', 'ac_responsables', 'ac_wp_alumnos', 'ac_wp_movimientos', 'ac_wp_registro']);
 // calendario por centro (0188): marcas, eventos, colegios y enlaces son de un centro o comunes (centro_id vacío).
 // Con un centro elegido se ve lo suyo y lo común; lo nuevo se crea en el centro elegido (o común con «Todos los centros»), salvo que se diga otro.
 const COMUNES = new Set(['ac_calendario_marcas', 'ac_calendario_eventos', 'ac_colegios_ref', 'ac_calendario_feeds']);
@@ -96,7 +96,7 @@ const CLAVES = {
   ac_grupos: /^(grupos|ag|gruposTodos)/, ac_sesiones: /^grupos/, ac_alumno_grupo: /^(grupos|ag|gruposTodos)/,
   ac_recogidas: /^rec/, ac_recogidas_pagos: /^rpag/, ac_autorizaciones_salida: /^asal/, ac_enlaces_carpeta: /^enlcarp/, ac_tareas: /^tareas$/, ac_prestamos: /^prestamos$/, ac_contactos: /^contactos$/,
   ac_cuotas_tarifa: /^cuotasTarifa$/, ac_descuentos: /^(descuentos|listas)$/, ac_listas: /^listas/, ac_autorizados: /^autorizados$/, ac_autorizados_priv: /^$/,
-  ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_cambios_software: /^cambiosSw$/, ac_cambios_leidos: /^cambiosLeidos$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_fichas: /^fichas/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
+  ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_cambios_software: /^cambiosSw$/, ac_cambios_leidos: /^cambiosLeidos$/, ac_wp_alumnos: /^wpAl/, ac_wp_movimientos: /^wpMov/, ac_wp_registro: /^wpReg/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_fichas: /^fichas/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
   ac_biblioteca_items: /^(bibitems|merchmov)$/, ac_merch_movimientos: /^(merchmov|bibitems)$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/, ac_calendario_eventos: /^cal/, ac_evento_asignados: /^evAsig$/,
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|merchmov|tutorias|anot|rec|rpag|ag)/,
@@ -232,6 +232,10 @@ export const autorizadosPriv = (ids) => (ids?.length ? supabase.from('ac_autoriz
 export const tareas = () => memo('tareas', () => all('ac_tareas'));
 export const reuniones = () => memo('reuniones', () => all('ac_reuniones'));
 export const mejoras = () => memo('mejoras', () => all('ac_mejoras_software'));
+// Welcome Packs (Stocks): pack de cada alumno, stock por nivel y comentarios/cambios
+export const wpAlumnos = (curso) => memo('wpAl' + curso, () => all('ac_wp_alumnos', '*', (q) => q.eq('curso_id', curso)));
+export const wpMovimientos = (curso) => memo('wpMov' + curso, () => all('ac_wp_movimientos', '*', (q) => q.eq('curso_id', curso)));
+export const wpRegistro = (curso) => memo('wpReg' + curso, () => all('ac_wp_registro', '*', (q) => q.eq('curso_id', curso)));
 export const cambiosSoftware = () => memo('cambiosSw', () => all('ac_cambios_software'));
 // «leído» de cada usuario (RLS: cada uno solo ve y toca los suyos)
 export const cambiosLeidos = () => memo('cambiosLeidos', () => all('ac_cambios_leidos'));

@@ -51,15 +51,11 @@ export async function renderBiblioteca(view, ctx) {
     h('button', { type: 'button', class: 'btn small' + (vista === 'wp' ? ' primary' : ''), onclick: () => cambiar('wp') }, '🎁 Welcome Packs'));
   const leyenda = h('div', { class: 'bib-leyenda small' }, pillTipo('libro'), pillTipo('mascota'));
   if (vista === 'wp') {
-    // Welcome Packs (19-dic-2026): espacio creado a petición de Gustavo; el contenido se prepara más adelante.
-    clear(view, cabecera('Stocks', 'Welcome Packs: pedidos, facturas y entregas a alumnos'), pestanas,
-      h('div', { class: 'card bib-wp' },
-        h('h3', { class: 'sub-titulo' }, '🎁 Welcome Packs'),
-        h('p', { class: 'muted' }, 'Espacio en preparación. Aquí se llevará el recuento de los Welcome Packs:'),
-        h('ul', { class: 'small' },
-          h('li', {}, 'WP pedidos a la franquicia, enlazados con sus facturas de Gastos.'),
-          h('li', {}, 'WP entregados a cada alumno (y los que faltan por entregar).'),
-          h('li', {}, 'Unidades en stock por talla o modelo, y lo cobrado en Pagos.'))));
+    // Welcome Packs (28-dic-2026): packs de materiales y libros por nivel, quién comparte pack (Día 1 + Día 2), stock y pedidos
+    const zona = h('div');
+    clear(view, cabecera('Stocks', 'Welcome Packs: packs de material y libros por nivel, quién comparte pack, stock, pedidos y qué sobra'), pestanas, zona);
+    const { renderWelcomePacks } = await import('./welcome_packs.js');
+    await renderWelcomePacks(zona, ctx);
     return;
   }
   if (vista === 'merch') {

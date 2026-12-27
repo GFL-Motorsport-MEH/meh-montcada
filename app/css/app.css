@@ -201,6 +201,7 @@ td .line2 { display: block; font-size: 12.5px; color: var(--text-muted); }
 .pill.ok { background: color-mix(in oklab, var(--good) 15%, transparent); color: var(--good); }
 .pill.warn { background: color-mix(in oklab, var(--warning) 16%, transparent); color: var(--warning); }
 .pill.off { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+.pill.bad { background: color-mix(in oklab, var(--critical) 14%, transparent); color: var(--critical); }
 .table-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13.5px; color: var(--text-secondary); }
 .empty { padding: 40px 20px; text-align: center; color: var(--text-secondary); }
 
