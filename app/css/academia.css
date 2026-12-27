@@ -463,8 +463,13 @@ table.data.ac-compacta { font-size: 11.5px; min-width: 0; }
 .ac-mej-nueva textarea, .ac-mej-txt { width: 100%; resize: vertical; }
 .ac-mej-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ac-mej-lista { display: flex; flex-direction: column; gap: 6px; }
-.ac-mej { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; padding: 8px 10px; border: 1px solid var(--border, #ddd); border-left: 4px solid #b4540a; border-radius: 6px; background: #fff; }
-.ac-mej .ac-mej-meta { grid-column: 2; }
+.ac-mej { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; padding: 4px 10px; border: 1px solid var(--border, #ddd); border-left: 4px solid #b4540a; border-radius: 6px; background: #fff; }
+.ac-mej .ac-mej-meta { flex-wrap: nowrap; white-space: nowrap; }
+.ac-mej .ac-mej-meta select { padding: 2px 4px; max-width: 150px; }
+/* una línea por mejora: el texto se recorta y se ve entero al pulsar sobre él */
+.ac-mej .ac-mej-txt { height: 28px; min-height: 0; padding: 3px 6px; resize: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; border-color: transparent; background: transparent; }
+.ac-mej .ac-mej-txt:focus { height: 90px; white-space: normal; overflow: auto; background: #fff; border-color: var(--border, #ccc); position: relative; z-index: 2; }
+@media (max-width: 800px) { .ac-mej { grid-template-columns: auto 1fr; } .ac-mej .ac-mej-meta { grid-column: 2; flex-wrap: wrap; white-space: normal; } }
 .ac-mej.hecha { opacity: .6; border-left-color: #43a85b; }
 .ac-mej.hecha .ac-mej-txt { text-decoration: line-through; }
 /* resumen de remesas: tabla con su propio scroll, la cabecera se pega arriba del recuadro (no al borde de la página) */

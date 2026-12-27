@@ -91,6 +91,8 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   // personas asignadas a una tarea (varias desde 0177; asignado_a = la primera)
   const asigs = (t) => (Array.isArray(t.asignados) && t.asignados.length ? t.asignados : t.asignado_a ? [t.asignado_a] : []);
   const puede = (t) => editor && (veTodo || asigs(t).includes(ctx.state.perfil.id) || t.created_by === ctx.state.perfil.id || asigs(t).some((x) => editaDe.has(x)));
+  // a quién se asigna una tarea nueva: los perfiles que tienes activos (los que estás viendo); si no hay ninguno, a ti
+  const paraActivos = () => { const ids = (S.verP || []).map((k) => k.slice(2)).filter((x) => x && uPor.has(x)); return ids.length ? ids : [yo.id]; };
   const parcheAsig = (ids) => ({ asignados: ids, asignado_a: ids[0] || null, responsable: null });
   const hoy = hoyISO();
   const miNombre = String(yo.nombre || yo.email || '').trim().split(/\s+/)[0];
@@ -259,7 +261,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function crearTarea(c) {
     const campo = (et, el) => h('label', { class: 'ac-ag-fc' }, h('small', {}, et), el);
     const tit = h('textarea', { rows: 2, class: 'ac-ag-dt', placeholder: 'Qué hay que hacer…', 'aria-label': 'Título' });
-    let quien = [yo.id];
+    let quien = paraActivos();
     const fec = h('input', { type: 'date', value: c.fecha === 'sin' ? '' : c.fecha || '', 'aria-label': 'Fecha (vacía = tarea general)' });
     const are = h('select', { 'aria-label': 'Área' }, areasPropias.map((a) => h('option', { value: a }, `${AREA_ICO[a]} ${AREAS[a]}`)));
     const pri = h('select', { 'aria-label': 'Prioridad' }, [['0', 'Normal'], ['1', 'Importante'], ['2', 'Urgente']].map(([v, l]) => h('option', { value: v }, l)));
@@ -459,7 +461,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     const nombreC = ciclo ? CICLOS.find(([k]) => k === ciclo)[1].replace(/^\S+\s+/, '').toLowerCase() : '';
     const i = h('input', { type: 'text', class: 'ac-tarea-nueva', placeholder: ciclo ? `Nueva tarea de ${nombreC}…` : 'Nueva tarea general…', 'aria-label': ciclo ? `Nueva tarea de ${nombreC}` : 'Nueva tarea general' });
     let enviando = false;
-    const anadir = async () => { if (!i.value.trim()) { i.focus(); return; } if (enviando) return; enviando = true; try { const n = await api.ins('ac_tareas', { titulo: i.value.trim(), area: areasPropias[0], ciclo: ciclo || null, orden: 1e9, ...parcheAsig([yo.id]) }); tareas.push(n); tarPor.set(n.id, n); pintar(); setTimeout(() => cuerpo.querySelector(`input[aria-label="${i.getAttribute('aria-label')}"]`)?.focus(), 0); } catch (ex) { err(ex); } finally { enviando = false; } };
+    const anadir = async () => { if (!i.value.trim()) { i.focus(); return; } if (enviando) return; enviando = true; try { const n = await api.ins('ac_tareas', { titulo: i.value.trim(), area: areasPropias[0], ciclo: ciclo || null, orden: 1e9, ...parcheAsig(paraActivos()) }); tareas.push(n); tarPor.set(n.id, n); pintar(); setTimeout(() => cuerpo.querySelector(`input[aria-label="${i.getAttribute('aria-label')}"]`)?.focus(), 0); } catch (ex) { err(ex); } finally { enviando = false; } };
     i.setAttribute('enterkeyhint', 'done'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadir(); } });
     return h('div', { class: 'ac-ag-punto-f' }, i, h('button', { class: 'btn small primary ac-ag-punto-b', type: 'button', title: 'Añadir', 'aria-label': ciclo ? 'Añadir a la lista' : 'Añadir tarea general', onclick: anadir }, '＋'));
   }
@@ -630,7 +632,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
       const fijo = esFijoActivo(t);
       const form = S.tareaEn === t.id ? (() => {
         const ti = h('input', { type: 'text', value: t.texto, 'aria-label': 'Título de la tarea' });
-        let quienT = asigT(t).length ? asigT(t) : [yo.id];
+        let quienT = asigT(t).length ? asigT(t) : paraActivos();
         const q = selPersonas(quienT, (ids) => { quienT = ids; }, false, 'Para quién');
         const a = h('select', { 'aria-label': 'Área' }, areasPropias.map((k) => h('option', { value: k }, AREAS[k])));
         const f = h('input', { type: 'date', 'aria-label': 'Fecha' });
@@ -695,7 +697,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
     const escribe = (veTodo && editor) || puedeFormacion || soyAsig;
     const marcar = async (a, si) => { try { Object.assign(a, await api.upd('ac_evento_asignados', a.id, { asistio: si, marcado_at: si ? ahora() : null })); } catch (ex) { err(ex); } pintar(); };
     const nt = h('input', { type: 'text', placeholder: 'Tarea que sale de la formación… (Enter)', 'aria-label': 'Nueva tarea de la formación', disabled: !editor });
-    let quienN = [yo.id];
+    let quienN = paraActivos();
     nt.addEventListener('keydown', async (e) => {
       if (e.key !== 'Enter' || !nt.value.trim()) return;
       try { const n = await api.ins('ac_tareas', { titulo: nt.value.trim(), area: 'aca', ...parcheAsig(quienN), evento_id: ev.id, comentarios: [{ sys: true, t: `Creada desde la formación «${ev.titulo}» (${corto(ev.fecha)})`, at: ahora() }] });
@@ -733,7 +735,7 @@ export async function renderAgenda(view, ctx, { conmutador } = {}) {
   function rapidaDia(f) {
     const i = h('input', { type: 'text', class: 'ac-ag-punto', placeholder: '＋ Tarea rápida para este día… (Enter)', 'aria-label': 'Tarea rápida del día', enterkeyhint: 'done' });
     i.addEventListener('keydown', async (e) => { if (e.key !== 'Enter' || !i.value.trim()) return; e.preventDefault();
-      try { const n = await api.ins('ac_tareas', { titulo: i.value.trim(), vence: f, area: areasPropias[0], ...parcheAsig([yo.id]) }); tareas.push(n); tarPor.set(n.id, n); pintar();
+      try { const n = await api.ins('ac_tareas', { titulo: i.value.trim(), vence: f, area: areasPropias[0], ...parcheAsig(paraActivos()) }); tareas.push(n); tarPor.set(n.id, n); pintar();
         setTimeout(() => cuerpo.querySelector('input[aria-label="Tarea rápida del día"]')?.focus(), 0); } catch (ex) { err(ex); } });
     return i;
   }

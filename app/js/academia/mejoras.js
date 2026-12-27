@@ -46,7 +46,7 @@ export async function renderMejoras(view, ctx, { conmutador } = {}) {
     const puedeBorrar = editor && (m.created_by === yo.id || yo.rol === 'admin');
     return h('div', { class: 'ac-mej' + (m.estado === 'hecha' ? ' hecha' : ''), dataset: { id: m.id } },
       h('input', { type: 'checkbox', class: 'ac-cb', checked: m.estado === 'hecha', disabled: !editor, title: 'Marcar como hecha', 'aria-label': 'Hecha', onchange: (e) => guardar(m, { estado: e.target.checked ? 'hecha' : 'pend' }) }),
-      h('textarea', { class: 'ac-mej-txt', rows: Math.min(6, Math.max(1, m.comentario.split('\n').length)), disabled: !editor, 'aria-label': 'Comentario', onchange: (e) => { if (e.target.value.trim()) guardar(m, { comentario: e.target.value.trim() }); else e.target.value = m.comentario; } }, m.comentario),
+      h('textarea', { class: 'ac-mej-txt', rows: 1, title: m.comentario, disabled: !editor, 'aria-label': 'Comentario', onchange: (e) => { if (e.target.value.trim()) guardar(m, { comentario: e.target.value.trim() }); else e.target.value = m.comentario; } }, m.comentario),
       h('div', { class: 'ac-mej-meta' },
         sel(Object.entries(MODULOS), m.modulo, { disabled: !editor, 'aria-label': 'Módulo', onchange: (e) => guardar(m, { modulo: e.target.value, pestana: OTRA }) }),
         sel((PESTANAS[m.modulo].includes(m.pestana) || !m.pestana ? PESTANAS[m.modulo] : [...PESTANAS[m.modulo], m.pestana]).map((p) => [p, p]), m.pestana || OTRA, { disabled: !editor, 'aria-label': 'Pestaña', onchange: (e) => guardar(m, { pestana: e.target.value }) }),
