@@ -96,7 +96,7 @@ const CLAVES = {
   ac_grupos: /^(grupos|ag|gruposTodos)/, ac_sesiones: /^grupos/, ac_alumno_grupo: /^(grupos|ag|gruposTodos)/,
   ac_recogidas: /^rec/, ac_recogidas_pagos: /^rpag/, ac_autorizaciones_salida: /^asal/, ac_enlaces_carpeta: /^enlcarp/, ac_tareas: /^tareas$/, ac_prestamos: /^prestamos$/, ac_contactos: /^contactos$/,
   ac_cuotas_tarifa: /^cuotasTarifa$/, ac_descuentos: /^(descuentos|listas)$/, ac_listas: /^listas/, ac_autorizados: /^autorizados$/, ac_autorizados_priv: /^$/,
-  ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_cambios_software: /^cambiosSw$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_fichas: /^fichas/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
+  ac_anotaciones: /^anot/, ac_reuniones: /^reuniones$/, ac_reunion_temas: /^temas$/, ac_mejoras_software: /^mejoras$/, ac_cambios_software: /^cambiosSw$/, ac_cambios_leidos: /^cambiosLeidos$/, ac_portal_docs: /^portalDocs$/, ac_documentos: /^documentos$/, ac_fichas: /^fichas/, ac_alumno_docs: /^adocs/, ac_seguimientos: /^segs/,
   ac_biblioteca_items: /^(bibitems|merchmov)$/, ac_merch_movimientos: /^(merchmov|bibitems)$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/, ac_calendario_eventos: /^cal/, ac_evento_asignados: /^evAsig$/,
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|merchmov|tutorias|anot|rec|rpag|ag)/,
@@ -233,6 +233,10 @@ export const tareas = () => memo('tareas', () => all('ac_tareas'));
 export const reuniones = () => memo('reuniones', () => all('ac_reuniones'));
 export const mejoras = () => memo('mejoras', () => all('ac_mejoras_software'));
 export const cambiosSoftware = () => memo('cambiosSw', () => all('ac_cambios_software'));
+// «leído» de cada usuario (RLS: cada uno solo ve y toca los suyos)
+export const cambiosLeidos = () => memo('cambiosLeidos', () => all('ac_cambios_leidos'));
+export const marcarCambiosLeidos = (ids, uid) => insMany('ac_cambios_leidos', ids.map((cambio_id) => ({ cambio_id, user_id: uid })), { onConflict: 'cambio_id,user_id', ignorar: true });
+export async function desmarcarCambioLeido(id, uid) { chk(await supabase.from('ac_cambios_leidos').delete().eq('cambio_id', id).eq('user_id', uid)); invalidarTabla('ac_cambios_leidos'); }
 export const temas = () => memo('temas', async () => {
   const t = await all('ac_reunion_temas');
   if (!centroActivo) return t;

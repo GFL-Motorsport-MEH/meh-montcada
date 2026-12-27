@@ -18,8 +18,10 @@ const sel = (opciones, valor, extra = {}) => h('select', extra, opciones.map(([v
 
 export async function renderMejoras(view, ctx, { conmutador } = {}) {
   clear(view, cargando());
-  const [lista, usuarios, cambios] = await Promise.all([api.mejoras(), api.usuarios().catch(() => []), api.cambiosSoftware().catch(() => [])]);
+  const [lista, usuarios, cambios, leidosT] = await Promise.all([api.mejoras(), api.usuarios().catch(() => []), api.cambiosSoftware().catch(() => []), api.cambiosLeidos().catch(() => [])]);
   const yo = ctx.state.perfil;
+  const leidos = new Set(leidosT.filter((x) => x.user_id === yo.id).map((x) => x.cambio_id));
+  const sinLeer = cambios.filter((c) => !leidos.has(c.id)).length;
   const editor = ctx.edita('ac_tareas');
   const nombreDe = (id) => { const u = [...usuarios, yo].find((x) => x?.id === id); return u ? (u.nombre || u.email) : ''; };
   const recargar = () => { api.invalidar(); refrescar(); };
@@ -66,8 +68,8 @@ export async function renderMejoras(view, ctx, { conmutador } = {}) {
   const fMod = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Módulo' }, [['all', 'Todos'], ...Object.entries(MODULOS)].map(([k, l]) => h('button', { class: 'seg-btn', type: 'button', dataset: { m: k }, onclick: () => { F.modulo = k; pintar(); } }, l)));
   const fEst = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Estado' }, [['pend', 'Pendientes'], ['hecha', 'Hechas'], ['all', 'Todas']].map(([k, l]) => h('button', { class: 'seg-btn', type: 'button', dataset: { e: k }, onclick: () => { F.estado = k; pintar(); } }, l)));
 
-  const btnLog = h('button', { class: 'btn ac-mej-logbtn', type: 'button', title: 'Lo que se ha ido cambiando en la app, por fecha', onclick: () => { F.ver = 'log'; refrescar(); } }, `📜 Registro de cambios (${cambios.length})`);
-  if (F.ver === 'log') return pintarRegistro(view, ctx, { conmutador, cambios, editor, nombreDe, volver: () => { F.ver = 'mejoras'; refrescar(); } });
+  const btnLog = h('button', { class: 'btn ac-mej-logbtn', type: 'button', title: 'Lo que se ha ido cambiando en la app, por fecha', onclick: () => { F.ver = 'log'; refrescar(); } }, sinLeer ? `📜 Registro de cambios · ${sinLeer} sin leer` : '📜 Registro de cambios');
+  if (F.ver === 'log') return pintarRegistro(view, ctx, { conmutador, cambios, leidos, yo, editor, nombreDe, volver: () => { F.ver = 'mejoras'; refrescar(); } });
   clear(view, cabecera('Tareas', `${lista.filter((m) => m.estado === 'pend').length} mejoras pendientes`, conmutador),
     h('div', { class: 'card ac-mej-nueva' }, h('h3', { class: 'sub-titulo' }, 'Nueva mejora del software'), nuevo,
       h('div', { class: 'ac-mej-meta' }, modulo, pestana, h('button', { class: 'btn primary', type: 'button', disabled: !editor, onclick: crear }, 'Añadir'))),
@@ -78,26 +80,47 @@ export async function renderMejoras(view, ctx, { conmutador } = {}) {
 }
 
 // ---- Registro de cambios: qué se ha cambiado en la app y cuándo (lo apunta Claude cuando se le pide, o el equipo a mano) ----
-const FL = vista('mejoras.log', { modulo: 'all', q: '' });
+// Agrupado por día y, dentro del día, por pestaña. Cada usuario marca «Leído» y se le archiva solo a él.
+const FL = vista('mejoras.log', { modulo: 'all', q: '', ver: 'nuevos' });
 const fechaLarga = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(y, m - 1, d)).replace(/^./, (c) => c.toUpperCase()); };
-function pintarRegistro(view, ctx, { conmutador, cambios, editor, nombreDe, volver }) {
+function pintarRegistro(view, ctx, { conmutador, cambios, leidos, yo, editor, volver }) {
   const recargar = () => { api.invalidar(); refrescar(); };
   const cont = h('div', { class: 'ac-log' });
+  const resumen = h('span', { class: 'muted small' });
   async function guardar(c, parche) { try { Object.assign(c, await api.upd('ac_cambios_software', c.id, parche)); } catch (ex) { toast(ex.message, 'error'); } pintar(); }
+  async function leer(ids, si = true) {
+    try {
+      if (si) { await api.marcarCambiosLeidos(ids, yo.id); ids.forEach((id) => leidos.add(id)); }
+      else { for (const id of ids) await api.desmarcarCambioLeido(id, yo.id); ids.forEach((id) => leidos.delete(id)); }
+    } catch (ex) { toast(ex.message, 'error'); }
+    pintar();
+  }
   function linea(c) {
-    return h('div', { class: 'ac-log-l', dataset: { id: c.id } },
-      h('span', { class: 'ac-log-tag', title: MODULOS[c.modulo] || c.modulo }, c.pestana || MODULOS[c.modulo] || ''),
+    const ya = leidos.has(c.id);
+    return h('div', { class: 'ac-log-l' + (ya ? ' leido' : ''), dataset: { id: c.id } },
       editor ? h('input', { class: 'ac-log-txt', value: c.texto, 'aria-label': 'Cambio', onchange: (e) => { if (e.target.value.trim()) guardar(c, { texto: e.target.value.trim() }); else e.target.value = c.texto; } }) : h('span', { class: 'ac-log-txt' }, c.texto),
+      h('button', { class: 'btn small ' + (ya ? 'ghost' : ''), type: 'button', 'data-t': 'leido', title: ya ? 'Volver a ponerlo como no leído' : 'Ya lo he leído: se me archiva (solo a mí)', onclick: () => leer([c.id], !ya) }, ya ? '↺ No leído' : '✓ Leído'),
       editor ? h('button', { class: 'ac-x', type: 'button', title: 'Borrar', 'aria-label': 'Borrar', onclick: async () => { if (await confirmar({ titulo: 'Borrar del registro', texto: c.texto.slice(0, 120), ok: 'Borrar', peligro: true })) { try { await api.del('ac_cambios_software', c.id); recargar(); } catch (ex) { toast(ex.message, 'error'); } } } }, '×') : null);
   }
   function pintar() {
     const q = FL.q.trim().toLowerCase();
-    const it = cambios.filter((c) => (FL.modulo === 'all' || c.modulo === FL.modulo) && (!q || `${c.texto} ${c.pestana || ''}`.toLowerCase().includes(q)));
+    const it = cambios.filter((c) => (FL.modulo === 'all' || c.modulo === FL.modulo) && (FL.ver === 'todos' || (FL.ver === 'leidos') === leidos.has(c.id)) && (!q || `${c.texto} ${c.pestana || ''}`.toLowerCase().includes(q)));
     const dias = new Map(); for (const c of it) (dias.get(c.fecha) || dias.set(c.fecha, []).get(c.fecha)).push(c);
-    clear(cont, dias.size ? [...dias.keys()].sort().reverse().map((f) => h('div', { class: 'card ac-log-dia' },
-      h('h3', { class: 'sub-titulo' }, fechaLarga(f), h('span', { class: 'muted small' }, ` · ${dias.get(f).length} cambio${dias.get(f).length === 1 ? '' : 's'}`)),
-      dias.get(f).sort((a, b) => a.created_at.localeCompare(b.created_at)).map(linea))) : h('div', { class: 'card empty' }, 'No hay cambios con estos filtros.'));
+    const vacio = FL.ver === 'nuevos' && cambios.length && !q && FL.modulo === 'all' ? '¡Todo leído! Los cambios ya leídos están en «Leídos».' : 'No hay cambios con estos filtros.';
+    clear(cont, dias.size ? [...dias.keys()].sort().reverse().map((f) => {
+      const delDia = dias.get(f).sort((a, b) => a.created_at.localeCompare(b.created_at));
+      const grupos = new Map(); for (const c of delDia) { const k = c.pestana || MODULOS[c.modulo] || 'General'; (grupos.get(k) || grupos.set(k, []).get(k)).push(c); }
+      const pend = delDia.filter((c) => !leidos.has(c.id)).map((c) => c.id);
+      return h('div', { class: 'card ac-log-dia' },
+        h('div', { class: 'ac-log-cab' }, h('h3', { class: 'sub-titulo' }, fechaLarga(f), h('span', { class: 'muted small' }, ` · ${delDia.length} cambio${delDia.length === 1 ? '' : 's'}`)),
+          pend.length ? h('button', { class: 'btn small', type: 'button', 'data-t': 'leido-dia', onclick: () => leer(pend) }, `✓ Marcar el día como leído (${pend.length})`) : null),
+        [...grupos].map(([pest, cs]) => h('div', { class: 'ac-log-grupo', 'data-pestana': pest },
+          h('div', { class: 'ac-log-tag' }, pest, h('span', { class: 'ac-log-n' }, ` ${cs.length}`)), cs.map(linea))));
+    }) : h('div', { class: 'card empty' }, vacio));
     document.querySelectorAll('.ac-log-f [data-m]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.m === FL.modulo)));
+    document.querySelectorAll('.ac-log-f [data-v]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.v === FL.ver)));
+    const n = cambios.filter((c) => !leidos.has(c.id)).length;
+    resumen.textContent = n ? `${n} sin leer` : 'Todo leído';
   }
   // alta a mano
   const texto = h('input', { type: 'text', placeholder: 'Apuntar un cambio: qué se ha cambiado (corto y claro)…', 'aria-label': 'Nuevo cambio' });
@@ -111,9 +134,10 @@ function pintarRegistro(view, ctx, { conmutador, cambios, editor, nombreDe, volv
     try { await api.ins('ac_cambios_software', { texto: texto.value.trim(), fecha: fecha.value || null, modulo: modulo.value, pestana: pestana.value === OTRA ? null : pestana.value }); texto.value = ''; recargar(); } catch (ex) { toast(ex.message, 'error'); }
   };
   const fMod = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Módulo' }, [['all', 'Todos'], ...Object.entries(MODULOS)].map(([k, l]) => h('button', { class: 'seg-btn', type: 'button', dataset: { m: k }, onclick: () => { FL.modulo = k; pintar(); } }, l)));
-  clear(view, cabecera('Tareas', `Registro de cambios · ${cambios.length}`, conmutador),
+  const fVer = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Leídos' }, [['nuevos', 'Sin leer'], ['leidos', 'Leídos'], ['todos', 'Todos']].map(([k, l]) => h('button', { class: 'seg-btn', type: 'button', dataset: { v: k }, onclick: () => { FL.ver = k; pintar(); } }, l)));
+  clear(view, cabecera('Tareas', 'Registro de cambios', conmutador),
     editor ? h('div', { class: 'card ac-log-nuevo' }, texto, fecha, modulo, pestana, h('button', { class: 'btn primary', type: 'button', onclick: anadir }, 'Apuntar')) : null,
-    h('div', { class: 'ac-filtros ac-log-f' }, fMod, vincular(FL, 'q', h('input', { type: 'search', placeholder: 'Buscar…', 'aria-label': 'Buscar en el registro', oninput: (e) => { FL.q = e.target.value; pintar(); } })),
+    h('div', { class: 'ac-filtros ac-log-f' }, fVer, fMod, vincular(FL, 'q', h('input', { type: 'search', placeholder: 'Buscar…', 'aria-label': 'Buscar en el registro', oninput: (e) => { FL.q = e.target.value; pintar(); } })), resumen,
       h('button', { class: 'btn ac-mej-logbtn', type: 'button', onclick: volver }, '← Volver a mejoras')),
     cont);
   pintar();
