@@ -1515,3 +1515,10 @@ input.ac-log-txt:hover, input.ac-log-txt:focus { border-color: var(--border, #cc
 .ac-log-nuevo { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 8px; align-items: center; margin-bottom: 8px; padding: 10px 12px; }
 .ac-log-nuevo > * { width: auto; min-width: 0; }
 @media (max-width: 800px) { .ac-log-nuevo { grid-template-columns: 1fr 1fr; } .ac-log-nuevo > input[type=text] { grid-column: 1 / -1; } }
+/* Talleres: listado y cosas a revisar */
+.ac-tall-lis tr.clic { cursor: pointer; }
+.ac-tall-lis tr.clic:hover { background: var(--hover, #f4f6fa); }
+.ac-revisar { list-style: none; padding: 0; margin: 4px 0 10px; }
+.ac-revisar-fila { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px solid var(--borde, #e6e8ee); }
+.ac-revisar-fila textarea { width: 100%; resize: vertical; }
+.ac-revisar-fila.hecho textarea { text-decoration: line-through; opacity: .65; }
