@@ -142,13 +142,22 @@ try:
         page.locator(".ac-tall-reunion input[type=date]").fill(lun.isoformat()); page.locator(".ac-tall-reunion input[type=date]").dispatch_event("change"); page.wait_for_timeout(500)
         check(page.locator(".ac-tall-grupo").count() == 10 and "Cartulinas" in page.locator(".ac-tall-compra").inner_text(), "semana: los talleres de la semana elegida con su ficha y la lista de la compra")
         check(page.locator(".ac-tall-semnivel").count() >= 1 and page.locator(".ac-comp-taller").count() >= 1, "semana: talleres por nivel y lista de la compra por taller")
-        lin = page.locator(".ac-comp-taller", has_text="Cartulinas").first
+        lin = page.locator(".ac-comp-taller").first
+        check(page.locator(".ac-comp-taller").count() == 1, "lista por taller: solo los talleres con algo que comprar")
         lin.locator("input.ac-comp-n").fill("3"); lin.locator("input.ac-comp-n").dispatch_event("change"); page.wait_for_timeout(300)
-        fila = page.locator(".ac-comp-sug tr", has_text="Cartulinas").first
-        check(fila.locator("input.ac-comp-cant").input_value() == "30", "lista sugerida: cantidad de 1 grupo × grupos (10 × 3)")
-        fila.locator("input.ac-comp-cant").fill("32"); fila.locator("input.ac-comp-cant").dispatch_event("change"); page.wait_for_timeout(200)
-        page.locator("input[aria-label='Añadir a la lista sugerida']").fill("Pilas AA"); page.get_by_role("button", name="Añadir", exact=True).last.click(); page.wait_for_timeout(300)
-        check("Pilas AA" in page.locator(".ac-comp-sug").inner_text() and page.locator(".ac-comp-sug tr", has_text="Cartulinas").first.locator("input.ac-comp-cant").input_value() == "32", "la lista sugerida se puede cambiar y se recuerda")
+        fila = page.locator(".ac-comp-sug tbody tr").filter(has=page.locator("text=Cartulinas")).first
+        check(fila.locator("input.ac-comp-num").input_value() == "30", "lista sugerida: cantidad de 1 grupo × grupos (10 × 3)")
+        lin = page.locator(".ac-comp-taller").first
+        lin.locator("input.ac-comp-num").first.fill("12"); lin.locator("input.ac-comp-num").first.dispatch_event("change"); page.wait_for_timeout(300)
+        check(any(m["material"] == "Cartulinas" and m["cantidad"] == "10" for m in db(page, "ac_taller_materiales")), "cambiar la lista de la semana no cambia los materiales del taller")
+        fila = page.locator(".ac-comp-sug tbody tr").filter(has=page.locator("text=Cartulinas")).first
+        check(fila.locator("input.ac-comp-num").input_value() == "36", "y la sugerida usa la lista de la semana (12 × 3)")
+        fila.locator("input.ac-comp-lug").fill("Papelería"); fila.locator("input.ac-comp-lug").dispatch_event("change"); page.wait_for_timeout(300)
+        page.locator("input[aria-label='Añadir a la lista sugerida']").fill("Pilas AA"); page.locator("button[aria-label='Añadir a la sugerida']").click(); page.wait_for_timeout(300)
+        opciones = page.locator(".ac-comp-sug select").first.locator("option").all_inner_texts()
+        check(opciones == ["unidades", "g", "kg", "L", "ml"], "unidades: solo unidades, g, kg, L y ml")
+        txt = page.locator(".ac-comp-sug").inner_html()
+        check("Pilas AA" in txt and page.locator(".ac-comp-sug tbody tr").filter(has=page.locator("text=Cartulinas")).first.locator("input.ac-comp-lug").input_value() == "Papelería", "la lista sugerida se puede cambiar (también dónde) y se recuerda")
         page.screenshot(path=str(SHOTS / "ac_talleres_reunion.png"), full_page=True)
         # listado de todos los talleres (sin días): filtros y ficha
         page.locator("button[data-g='listado']").click(); page.wait_for_timeout(400)

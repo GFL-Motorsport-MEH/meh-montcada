@@ -480,70 +480,117 @@ export async function vistaTalleres(ctx, curso, rango) {
       alerg.length ? h('ul', { class: 'ac-tall-lista' }, alerg.map((x) => h('li', {}, h('span', {}, h('b', {}, `${DSEM[dsem(x.f)]} ${corto(x.f)} · ${etiq(x.g)}: `), alergiasTxt(x.l)))))
         : h('p', { class: 'small muted' }, grupos2.some((g) => g.taller === 'cooking') ? 'Ningún alumno de los talleres de Cooking de esta semana tiene alergias apuntadas.' : 'Esta semana no hay talleres de Cooking.'));
     // ---- lista de la compra de la semana ----
-    // Las cantidades de cada taller son para 1 grupo. Arriba, la lista por taller (1 grupo), separada con línea discontinua;
-    // en cada taller, cuántos grupos lo hacen (propuesto: grupos de ese nivel con clase esos días; Elvira cuenta como 1). Abajo,
-    // la lista sugerida = cantidades × grupos, sumando lo que se repite. Todo modificable; se recuerda por semana.
+    // Los materiales de cada taller (ficha) son para 1 grupo y aquí NO se cambian: la lista de la compra es una copia de la semana
+    // que se puede cambiar (cantidades, cosas, dónde, quitar y añadir) sin tocar la ficha. Arriba, por taller (solo los que tienen
+    // algo que comprar), separados con línea discontinua, con cuántos grupos lo hacen; abajo, la sugerida = cada cosa × grupos,
+    // sumando lo repetido. Unidades permitidas: unidades, g, kg, L y ml. Se recuerda por semana (por usuario).
     const unicos = () => { const m = new Map(); for (const g of grupos2) { const k = `${g.nivel}|${g.unidad}|${g.taller}`; const y = m.get(k) || { ...g, dias: [], variantes: new Set() }; y.dias.push(...g.dias); y.variantes.add(g.variante); m.set(k, y); } return [...m.values()]; };
     const kSem = `talleres.compra.${lunes}`;
-    const memo = leerV(kSem, null) || { grupos: {}, cant: {}, fuera: [], extra: [] };
+    let memo = leerV(kSem, null); if (!memo || memo.v !== 2) memo = { v: 2, grupos: {}, t: {}, sug: {}, fuera: [], extra: [], anadidos: [] };
     const guardarMemo = () => guardarV(kSem, memo);
     const gruposPropuestos = (u) => { let n = 0; if (u.variantes.has('academia')) { const ds = new Set(u.dias.map((f) => dsem(f) + 1));
         n += grupos.filter((g) => g.activo !== false && g.modalidad === 'Kids' && numNivel(g.nivel) === u.nivel && (g.sesiones || []).some((x) => ds.has(x.dia))).length || 1; }
       return n + [...u.variantes].filter((v) => v !== 'academia').length; };
     const kU = (u) => `${u.nivel}|${u.unidad}|${u.taller}`;
     const nGrupos = (u) => Number(memo.grupos[kU(u)] ?? gruposPropuestos(u)) || 0;
-    const matsDe = (u) => (ed ? materiales.filter(clave(u.nivel, u.unidad, u.taller, ed)).filter((m) => m.tipo !== 'aula' && m.tipo !== 'pack').sort((a, b) => a.orden - b.orden) : []);
-    // «1/2 cup» → 0.5 + « cup»; «10» → 10; sin número → null
-    const leeCant = (t) => { const m = String(t || '').trim().match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)(.*)$/); if (!m) return null;
-      const n = m[1].includes('/') ? m[1].split(/\s+/).reduce((a, p) => a + (p.includes('/') ? Number(p.split('/')[0]) / Number(p.split('/')[1]) : Number(p)), 0) : Number(m[1].replace(',', '.')); return { n, resto: m[2] }; };
-    const fmt = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
+    // cantidad de la ficha («1/2 cup», «200 gr», «2») → número + unidad permitida (cup/tbsp/tsp se pasan a ml)
+    const FRAC = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125 };
+    const aUnidad = (cant) => {
+      let t = String(cant || '').trim().replace(/[¼½¾⅓⅔⅛]/g, (c) => ` ${FRAC[c]} `).trim();
+      const m = t.match(/^(\d+(?:[.,]\d+)?(?:\s+\d+(?:[.,]\d+)?)?(?:\s*\/\s*\d+)?)\s*(.*)$/); if (!m) return { n: null, u: 'ud', resto: t };
+      let num = m[1].replace(',', '.'); let n;
+      if (num.includes('/')) { const [a, b] = num.split('/'); const ps = a.trim().split(/\s+/); n = ps.length > 1 ? Number(ps[0]) + Number(ps[1]) / Number(b) : Number(ps[0]) / Number(b); }
+      else n = num.trim().split(/\s+/).reduce((x, y) => x + Number(y), 0);
+      const r = m[2].trim().toLowerCase();
+      const U = [[/^(kg|kilos?|kilogramos?)\b/, 'kg', 1], [/^(g|gr|grs|gramos?|grams?)\b/, 'g', 1], [/^(ml|mililitros?)\b/, 'ml', 1], [/^(l|litros?|liters?|litres?)\b/, 'L', 1],
+        [/^(cups?|tazas?)\b/, 'ml', 240], [/^(tbsp|tablespoons?|cucharadas?)\b/, 'ml', 15], [/^(tsp|teaspoons?|cucharaditas?)\b/, 'ml', 5]];
+      for (const [re, u, f] of U) if (re.test(r)) return { n: Math.round(n * f * 100) / 100, u, resto: m[2].trim().replace(re, '').trim() };
+      return { n, u: 'ud', resto: m[2].trim() };
+    };
+    const UNIDADES = [['ud', 'unidades'], ['g', 'g'], ['kg', 'kg'], ['L', 'L'], ['ml', 'ml']];
+    const base = (n, u) => (u === 'kg' ? [n * 1000, 'g'] : u === 'L' ? [n * 1000, 'ml'] : [n, u]); // para sumar
+    const bonito = (n, u) => (u === 'g' && n >= 1000 ? [n / 1000, 'kg'] : u === 'ml' && n >= 1000 ? [n / 1000, 'L'] : [n, u]);
+    const fmt = (n) => (n === null || n === undefined || n === '' ? '' : String(Math.round(Number(n) * 100) / 100).replace('.', ','));
+    // lista de la compra de un taller (1 grupo): materiales de la ficha + cambios de esta semana
+    const listaTaller = (u) => {
+      const c = memo.t[kU(u)] || { ed: {}, fuera: [], extra: [] };
+      const ms = ed ? materiales.filter(clave(u.nivel, u.unidad, u.taller, ed)).filter((m) => m.tipo !== 'aula' && m.tipo !== 'pack').sort((a, b) => a.orden - b.orden) : [];
+      const deFicha = ms.filter((m) => !c.fuera.includes(m.id)).map((m) => { const q = aUnidad(m.cantidad);
+        return { id: m.id, n: q.n, u: q.u, material: [q.resto, m.material].filter(Boolean).join(' ').trim() || m.material, lugar: m.lugar || '', tipo: m.tipo, ...(c.ed[m.id] || {}) }; });
+      return [...deFicha, ...c.extra.map((x) => ({ tipo: 'comprar', ...x }))];
+    };
+    const cambiaT = (u, fn) => { const k = kU(u); memo.t[k] = memo.t[k] || { ed: {}, fuera: [], extra: [] }; fn(memo.t[k]); guardarMemo(); };
     const sugerida = () => { const m = new Map();
       for (const u of unicos()) { const ng = nGrupos(u); if (!ng) continue;
-        for (const x of matsDe(u)) { const c = leeCant(x.cantidad); const k = `${normalizar(x.material)}|${normalizar(c?.resto || '')}|${x.tipo}`;
-          const y = m.get(k) || { k, material: x.material, lugar: x.lugar, tipo: x.tipo, n: 0, sin: [], de: [] };
-          if (c) y.n += c.n * ng, y.resto = c.resto; else y.sin.push(`${x.cantidad ? x.cantidad + ' ' : ''}× ${ng}`);
-          if (!y.lugar && x.lugar) y.lugar = x.lugar; y.de.push(`L${u.nivel} ${T[u.taller].corto}`); m.set(k, y); } }
-      return [...m.values()].filter((y) => !memo.fuera.includes(y.k)).map((y) => ({ ...y, cantidad: memo.cant[y.k] ?? [y.n ? fmt(y.n) + (y.resto || '') : '', ...y.sin].filter(Boolean).join(' + ') }))
-        .sort((a, b) => TIPOS_MAT.findIndex(([t]) => t === a.tipo) - TIPOS_MAT.findIndex(([t]) => t === b.tipo) || a.material.localeCompare(b.material, 'es')); };
+        for (const x of listaTaller(u)) { const [nb, ub] = x.n === null || x.n === undefined || x.n === '' ? [null, x.u] : base(Number(x.n), x.u);
+          const k = `${normalizar(x.material)}|${ub}`; const y = m.get(k) || { k, material: x.material, lugar: x.lugar, tipo: x.tipo, n: 0, u: ub, sinCant: false, de: [] };
+          if (nb === null) y.sinCant = true; else y.n += nb * ng; if (!y.lugar && x.lugar) y.lugar = x.lugar; y.de.push(`L${u.nivel} ${T[u.taller].corto}`); m.set(k, y); } }
+      return [...m.values()].filter((y) => !memo.fuera.includes(y.k)).map((y) => { const [n, uu] = y.n ? bonito(y.n, y.u) : [null, y.u]; return { ...y, n, u: uu, ...(memo.sug[y.k] || {}) }; })
+        .concat(memo.extra.map((x, i) => ({ ...x, k: `extra-${i}`, extraI: i, de: [] })))
+        .sort((a, b) => (a.extraI !== undefined) - (b.extraI !== undefined) || TIPOS_MAT.findIndex(([t]) => t === a.tipo) - TIPOS_MAT.findIndex(([t]) => t === b.tipo) || a.material.localeCompare(b.material, 'es')); };
+    // campos de una línea de la compra: cantidad (número) + unidad (solo las permitidas) + cosa + dónde
+    const campos = (x, guardar, { conMaterial = true } = {}) => {
+      const n = h('input', { type: 'number', min: 0, step: 'any', value: x.n ?? '', class: 'ac-comp-num', 'aria-label': 'Cantidad' });
+      const u = sel(UNIDADES, x.u || 'ud', { 'aria-label': 'Unidad' });
+      const mat = h('input', { type: 'text', value: x.material || '', class: 'ac-comp-mat', 'aria-label': 'Qué' });
+      const lug = h('input', { type: 'text', value: x.lugar || '', class: 'ac-comp-lug', placeholder: 'Dónde', 'aria-label': 'Dónde', list: 'dl-tall-lugar' });
+      const leer = () => ({ n: n.value === '' ? null : Number(n.value), u: u.value, material: mat.value.trim() || x.material, lugar: lug.value.trim() });
+      [n, u, mat, lug].forEach((el) => el.addEventListener('change', () => guardar(leer())));
+      return { n, u, mat: conMaterial ? mat : h('span', {}, x.material), lug };
+    };
     const cajaCompra = h('div', { class: 'card ac-tall-compra' });
     const pintarCompra = () => {
-      const us = unicos().sort((a, b) => a.nivel - b.nivel || ORDEN.indexOf(a.taller) - ORDEN.indexOf(b.taller));
+      const todos = unicos().sort((a, b) => a.nivel - b.nivel || ORDEN.indexOf(a.taller) - ORDEN.indexOf(b.taller));
+      const us = todos.filter((u) => listaTaller(u).length || memo.anadidos.includes(kU(u)));
+      const sinNada = todos.filter((u) => !us.includes(u));
       const sug = sugerida();
-      const texto = () => [...TIPOS_MAT_EDIT.filter(([t]) => t !== 'aula').map(([t, l]) => { const xs = sug.filter((y) => y.tipo === t); return xs.length ? `${l}\n${xs.map((y) => `- ${y.cantidad ? y.cantidad + ' ' : ''}${y.material}${y.lugar ? ' · ' + y.lugar : ''}`).join('\n')}` : ''; }),
-        memo.extra.length ? `Otros\n${memo.extra.map((x) => `- ${x}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
-      const porTaller = us.map((u) => { const inp = h('input', { type: 'number', min: 0, max: 30, value: nGrupos(u), class: 'ac-comp-n', 'aria-label': `Grupos de L${u.nivel} ${T[u.taller].n}`, title: `Propuesto: ${gruposPropuestos(u)}` });
+      const linea = (y) => `- ${y.n !== null && y.n !== undefined && y.n !== '' ? fmt(y.n) + ' ' + (y.u === 'ud' ? 'ud.' : y.u) + ' ' : ''}${y.material}${y.lugar ? ' · ' + y.lugar : ''}`;
+      const texto = () => TIPOS_MAT_EDIT.filter(([t]) => t !== 'aula').map(([t, l]) => { const xs = sug.filter((y) => (y.tipo || 'comprar') === t); return xs.length ? `${l}\n${xs.map(linea).join('\n')}` : ''; }).filter(Boolean).join('\n\n');
+      const porTaller = us.map((u) => {
+        const inp = h('input', { type: 'number', min: 0, max: 30, value: nGrupos(u), class: 'ac-comp-n', 'aria-label': `Grupos de L${u.nivel} ${T[u.taller].n}`, title: `Propuesto: ${gruposPropuestos(u)}` });
         inp.addEventListener('change', () => { memo.grupos[kU(u)] = Math.max(0, Number(inp.value) || 0); guardarMemo(); pintarCompra(); });
-        const ms = matsDe(u);
+        const filas = listaTaller(u).map((x) => { const esExtra = typeof x.id === 'string' && x.id.startsWith('x');
+          const f = campos(x, (v) => { cambiaT(u, (c) => { if (esExtra) Object.assign(c.extra.find((e) => e.id === x.id), v); else c.ed[x.id] = v; }); pintarCompra(); });
+          return h('tr', { class: compras.has(x.id) ? 'comprado' : '' }, h('td', {}, f.n, f.u), h('td', {}, f.mat), h('td', {}, f.lug),
+            h('td', {}, h('button', { class: 'ac-x', type: 'button', title: 'Quitar de la lista de esta semana (la ficha del taller no cambia)', 'aria-label': `Quitar ${x.material}`, onclick: () => { cambiaT(u, (c) => { if (esExtra) c.extra = c.extra.filter((e) => e.id !== x.id); else c.fuera.push(x.id); }); pintarCompra(); } }, '✕'))); });
+        const nuevo = { n: h('input', { type: 'number', min: 0, step: 'any', class: 'ac-comp-num', 'aria-label': 'Cantidad nueva' }), u: sel(UNIDADES, 'ud', { 'aria-label': 'Unidad nueva' }),
+          mat: h('input', { type: 'text', class: 'ac-comp-mat', placeholder: 'Añadir algo para 1 grupo…', 'aria-label': `Añadir a la lista de L${u.nivel} ${T[u.taller].n}` }), lug: h('input', { type: 'text', class: 'ac-comp-lug', placeholder: 'Dónde', 'aria-label': 'Dónde nuevo', list: 'dl-tall-lugar' }) };
+        const anadir = () => { if (!nuevo.mat.value.trim()) { nuevo.mat.focus(); return; }
+          cambiaT(u, (c) => c.extra.push({ id: `x${Date.now()}`, n: nuevo.n.value === '' ? null : Number(nuevo.n.value), u: nuevo.u.value, material: nuevo.mat.value.trim(), lugar: nuevo.lug.value.trim(), tipo: u.taller === 'cooking' ? 'super' : 'comprar' }));
+          pintarCompra(); };
+        nuevo.mat.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadir(); } });
         return h('div', { class: 'ac-comp-taller', style: `--c:${T[u.taller].c};--cn:${COLOR_NIVEL[u.nivel]}` },
           h('div', { class: 'ac-comp-cab' }, h('span', { class: 'ac-niv-tag' }, `L${u.nivel}`), h('span', { class: 'ac-punto', style: `background:${T[u.taller].c}` }), h('b', {}, ` ${T[u.taller].n} · u.${u.unidad}`),
             nombreDe(u.nivel, u.unidad, u.taller) ? h('span', { class: 'muted' }, ` · ${nombreDe(u.nivel, u.unidad, u.taller)}`) : null,
             h('label', { class: 'small ac-comp-grupos' }, 'Grupos ', inp)),
-          ms.length ? h('ul', { class: 'ac-tall-lista' }, ms.map((m) => h('li', { class: compras.has(m.id) ? 'comprado' : '' }, `${m.cantidad ? m.cantidad + ' ' : ''}${m.material}`, m.lugar ? h('span', { class: 'muted' }, ` · ${m.lugar}`) : null, h('span', { class: 'muted small' }, ` (${TIPO_MAT[m.tipo] || m.tipo})`))))
-            : h('div', { class: 'small muted' }, 'Sin materiales apuntados.'));
+          h('table', { class: 'ac-comp-tabla' }, h('tbody', {}, filas, h('tr', { class: 'nueva no-print' }, h('td', {}, nuevo.n, nuevo.u), h('td', {}, nuevo.mat), h('td', {}, nuevo.lug), h('td', {}, h('button', { class: 'btn small', type: 'button', onclick: anadir, 'aria-label': 'Añadir' }, '＋'))))));
       });
-      const filaSug = (y) => { const c = h('input', { type: 'text', value: y.cantidad, class: 'ac-comp-cant', 'aria-label': `Cantidad de ${y.material}` });
-        c.addEventListener('change', () => { memo.cant[y.k] = c.value.trim(); guardarMemo(); });
-        return h('tr', {}, h('td', {}, c), h('td', {}, y.material, h('div', { class: 'muted small' }, y.de.join(', '))), h('td', { class: 'small' }, y.lugar || ''), h('td', { class: 'small' }, TIPO_MAT[y.tipo] || y.tipo),
-          h('td', {}, h('button', { class: 'ac-x', type: 'button', title: 'Quitar de la lista sugerida', 'aria-label': `Quitar ${y.material}`, onclick: () => { memo.fuera.push(y.k); guardarMemo(); pintarCompra(); } }, '✕'))); };
-      const otro = h('input', { type: 'text', placeholder: 'Añadir otra cosa a la lista…', 'aria-label': 'Añadir a la lista sugerida' });
-      const anadirOtro = () => { if (!otro.value.trim()) return; memo.extra.push(otro.value.trim()); guardarMemo(); pintarCompra(); };
-      otro.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadirOtro(); } });
-      const ps = ed ? us.filter((u) => CON_PACK.has(u.taller)).map((u) => ({ u, fi: fichaDe(u.nivel, u.unidad, u.taller, ed) })).filter((x) => x.fi?.pack_nombre && !x.fi.sin_pack) : [];
+      const otroTaller = sinNada.length ? sel([['', '＋ Añadir cosas a otro taller de la semana…'], ...sinNada.map((u) => [kU(u), `L${u.nivel} ${T[u.taller].n} · u.${u.unidad}`])], '', { 'aria-label': 'Añadir cosas a otro taller' }) : null;
+      otroTaller?.addEventListener('change', () => { if (!otroTaller.value) return; memo.anadidos.push(otroTaller.value); guardarMemo(); pintarCompra(); });
+      const filaSug = (y) => { const f = campos(y, (v) => { if (y.extraI !== undefined) Object.assign(memo.extra[y.extraI], v); else memo.sug[y.k] = { n: v.n, u: v.u, lugar: v.lugar }; guardarMemo(); pintarCompra(); }, { conMaterial: y.extraI !== undefined });
+        return h('tr', {}, h('td', {}, f.n, f.u, y.sinCant ? h('span', { class: 'muted small', title: 'Alguna línea no tiene cantidad' }, ' +?') : null), h('td', {}, f.mat, y.de.length ? h('div', { class: 'muted small' }, y.de.join(', ')) : null), h('td', {}, f.lug), h('td', { class: 'small' }, TIPO_MAT[y.tipo] || 'Otros'),
+          h('td', {}, h('button', { class: 'ac-x', type: 'button', title: 'Quitar de la lista sugerida', 'aria-label': `Quitar ${y.material}`, onclick: () => { if (y.extraI !== undefined) memo.extra.splice(y.extraI, 1); else memo.fuera.push(y.k); guardarMemo(); pintarCompra(); } }, '✕'))); };
+      const nuevoS = { n: h('input', { type: 'number', min: 0, step: 'any', class: 'ac-comp-num', 'aria-label': 'Cantidad nueva (sugerida)' }), u: sel(UNIDADES, 'ud', { 'aria-label': 'Unidad nueva (sugerida)' }),
+        mat: h('input', { type: 'text', class: 'ac-comp-mat', placeholder: 'Añadir otra cosa a la lista…', 'aria-label': 'Añadir a la lista sugerida' }), lug: h('input', { type: 'text', class: 'ac-comp-lug', placeholder: 'Dónde', 'aria-label': 'Dónde (sugerida)', list: 'dl-tall-lugar' }) };
+      const anadirS = () => { if (!nuevoS.mat.value.trim()) { nuevoS.mat.focus(); return; } memo.extra.push({ n: nuevoS.n.value === '' ? null : Number(nuevoS.n.value), u: nuevoS.u.value, material: nuevoS.mat.value.trim(), lugar: nuevoS.lug.value.trim(), tipo: 'comprar' }); guardarMemo(); pintarCompra(); };
+      nuevoS.mat.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadirS(); } });
+      const ps = ed ? todos.filter((u) => CON_PACK.has(u.taller)).map((u) => ({ u, fi: fichaDe(u.nivel, u.unidad, u.taller, ed) })).filter((x) => x.fi?.pack_nombre && !x.fi.sin_pack) : [];
+      const hayCambios = Object.keys(memo.grupos).length || Object.keys(memo.t).length || Object.keys(memo.sug).length || memo.fuera.length || memo.extra.length || memo.anadidos.length;
       clear(cajaCompra,
-        h('h3', { class: 'sub-titulo' }, '🛒 Lista de la compra por taller (cantidades para 1 grupo)'),
-        us.length ? h('div', { class: 'ac-comp-talleres' }, porTaller) : h('p', { class: 'small muted' }, 'Esa semana no hay talleres.'),
+        h('datalist', { id: 'dl-tall-lugar' }, [...new Set(materiales.map((m) => m.lugar).filter(Boolean))].sort().map((l) => h('option', { value: l }))),
+        h('h3', { class: 'sub-titulo' }, '🛒 Lista de la compra por taller (para 1 grupo)'),
+        h('div', { class: 'small muted' }, 'Sale de los materiales de cada taller. Lo que cambies aquí es solo para la lista de esta semana: la ficha del taller no cambia.'),
+        us.length ? h('div', { class: 'ac-comp-talleres' }, porTaller) : h('p', { class: 'small muted' }, 'Esta semana ningún taller tiene nada que comprar.'),
+        otroTaller ? h('div', { class: 'no-print', style: 'margin:6px 0' }, otroTaller) : null,
         ps.length ? h('div', { class: 'ac-comp-packs' }, h('h4', {}, '📦 Packs del welcome pack (1 por alumno)'), h('ul', { class: 'ac-tall-lista' }, ps.map((x) => { const na = alumnosTaller(x.u.variantes, x.u.nivel, x.u.dias); return h('li', {}, h('b', {}, `L${x.u.nivel} ${T[x.u.taller].corto} u.${x.u.unidad}: `), x.fi.pack_nombre, ` × ${na} ${na === 1 ? 'alumno' : 'alumnos'}`); }))) : null,
         h('div', { class: 'ac-fila ac-comp-sug-cab' }, h('h3', { class: 'sub-titulo' }, `🧾 Lista de la compra sugerida (${us.reduce((a, u) => a + nGrupos(u), 0)} grupos)`),
           h('button', { class: 'btn small', type: 'button', onclick: async () => { const t = texto(); try { await navigator.clipboard.writeText(t); toast('Lista copiada'); } catch { window.prompt('Copia la lista:', t); } } }, '📋 Copiar'),
-          (memo.fuera.length || Object.keys(memo.cant).length || memo.extra.length || Object.keys(memo.grupos).length) ? h('button', { class: 'btn small', type: 'button', title: 'Vuelve a la lista calculada (borra lo cambiado a mano en esta semana)', onclick: async () => {
-            if (!await confirmar({ titulo: 'Restablecer', texto: '¿Volver a la lista calculada? Se pierden los cambios hechos a mano en esta semana (grupos, cantidades, quitados y añadidos).', ok: 'Restablecer' })) return;
-            Object.assign(memo, { grupos: {}, cant: {}, fuera: [], extra: [] }); guardarMemo(); pintarCompra(); } }, '↺ Restablecer') : null),
-        h('div', { class: 'small muted' }, 'Cantidad de cada taller × sus grupos, sumando lo que se repite. Puedes cambiar cualquier cantidad, quitar líneas o añadir otras.'),
-        sug.length || memo.extra.length ? h('table', { class: 'tabla ac-comp-sug' }, h('thead', {}, h('tr', {}, ['Cantidad', 'Material', 'Dónde', 'Tipo', ''].map((t) => h('th', {}, t)))),
-          h('tbody', {}, sug.map(filaSug), memo.extra.map((x, i) => h('tr', {}, h('td', {}), h('td', {}, x), h('td', {}), h('td', { class: 'small' }, 'Otros'),
-            h('td', {}, h('button', { class: 'ac-x', type: 'button', title: 'Quitar', 'aria-label': `Quitar ${x}`, onclick: () => { memo.extra.splice(i, 1); guardarMemo(); pintarCompra(); } }, '✕'))))))
-          : h('p', { class: 'small muted' }, 'Nada que comprar.'),
-        h('div', { class: 'ac-tall-add fila no-print' }, otro, h('button', { class: 'btn small', type: 'button', onclick: anadirOtro }, 'Añadir')));
+          hayCambios ? h('button', { class: 'btn small', type: 'button', title: 'Vuelve a las listas calculadas (borra lo cambiado a mano en esta semana)', onclick: async () => {
+            if (!await confirmar({ titulo: 'Restablecer', texto: '¿Volver a las listas calculadas? Se pierden los cambios hechos a mano en las listas de esta semana. Las fichas de los talleres no cambian.', ok: 'Restablecer' })) return;
+            memo = { v: 2, grupos: {}, t: {}, sug: {}, fuera: [], extra: [], anadidos: [] }; guardarMemo(); pintarCompra(); } }, '↺ Restablecer') : null),
+        h('div', { class: 'small muted' }, 'Cada cosa × los grupos de su taller, sumando lo que se repite. Se puede cambiar la cantidad, la unidad y dónde, quitar líneas o añadir otras.'),
+        h('table', { class: 'tabla ac-comp-sug' }, h('thead', {}, h('tr', {}, ['Cantidad', 'Qué', 'Dónde', 'Tipo', ''].map((t) => h('th', {}, t)))),
+          h('tbody', {}, sug.map(filaSug), h('tr', { class: 'nueva no-print' }, h('td', {}, nuevoS.n, nuevoS.u), h('td', {}, nuevoS.mat), h('td', {}, nuevoS.lug), h('td', {}), h('td', {}, h('button', { class: 'btn small', type: 'button', onclick: anadirS, 'aria-label': 'Añadir a la sugerida' }, '＋'))))));
     };
     pintarCompra();
     return h('div', { class: 'ac-tall-reunion' },
