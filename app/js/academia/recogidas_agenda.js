@@ -65,19 +65,22 @@ export function vistaAgenda({ clave = 'recogidas', recs, nombre, clase, abrir, h
     } else {
       const mes = E.ancla.slice(0, 7); const primero = `${mes}-01`;
       const ult = (() => { const d = aFecha(primero); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return iso(d); })();
-      const celdas = [];
+      const filasSem = []; // una fila por semana: al imprimir, cada semana entera va en la misma página
       for (let lun = lunesDe(primero); lun <= ult; lun = sumar(lun, 7)) {
         const dias = [0, 1, 2, 3, 4].map((i) => sumar(lun, i));
         if (!dias.some((f) => f.slice(0, 7) === mes)) continue; // semana sin días laborables del mes
+        const celdas = [];
         for (const f of dias) {
           const fuera = f.slice(0, 7) !== mes; const lista = fuera ? [] : delDia(f);
-          celdas.push(h('div', { class: 'ac-rag-celda' + (fuera ? ' fuera' : '') + (f === hoy ? ' hoy' : '') },
+          celdas.push(h('div', { class: 'ac-rag-celda' + (fuera ? ' fuera' : '') + (f === hoy ? ' hoy' : '') + (lista.length > 18 ? ' muchos' : '') },
             h('div', { class: 'ac-rag-num' }, String(Number(f.slice(8))), lista.length ? h('span', { class: 'ac-rag-cuenta' }, String(lista.length)) : null),
             lista.slice(0, 6).map((r) => linea(r, true)),
+            lista.slice(6).map((r) => { const b = linea(r, true); b.classList.add('extra'); return b; }), // solo se ven al imprimir
             lista.length > 6 ? h('button', { class: 'ac-rag-mas', type: 'button', title: lista.slice(6).map((r) => nombre(r.alumno)).join(', '), onclick: () => { E.modo = 'semana'; E.ancla = f; pintar(); } }, `+${lista.length - 6} más`) : null));
         }
+        filasSem.push(h('div', { class: 'ac-rag-semfila' }, celdas));
       }
-      cuerpo = h('div', { class: 'ac-rag-mes' }, DIAS.map((n) => h('div', { class: 'ac-rag-cab' }, n.slice(0, 3))), celdas);
+      cuerpo = h('div', { class: 'ac-rag-mes' }, h('div', { class: 'ac-rag-semfila cab' }, DIAS.map((n) => h('div', { class: 'ac-rag-cab' }, n.slice(0, 3)))), filasSem);
     }
     clear(caja, barra, cuerpo, h('div', { class: 'small muted' }, recs.length ? 'Cada uno se repite todas las semanas en los días marcados. Pulsa uno para abrir su ficha.' : 'No hay nada activo con este filtro.'));
   }

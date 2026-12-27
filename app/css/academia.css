@@ -1471,3 +1471,26 @@ td.ac-cuota-cambio input { text-decoration: underline #d6291f 2px; text-underlin
   .fi-firma { flex: 1; } .fi-firma-caja { height: 64px; border-bottom: 1px solid #000; }
   #ficha-impresion .fi-seccion { break-inside: avoid; }
 }
+/* Agenda (Recogidas, Salida menores, Alergias): las semanas del mes en filas y, al imprimir, ningún día se corta entre dos páginas */
+.ac-rag-semfila { display: contents; }
+.ac-rag-r.extra { display: none; }
+@media print {
+  .ac-rag .segmented, .ac-rag .ac-cum-nav button, .ac-rag > .small.muted { display: none !important; }
+  .ac-rag-r { -webkit-print-color-adjust: exact; print-color-adjust: exact; cursor: default; }
+  /* semana: un día debajo de otro (en vertical), cada día entero en una página, con los niños en 3 columnas */
+  .ac-cum-semana.ac-rag-sem { display: block !important; }
+  .ac-rag-sem .ac-cum-dia { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 6px; min-height: 0; margin-bottom: 8px; break-inside: avoid; page-break-inside: avoid; box-shadow: none; }
+  .ac-rag-sem .ac-cum-cab, .ac-rag-sem .ac-cum-vacio { grid-column: 1 / -1; }
+  /* mes: cada semana entera en la misma página; se imprimen todos los niños (sin «+N más») */
+  .ac-rag-mes { display: block !important; }
+  .ac-rag-semfila { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; break-inside: avoid; page-break-inside: avoid; }
+  .ac-rag-celda { min-height: 0; break-inside: avoid; }
+  .ac-rag-celda.fuera { display: flex !important; visibility: hidden; } .ac-rag-cab { display: block !important; }
+  .ac-rag-r.extra { display: block; }
+  .ac-rag-r.mini { white-space: nowrap; font-size: 8px; padding: 0 3px; line-height: 1.3; }
+  .ac-rag-celda.muchos { display: grid !important; grid-template-columns: 1fr 1fr; align-content: start; column-gap: 2px; }
+  .ac-rag-celda.muchos .ac-rag-num { grid-column: 1 / -1; }
+  .ac-rag .ac-cum-barra { break-after: avoid; page-break-after: avoid; }
+  /* Salida menores: solo la vista activa */
+  body.imprimir-salidas main .filters, body.imprimir-salidas main .ac-fila input[type=search], body.imprimir-salidas main .ac-fila select, body.imprimir-salidas main label.check, body.imprimir-salidas main .segmented, body.imprimir-salidas .section-head .section-actions { display: none !important; }
+}

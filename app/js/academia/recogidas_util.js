@@ -46,3 +46,12 @@ export function botonCarpeta({ url, editor, titulo, guardar, refrescar = null })
   pintar(url || null);
   return caja;
 }
+
+// ---- «📄 Documentos base»: las autorizaciones en blanco (recogida, salida de menores, salidas del centro, imágenes…) para imprimir.
+// ambito: recogidas | extraescolares | salidas; los «general» salen en todas. Las que haya en el futuro se suben desde aquí (Storage) o
+// se enlazan desde OneDrive (ruta «od:<id>»). Tabla ac_plantillas.
+export const AMBITOS = [['recogidas', 'Recogidas'], ['extraescolares', 'Extraescolares'], ['salidas', 'Salida menores'], ['general', 'Todas las pestañas']];
+export function botonPlantillas(ambito, editor) {
+  return h('button', { class: 'btn small', type: 'button', title: 'Documentos base en blanco para imprimir', onclick: () => abrirPlantillas(ambito, editor) }, '📄 Documentos base');
+}
+async function abrirPlantillas(ambito, editor) { (await import('./plantillas_doc.js')).abrirPlantillas(ambito, editor); }

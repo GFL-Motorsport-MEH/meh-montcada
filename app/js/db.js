@@ -316,13 +316,13 @@ export async function actualizarSubcategoria(id, cambios) {
 
 // ---------- centros ----------
 export async function getCentros() {
-  return check(await supabase.from('centros').select('id,nombre,principal,activo,orden').order('orden', { ascending: true }));
+  return check(await supabase.from('centros').select('id,nombre,principal,activo,orden,datos').order('orden', { ascending: true }));
 }
 export async function crearCentro(nombre, orden) {
-  return check(await supabase.from('centros').insert({ nombre, orden }).select('id,nombre,principal,activo,orden').single());
+  return check(await supabase.from('centros').insert({ nombre, orden }).select('id,nombre,principal,activo,orden,datos').single());
 }
 export async function actualizarCentro(id, cambios) {
-  return check(await supabase.from('centros').update(cambios).eq('id', id).select('id,nombre,principal,activo,orden').single());
+  return check(await supabase.from('centros').update(cambios).eq('id', id).select('id,nombre,principal,activo,orden,datos').single());
 }
 // Mueve varios gastos a otro centro. Devuelve los gastos actualizados.
 export async function moverGastosACentro(ids, centroId) {

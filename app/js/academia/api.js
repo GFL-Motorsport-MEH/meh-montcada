@@ -217,6 +217,8 @@ export const prestamos = () => memo('prestamos', async () => delCentro(await all
 export const bibItems = () => memo('bibitems', () => all('ac_biblioteca_items'));
 export const merchMovs = () => memo('merchmov', () => all('ac_merch_movimientos', '*, alumno:ac_alumnos(id,apellidos,nombre)'));
 export const recogidas = (curso) => memo('rec' + curso, async () => delCentro(await all('ac_recogidas', '*, alumno:ac_alumnos(id,apellidos,nombre,intolerancias,colegio,nivel,fecha_nacimiento)', (q) => q.eq('curso_id', curso))));
+// documentos base en blanco para imprimir (Autorizaciones › «📄 Documentos base»)
+export const plantillas = () => memo('plantillas', async () => chk(await supabase.from('ac_plantillas').select('*').eq('activa', true).order('orden').order('titulo')));
 export const autorizacionesSalida = (curso) => memo('asal' + curso, async () => delCentro(await all('ac_autorizaciones_salida', '*, alumno:ac_alumnos(id,apellidos,nombre,colegio,nivel,fecha_nacimiento)', (q) => q.eq('curso_id', curso))));
 // enlaces a carpetas de OneDrive (clave → url): extraescolares por centro y autorizaciones de salida
 export const enlacesCarpeta = () => memo('enlcarp', async () => new Map(chk(await supabase.from('ac_enlaces_carpeta').select('clave,url')).map((x) => [x.clave, x.url])));

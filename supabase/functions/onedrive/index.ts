@@ -42,7 +42,7 @@ const ENVIADOS = '!Enviados FISCONTAL'; // nombre con el que se crea SOLO si no 
 // carpeta ya existente de enviados, con el nombre que le haya puesto la persona: «!Enviado Fiscontal», «!Enviadas FISCONTAL», «!Enviados FISCONTAL»…
 const esEnviados = (n: string) => /^!?\s*enviad[oa]s?\s+fiscontal\s*$/i.test(n);
 const esCarpetaGastos = (n: string) => /^Gastos/i.test(n) && !/maria/i.test(n); // «Gastos Maria» (no desgravables) no se toca
-const TABLAS: Record<string, string> = { ac_portal_docs: 'ruta', gastos: 'link_factura', ac_alumno_docs: 'ruta', ac_autorizaciones_salida: 'enlace', ac_recogidas: 'doc_autorizacion' };
+const TABLAS: Record<string, string> = { ac_portal_docs: 'ruta', gastos: 'link_factura', ac_alumno_docs: 'ruta', ac_autorizaciones_salida: 'enlace', ac_recogidas: 'doc_autorizacion', ac_plantillas: 'ruta' };
 // fichas de inscripción de los alumnos: carpeta que ya existe en el OneDrive de la persona (solo se lista)
 const GESTION = 'MEH/1. Gestion Academica';
 const FICHAS = 'Fichas de Inscripcion';
@@ -263,7 +263,7 @@ Deno.serve(async (req) => {
       const v = String(fila?.[col] || '');
       if (!v.startsWith('od:')) return json({ error: 'No hay archivo en OneDrive para este registro.' }, 404);
       const it = await (await graph(`/me/drive/items/${encodeURIComponent(v.slice(3))}?select=id,name,webUrl,parentReference`)).json();
-      if (['ac_alumno_docs', 'ac_autorizaciones_salida', 'ac_recogidas'].includes(body.tabla)) { // documentos de alumnos: solo archivos de la carpeta de la web o de «1. Gestion Academica» (nunca el resto del OneDrive)
+      if (['ac_alumno_docs', 'ac_autorizaciones_salida', 'ac_recogidas', 'ac_plantillas'].includes(body.tabla)) { // documentos de alumnos: solo archivos de la carpeta de la web o de «1. Gestion Academica» (nunca el resto del OneDrive)
         let p = String(it.parentReference?.path || ''); try { p = decodeURIComponent(p); } catch { /* ya viene sin codificar */ }
         if (!p.includes(`/drive/root:/${GESTION}/`) && !p.includes(`/drive/root:/${RAIZ}`)) return json({ error: 'Ese archivo no está en las carpetas de la academia.' }, 403);
       }

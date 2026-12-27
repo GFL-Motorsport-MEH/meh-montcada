@@ -7,7 +7,7 @@ import { parseFecha } from './importar.js';
 import { vistaAgenda } from './recogidas_agenda.js';
 import { vistaExtraescolares } from './recogidas_extra.js';
 import { vistaSalidas } from './recogidas_salidas.js';
-import { claseAlumno } from './recogidas_util.js';
+import { claseAlumno, botonPlantillas } from './recogidas_util.js';
 import { vista as vistaEstado, leerV, guardarV, vincular, crearAviso, busqueda } from '../vista.js';
 
 const SERVICIOS = [['tarde', 'Tarde (colegio → academia)'], ['extraescolar', 'Extraescolar'], ['otro', 'Otro']];
@@ -21,18 +21,35 @@ const MES_NAT = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
 const MES_CURSO = ['septiembre', 'octubre', 'noviembre', 'diciembre', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio'];
 const mesDe = (fecha) => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(fecha.slice(5, 7)) - 1];
 
+// la recogida y la autorización de salida cuelgan del alumno (alumno_id): botón para abrir su ficha general
+export function botonFichaAlumno(alumnoId, alumnos, ctx) {
+  return h('div', { class: 'ac-fila', style: 'margin-bottom:8px' }, h('button', { class: 'btn small ghost', type: 'button', title: 'Abrir la ficha general del alumno (datos, familia, documentos, grupos…)', onclick: async () => {
+    const al = (alumnos || []).find((x) => x.id === alumnoId) || (await api.alumnos()).find((x) => x.id === alumnoId);
+    if (!al) { toast('No se encuentra el alumno.', 'error'); return; }
+    (await import('./alumnos.js')).abrirFicha(al, ctx, () => api.invalidar());
+  } }, '👤 Ver ficha del alumno'));
+}
+// de dónde se lee cada documento: OneDrive («od:…», enlazado desde la carpeta) o Storage
+const origenDoc = (r, col, etiqueta) => (String(r[col]).startsWith('od:') ? { url: async () => (await import('../onedrive.js')).enlace('ac_recogidas', r.id) }
+  : { bucket: 'recogidas-docs', ruta: r[col], nombre: `${etiqueta} · ${nombreAlumno(r.alumno)}`.replace(/[^\w ñÑáéíóúÁÉÍÓÚüÜ·.-]+/g, '') + '.pdf' });
+// autorización y DNI de varias recogidas en un solo PDF para imprimir (por orden de alumno)
+export async function imprimirDocsRecogidas(lista, nombre = 'autorizaciones-y-dni.pdf') {
+  const docs = lista.slice().sort((a, b) => nombreAlumno(a.alumno).localeCompare(nombreAlumno(b.alumno), 'es'))
+    .flatMap((r) => DOCS.filter(([c]) => r[c]).map(([c, , et]) => ({ origen: origenDoc(r, c, et), titulo: `${nombreAlumno(r.alumno)} · ${et}` })));
+  try { await (await import('../imprimir-docs.js')).imprimirDocumentos(docs, { nombre }); } catch (ex) { toast('No se puede imprimir: ' + ex.message, 'error'); }
+}
 // Icono por documento: si está, se abre; si falta, se puede subir (aviso en rojo). Los clics no abren la ficha de la fila.
-export function iconoDoc(r, [col, tipo, etiqueta], { editor, recargar }) {
+export function iconoDoc(r, [col, tipo, etiqueta], { editor, recargar, compacto = false }) { // compacto (tablas): sin el botón de cambiar, que está en la ficha
   const input = h('input', { type: 'file', accept: 'application/pdf,image/*', hidden: true, 'aria-label': `Subir ${etiqueta}` });
   const sube = async () => { const file = input.files[0]; input.value = ''; if (!file) return; if (file.size > 10 * 1024 * 1024) { toast('El archivo pasa de 10 MB.', 'error'); return; }
     try { const ruta = await api.subirDocRecogida(file, r.alumno_id, tipo); await api.upd('ac_recogidas', r.id, { [col]: ruta }); toast(`${etiqueta} subida`); recargar(); } catch (ex) { toast('No se ha subido: ' + ex.message, 'error'); } };
   input.addEventListener('change', sube);
   const para = (fn) => (e) => { e.stopPropagation(); fn(); };
-  const abre = async () => { try { await (await import('../visor-factura.js')).verDocumento(String(r[col]).startsWith('od:') ? { url: async () => (await import('../onedrive.js')).enlace('ac_recogidas', r.id) } : { bucket: 'recogidas-docs', ruta: r[col], nombre: `${etiqueta} · ${nombreAlumno(r.alumno)}`.replace(/[^\w ñÑáéíóúÁÉÍÓÚüÜ·.-]+/g, '') + '.pdf' }, `${etiqueta} · ${nombreAlumno(r.alumno)}`); } catch (ex) { toast('No se puede abrir: ' + ex.message, 'error'); } };
+  const abre = async () => { try { await (await import('../visor-factura.js')).verDocumento(origenDoc(r, col, etiqueta), `${etiqueta} · ${nombreAlumno(r.alumno)}`); } catch (ex) { toast('No se puede abrir: ' + ex.message, 'error'); } };
   const ico = tipo === 'autorizacion' ? '📄' : '🪪';
   return h('span', { class: 'ac-fila', onclick: (e) => e.stopPropagation(), style: 'gap:4px;flex-wrap:nowrap' }, input,
-    r[col] ? h('button', { class: 'btn small', type: 'button', title: `Ver ${etiqueta}`, disabled: !editor, onclick: para(abre) }, ico + ' ✓') : null,
-    editor ? h('button', { class: r[col] ? 'btn small ghost' : 'btn small danger', type: 'button', title: r[col] ? `Cambiar ${etiqueta}` : `Falta ${etiqueta}: subir`, onclick: para(() => input.click()) }, r[col] ? '↻' : `${ico} Falta`) : (r[col] ? null : pill('falta', 'bad')));
+    r[col] ? h('button', { class: 'btn small', type: 'button', title: `Ver ${etiqueta}`, onclick: para(abre) }, ico + ' ✓') : null,
+    editor && !(compacto && r[col]) ? h('button', { class: r[col] ? 'btn small ghost' : 'btn small danger', type: 'button', title: r[col] ? `Cambiar ${etiqueta}` : `Falta ${etiqueta}: subir`, onclick: para(() => input.click()) }, r[col] ? '↻ Cambiar' : `${ico} Falta`) : (r[col] ? null : pill('falta', 'bad')));
 }
 let vista = 'dia';
 
@@ -71,7 +88,7 @@ export async function renderRecogidas(view, ctx) {
       { t: 'Alergias', s: (r) => r.alumno?.intolerancias || '', v: (r) => r.alumno?.intolerancias || '' },
       { t: 'Notas', s: (r) => r.observaciones || '', v: (r) => r.observaciones || '' },
       { t: 'Firma', v: (r) => (r.autorizacion_firmada ? pill('firmada', 'ok') : pill('falta', 'bad')) },
-      { t: 'Documentos', s: (r) => (faltaDoc(r) ? 'falta' : 'completos'), v: (r) => h('span', { class: 'ac-fila', style: 'gap:6px' }, DOCS.map((d) => iconoDoc(r, d, ctxDocs))) },
+      { t: 'Documentos', s: (r) => (faltaDoc(r) ? 'falta' : 'completos'), v: (r) => h('span', { class: 'ac-fila', style: 'gap:6px;flex-wrap:nowrap;white-space:nowrap' }, DOCS.map((d) => iconoDoc(r, d, { ...ctxDocs, compacto: true }))) },
     ];
     clear(cont, tabla(cols, filas.slice(0, 3000), { onClick: (r) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar }), vacio: recs.length ? 'No hay recogidas con este filtro.' : 'Todavía no hay recogidas. Usa «Importar del Excel» o «+ Nueva recogida».' }));
   }
@@ -132,7 +149,12 @@ export async function renderRecogidas(view, ctx) {
   });
   seg.addEventListener('click', () => avisoF.actualizar());
   clear(view, cabecera(`Autorizaciones · Recogidas · ${curso.nombre}`, 'Quién recoge a cada niño, de dónde y a qué hora',
-    h('a', { class: 'btn small', href: '#/ac_recogidas_importar' }, 'Importar del Excel'), h('button', { class: 'btn small', type: 'button', onclick: () => window.print() }, 'Imprimir'),
+    h('a', { class: 'btn small', href: '#/ac_recogidas_importar' }, 'Importar del Excel'), botonPlantillas('recogidas', editor), h('button', { class: 'btn small', type: 'button', onclick: () => window.print() }, '🖨 Imprimir'),
+    h('button', { class: 'btn small', type: 'button', title: 'Autorización y DNI de todos los alumnos que se ven con los filtros, juntos en un solo PDF', onclick: () => {
+      const q = normalizar(f.q);
+      const filas = recs.filter((r) => r.activa && (!f.servicio || r.servicio === f.servicio) && (!f.centro || r.centro === f.centro) && (!q || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''} ${quienes(r).join(' ')}`).includes(q)) && DOCS.some(([c]) => r[c]));
+      imprimirDocsRecogidas(filas);
+    } }, '🖨 Autorizaciones y DNIs'),
     editor ? h('button', { class: 'btn primary small', type: 'button', onclick: () => abrir(null, { alumnos, autDe, centros, curso, ctx, recargar }) }, '+ Nueva recogida') : null),
     h('div', { class: 'filters filters-4' }, vincular(f, 'q', h('input', { type: 'search', placeholder: 'Buscar alumno, centro o persona…', oninput: (e) => { f.q = e.target.value; pintar(); } })),
       h('div', {}, seg, selDia, chkArch), selServ, selCentro), avisoF, aviso, resumen, cont);
@@ -142,6 +164,7 @@ export async function renderRecogidas(view, ctx) {
 async function abrir(r, { alumnos, autDe, centros, curso, ctx, recargar, nuevo = null }) {
   const editor = ctx.edita('ac_recogidas');
   const d = drawer({ titulo: r ? `Recogida · ${nombreAlumno(r.alumno)}` : 'Nueva recogida', ancho: 640 });
+  if (r) d.cuerpo.append(botonFichaAlumno(r.alumno_id, alumnos, ctx));
   const dl = h('datalist', { id: 'dl-centros' }, centros.map((c) => h('option', { value: c })));
   const checks = [1, 2, 3, 4, 5].map((n) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: (r?.dias || []).includes(n), disabled: !editor }), ` ${DIAS_CORTO[n]}`));
   const F = { al: buscadorAlumno(alumnos, { valorId: r?.alumno?.id }), servicio: sel(SERVICIOS, r?.servicio || nuevo?.servicio || 'tarde'), centro: txt(r?.centro ?? nuevo?.centro, { list: 'dl-centros', placeholder: 'Colegio o escuela de origen' }), hora: h('input', { type: 'time', value: hhmm(r?.hora_recogida) }),
@@ -154,7 +177,14 @@ async function abrir(r, { alumnos, autDe, centros, curso, ctx, recargar, nuevo =
   if (r) {
     const bloque = h('div');
     const pintarDocs = () => { clear(bloque, faltaDoc(r) ? h('div', { class: 'banner warn' }, `⚠ Falta: ${DOCS.filter(([c]) => !r[c]).map((d) => d[2]).join(' y ')}. Es obligatorio.`) : null,
-      h('div', { class: 'ac-fila' }, DOCS.map((d) => h('span', {}, h('strong', {}, d[2] + ': '), iconoDoc(r, d, { editor, recargar: () => { d_cerrar(); recargar(); } }))))); };
+      h('div', { class: 'ac-fila' }, DOCS.map((d) => h('span', {}, h('strong', {}, d[2] + ': '), iconoDoc(r, d, { editor, recargar: () => { d_cerrar(); recargar(); } }))),
+        DOCS.some(([c]) => r[c]) ? h('button', { class: 'btn small', type: 'button', title: 'La autorización y el DNI juntos en un solo PDF', onclick: () => imprimirDocsRecogidas([r], `recogida-${nombreAlumno(r.alumno)}.pdf`) }, '🖨 Imprimir autorización y DNI') : null,
+        h('button', { class: 'btn small', type: 'button', title: 'La autorización en blanco ya rellena con los datos del alumno y de su recogida, para que la firmen', onclick: async () => {
+          const pd = await import('./plantillas_doc.js'); const al = alumnos.find((x) => x.id === r.alumno_id) || r.alumno;
+          const [p] = await pd.plantillasPara({ ambitos: [r.servicio === 'extraescolar' ? 'extraescolares' : 'recogidas'], centroId: al?.centro_id, colegio: r.centro });
+          if (!p) { toast('No hay documento base rellenable para esta recogida (📄 Documentos base).', 'error'); return; }
+          pd.imprimirPlantilla(p, [{ alumno: al, rec: r, curso }]);
+        } }, '🖨 Autorización rellena'))); };
     const d_cerrar = () => d.cerrar();
     pintarDocs(); d.cuerpo.append(h('div', { class: 'form-section' }, h('h3', {}, 'Documentación de los padres'), h('div', { class: 'full' }, bloque)));
   }
@@ -208,11 +238,11 @@ export async function renderExtraescolares(view, ctx) {
   const cont = h('div');
   const ctxDocs = { editor, recargar: () => refrescar() };
   const pintar = async () => {
-    const caja = await vistaExtraescolares({ recs, curso, editor, docs: (r) => h('span', { class: 'ac-fila', style: 'gap:6px' }, DOCS.map((d) => iconoDoc(r, d, ctxDocs))), abrir: (r, nuevo) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar: () => refrescar(), nuevo }),
+    const caja = await vistaExtraescolares({ recs, curso, editor, docs: (r) => h('span', { class: 'ac-fila', style: 'gap:6px;flex-wrap:nowrap;white-space:nowrap' }, DOCS.map((d) => iconoDoc(r, d, { ...ctxDocs, compacto: true }))), abrir: (r, nuevo) => abrir(r, { alumnos, autDe, centros, curso, ctx, recargar: () => refrescar(), nuevo }),
       filtro: (r) => !normalizar(q.v) || normalizar(`${nombreAlumno(r.alumno)} ${r.centro || ''}`).includes(normalizar(q.v)) });
     clear(cont, caja);
   };
-  clear(view, cabecera(`Autorizaciones · Extraescolares · ${curso.nombre}`, 'Cuadrante de alumnos por centro, con su curso del colegio'),
+  clear(view, cabecera(`Autorizaciones · Extraescolares · ${curso.nombre}`, 'Cuadrante de alumnos por centro, con su curso del colegio', botonPlantillas('extraescolares', editor)),
     h('div', { class: 'filters' }, h('input', { type: 'search', placeholder: 'Buscar alumno o centro…', oninput: (e) => { q.v = e.target.value; pintar(); } })), cont);
   await pintar();
 }
@@ -220,8 +250,8 @@ export async function renderSalidas(view, ctx) {
   clear(view, cargando());
   const curso = ctx.cursoActual(); const editor = ctx.edita('ac_recogidas');
   const alumnos = await api.alumnos();
-  const caja = await vistaSalidas({ curso, editor, alumnos });
-  clear(view, cabecera(`Autorizaciones · Salida menores · ${curso.nombre}`, 'Autorizaciones de salida de los menores a los que no vienen a buscar sus padres'), caja);
+  const caja = await vistaSalidas({ curso, editor, alumnos, ctx });
+  clear(view, cabecera(`Autorizaciones · Salida menores · ${curso.nombre}`, 'Autorizaciones de salida de los menores a los que no vienen a buscar sus padres', botonPlantillas('salidas', editor)), caja);
 }
 
 // ---------------------------- importación con mapeo de columnas ----------------------------

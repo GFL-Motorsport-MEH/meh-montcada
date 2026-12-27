@@ -318,9 +318,49 @@ export async function abrirFicha(alumno, ctx, onCambio, prefill = null) {
   d.cuerpo.append(...[bannerLectura, secDatos, secResp, secInsc].filter(Boolean));
   if (!nuevo) {
     const sec = (t, ...c) => h('div', { class: 'form-section ac-sec-completa' }, h('h3', {}, t), h('div', { class: 'full' }, ...c));
-    const cont = { grupos: h('div'), cuotas: h('div'), tut: h('div'), baja: h('div'), fam: h('div'), docs: h('div'), segs: h('div') };
-    d.cuerpo.append(...[sec('Familia (hermanos y familiares)', cont.fam), sec('Baja', cont.baja), sec('Documentos (fichas de inscripción, autorizaciones…)', cont.docs), sec('Grupos del curso', cont.grupos), verPagos ? sec('Cuotas del curso', cont.cuotas) : null, sec('Seguimiento (comentarios por fechas y periodicidad)', cont.segs), sec('Tutorías', cont.tut)].filter(Boolean));
-    pintarFamilia(cont.fam); pintarDocsAlumno(cont.docs, alumno, ctx, curso); pintarBajas(cont.baja); pintarGrupos(cont.grupos); if (verPagos) pintarCuotas(cont.cuotas); pintarSeguimientosAlumno(cont.segs, alumno, ctx); pintarTutorias(cont.tut);
+    const cont = { grupos: h('div'), cuotas: h('div'), tut: h('div'), baja: h('div'), fam: h('div'), docs: h('div'), segs: h('div'), rec: h('div') };
+    d.cuerpo.append(...[sec('Familia (hermanos y familiares)', cont.fam), sec('Baja', cont.baja), sec('Documentos (fichas de inscripción, autorizaciones…)', cont.docs), ctx.ve('ac_recogidas') ? sec('Recogidas y salidas', cont.rec) : null, sec('Grupos del curso', cont.grupos), verPagos ? sec('Cuotas del curso', cont.cuotas) : null, sec('Seguimiento (comentarios por fechas y periodicidad)', cont.segs), sec('Tutorías', cont.tut)].filter(Boolean));
+    pintarFamilia(cont.fam); pintarDocsAlumno(cont.docs, alumno, ctx, curso); if (ctx.ve('ac_recogidas')) pintarRecogidas(cont.rec); pintarBajas(cont.baja); pintarGrupos(cont.grupos); if (verPagos) pintarCuotas(cont.cuotas); pintarSeguimientosAlumno(cont.segs, alumno, ctx); pintarTutorias(cont.tut);
+  }
+
+  // Recogidas: un alumno «está en Recogidas» si tiene una recogida activa en este curso (Autorizaciones › Recogidas). Desde aquí se le
+  // puede apuntar (tarde o extraescolar; los días, la hora y los documentos se completan en Recogidas) o quitar (se archiva, no se borra).
+  async function pintarRecogidas(el) {
+    const [recs, sals] = await Promise.all([api.recogidas(curso.id).catch(() => []), api.autorizacionesSalida(curso.id).catch(() => [])]);
+    const mias = recs.filter((x) => x.alumno_id === alumno.id); const activas = mias.filter((x) => x.activa);
+    const sal = sals.filter((x) => x.alumno_id === alumno.id && x.activa);
+    const edita = ctx.edita('ac_recogidas');
+    const SERV = { tarde: 'Recogida de tarde', extraescolar: 'Extraescolar', otro: 'Otro' };
+    const DS = ['', 'L', 'M', 'X', 'J', 'V'];
+    const rehacer = () => { api.invalidar(); onCambio?.(); pintarRecogidas(el); };
+    const docsRellenos = h('div');
+    const apuntar = (servicio) => Object.assign(guardarBoton(`+ ${SERV[servicio]}`, async () => {
+      const arch = mias.find((x) => !x.activa && x.servicio === servicio);
+      try {
+        if (arch) await api.upd('ac_recogidas', arch.id, { activa: true });
+        else await api.ins('ac_recogidas', { alumno_id: alumno.id, curso_id: curso.id, servicio, centro: alumno.colegio || null, activa: true });
+        toast(`${nombreAlumno(alumno)} está en Recogidas (${SERV[servicio]}). Completa días, hora y documentos en Autorizaciones › Recogidas.`); rehacer();
+      } catch (ex) { toast(ex.message, 'error'); }
+    }), { className: 'btn small', title: 'Apuntar a Recogidas este curso' });
+    clear(el,
+      activas.length ? activas.map((x) => h('div', { class: 'ac-fila', 'data-t': 'rec-alumno' }, pill('En Recogidas', 'ok'), h('strong', {}, SERV[x.servicio] || x.servicio),
+        h('span', { class: 'small' }, [x.centro, (x.dias || []).slice().sort().map((n) => DS[n]).join(' ') || 'sin días', x.hora_recogida ? String(x.hora_recogida).slice(0, 5) : null].filter(Boolean).join(' · ')),
+        !x.doc_autorizacion || !x.doc_dni_padres ? pill(`falta ${[!x.doc_autorizacion && 'autorización', !x.doc_dni_padres && 'DNI'].filter(Boolean).join(' y ')}`, 'bad') : pill('documentos ✓', 'ok'),
+        edita ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+          if (!await confirmar({ titulo: 'Quitar de Recogidas', texto: `${nombreAlumno(alumno)} dejará de salir en Recogidas (${SERV[x.servicio] || x.servicio}). Se archiva, no se borra: se puede volver a activar.`, ok: 'Quitar' })) return;
+          try { await api.upd('ac_recogidas', x.id, { activa: false }); toast('Quitado de Recogidas'); rehacer(); } catch (ex) { toast(ex.message, 'error'); }
+        } }, 'Quitar de Recogidas') : null))
+        : h('div', { class: 'ac-fila' }, pill('No está en Recogidas', 'off'), h('span', { class: 'small muted' }, 'No tiene ninguna recogida activa este curso.')),
+      h('div', { class: 'ac-fila', style: 'margin-top:6px' }, sal.length ? pill(`Autorización de salida: ${sal[0].tipo === 'sola' ? 'sale solo' : 'lo recoge ' + (sal[0].persona || 'otra persona')}`, sal[0].firmada ? 'ok' : 'warn') : h('span', { class: 'small muted' }, 'Sin autorización de salida de menores.')),
+      edita ? h('div', { class: 'ac-fila', style: 'margin-top:6px' }, ...['tarde', 'extraescolar'].filter((s) => !activas.some((x) => x.servicio === s)).map(apuntar), h('a', { class: 'btn small ghost', href: '#/ac_recogidas' }, 'Abrir Recogidas')) : null,
+      docsRellenos);
+    // documentos base ya rellenos con los datos de este alumno (y de su recogida o su autorización de salida)
+    const pd = await import('./plantillas_doc.js');
+    const rec = activas.find((x) => x.servicio === 'tarde') || activas[0] || null;
+    const pls = await pd.plantillasPara({ centroId: alumno.centro_id, colegio: rec?.centro || alumno.colegio });
+    const aplica = (p) => p.ambito !== 'recogidas' || (rec && (!p.colegio || rec.centro));
+    docsRellenos.replaceChildren(...(pls.length ? [h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Imprimir ya relleno:'),
+      h('div', { class: 'ac-fila', style: 'flex-wrap:wrap;gap:6px' }, pls.filter(aplica).map((p) => h('button', { class: 'btn small', type: 'button', 'data-t': 'doc-relleno', onclick: () => pd.imprimirPlantilla(p, [{ alumno: a, rec, sal: sal[0] || null, curso }]) }, `🖨 ${p.titulo}`)))] : []));
   }
 
   function pintarFamilia(el) {
