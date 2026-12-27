@@ -1548,15 +1548,15 @@ input.ac-log-txt:hover, input.ac-log-txt:focus { border-color: var(--border, #cc
 /* Talleres: barra de arriba (botones a la derecha) */
 .ac-tall-derecha { margin-left: auto; display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 /* Talleres de la semana: por nivel, con el color del nivel y el del taller; tarjetas compactas */
-.ac-tall-nivel { margin: 10px 0 14px; border-left: 5px solid var(--cn); padding-left: 10px; }
-.ac-tall-nivel-cab { margin: 0 0 6px; color: var(--cn); font-size: 15px; }
-.ac-tall-nivel .ac-tall-grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
-.ac-tall-nivel .ac-tall-grupo { border-top: 4px solid var(--c); padding: 8px 10px; margin: 0; }
-.ac-tall-nivel .ac-tall-ficha .ac-tall-sec { margin: 6px 0; }
-.ac-tall-nivel .ac-tall-ficha h4 { margin: 4px 0; font-size: 12.5px; }
-.ac-tall-nivel .ac-tall-foto { width: 64px; height: 64px; }
-.ac-tall-nivel .ac-tall-mats { font-size: 12px; }
-.ac-tall-nivel .ac-tall-mats input, .ac-tall-nivel .ac-tall-mats select { font-size: 12px; padding: 2px 4px; }
+.ac-tall-semnivel { margin: 10px 0 14px; border-left: 5px solid var(--cn); padding-left: 10px; }
+.ac-tall-semnivel-cab { margin: 0 0 6px; color: var(--cn); font-size: 15px; }
+.ac-tall-semnivel .ac-tall-grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
+.ac-tall-semnivel .ac-tall-grupo { border-top: 4px solid var(--c); padding: 8px 10px; margin: 0; }
+.ac-tall-semnivel .ac-tall-ficha .ac-tall-sec { margin: 6px 0; }
+.ac-tall-semnivel .ac-tall-ficha h4 { margin: 4px 0; font-size: 12.5px; }
+.ac-tall-semnivel .ac-tall-foto { width: 64px; height: 64px; }
+.ac-tall-semnivel .ac-tall-mats { font-size: 12px; }
+.ac-tall-semnivel .ac-tall-mats input, .ac-tall-semnivel .ac-tall-mats select { font-size: 12px; padding: 2px 4px; }
 .ac-niv-tag { display: inline-block; background: var(--cn); color: #fff; font-weight: 700; font-size: 11px; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
 /* lista de la compra: por taller (1 grupo) con línea discontinua, y la sugerida */
 .ac-comp-talleres { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 16px; }
@@ -1582,10 +1582,68 @@ input.ac-log-txt:hover, input.ac-log-txt:focus { border-color: var(--border, #cc
   .ac-imp-hoja:last-child { break-after: auto; }
   .ac-imp-titulo { font-size: 15px; margin: 0 0 6px; }
 }
-.ac-tall-nivel .ac-tall-grupos { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.ac-tall-semnivel .ac-tall-grupos { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
 .ac-tall-pack { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ac-tall-pack h4 { width: 100%; }
 .ac-tall-pack input[type=text] { flex: 1; min-width: 160px; width: auto; margin: 0; }
 .ac-tall-pack .ac-tall-fotos { margin: 0; }
-.ac-tall-nivel .ac-tall-nombre { font-size: 15px; padding: 4px 8px; }
+.ac-tall-semnivel .ac-tall-nombre { font-size: 15px; padding: 4px 8px; }
 .ac-comp-sug { width: 100%; }
+/* vista previa al pasar el ratón */
+.ac-tall-pop { position: fixed; z-index: 3000; max-width: 320px; background: var(--card, #fff); border: 1px solid var(--border, #ddd); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 8px 10px; pointer-events: none; font-size: 12.5px; }
+.ac-tall-prev { border-top: 4px solid var(--c); margin: -8px -10px 0; padding: 6px 10px 0; }
+.ac-tall-prev img { width: 100%; max-height: 140px; object-fit: cover; border-radius: 6px; margin: 4px 0; }
+.ac-tall-prev-nom { font-weight: 700; font-size: 14px; margin: 2px 0; }
+.ac-tall-prev ul { margin: 4px 0; padding-left: 16px; }
+.ac-tall-prev-al { color: #b45309; }
+.ac-tall-receta-chip { border: 1px dashed #d97706; background: #fff7ed; border-radius: 12px; padding: 1px 10px; cursor: help; font: inherit; font-size: 12.5px; }
+.ac-tall-receta-txt { white-space: pre-wrap; margin: 0; font: inherit; }
+.ac-tall-receta-imp { display: none; }
+li.nota-receta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+li.nota-receta textarea { width: 100%; }
+/* imprimir: cada nivel en una hoja apaisada; «Todos los niveles» compacto */
+@media print {
+  body.imp-talleres .ac-tall-receta-imp { display: block; white-space: pre-wrap; font: inherit; font-size: 9px; margin: 2px 0; }
+  body.imp-talleres .ac-tall-receta-chip { display: none; }
+  body.imp-talleres .ac-tall-pop { display: none; }
+  body.imp-talleres .ac-tall-nivel > .banner { display: none !important; }
+  body.imp-talleres .ac-tall-nivel { gap: 4px; break-after: page; }
+  body.imp-talleres .ac-tall-cal { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  body.imp-talleres .ac-tall-mesn { padding: 0; border: none; break-inside: avoid; }
+  body.imp-talleres .ac-tall-mes h3, body.imp-talleres .ac-tall-mesn h3 { font-size: 9px; margin: 0 0 1px; }
+  body.imp-talleres .ac-tall-sem { font-size: 6.5px; }
+  body.imp-talleres .ac-tall-dias { gap: 1px; }
+  body.imp-talleres .ac-tall-d { min-height: 26px; padding: 0 1px; border-radius: 2px; font-size: 6.5px; }
+  body.imp-talleres .ac-tall-d.fin { min-height: 0; }
+  body.imp-talleres .ac-tall-d .ac-tall-chip { font-size: 6px; padding: 0 1px; line-height: 1.1; }
+  body.imp-talleres .ac-tall-fest { font-size: 5.5px; }
+  body.imp-talleres .ac-tall-unidades { padding: 0; border: none; break-inside: avoid; }
+  body.imp-talleres .ac-tall-unidades h3 { font-size: 9px; margin: 2px 0; }
+  body.imp-talleres .ac-tall-unidades .ac-tall-tabla { font-size: 6.5px; }
+  body.imp-talleres .ac-tall-unidades .ac-tall-chip { font-size: 6px; padding: 0 2px; }
+  body.imp-talleres .ac-tall-unidades .ac-tall-tabla th, body.imp-talleres .ac-tall-unidades .ac-tall-tabla td { padding: 0 2px; }
+  body.imp-talleres .ac-tall-meses { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  body.imp-talleres .ac-tall-mes { padding: 0; border: none; break-inside: avoid; }
+  body.imp-talleres .ac-tall-mes .ac-tall-tabla { font-size: 6px; }
+  body.imp-talleres .ac-tall-mes .ac-tall-tabla th:first-child, body.imp-talleres .ac-tall-mes .ac-tall-f { width: 26px; }
+  body.imp-talleres .ac-tall-mes .ac-tall-tabla td .ac-tall-chip { font-size: 5.5px; padding: 0 1px; margin: 0; }
+  body.imp-talleres .ac-tall-tabla th, body.imp-talleres .ac-tall-tabla td { padding: 0 1px; }
+  body.imp-talleres .ac-par-tabla th, body.imp-talleres .ac-par-tabla td { min-width: 0; padding: 2px; font-size: 8px; }
+  body.imp-talleres .ac-par-tabla .ac-par-lat { min-width: 0; }
+  body.imp-talleres .ac-par-scroll { overflow: visible; }
+}
+/* imprimir un nivel: calendario a la izquierda (10 meses, 5×2) y unidades a la derecha, todo en una hoja apaisada */
+@media print {
+  body.imp-talleres .ac-tall-nivel { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 6px; align-items: start; }
+  body.imp-talleres .ac-tall-nivel > .ac-tall-cal { grid-column: 1; }
+  body.imp-talleres .ac-tall-nivel > .ac-tall-unidades { grid-column: 2; }
+  body.imp-talleres .ac-tall-unidades .ac-tall-tabla th:nth-child(3) { font-size: 0; }
+  body.imp-talleres .ac-tall-d { min-height: 38px; font-size: 7.5px; }
+  body.imp-talleres .ac-tall-d .ac-tall-chip { font-size: 7px; }
+  body.imp-talleres .ac-tall-mes h3, body.imp-talleres .ac-tall-mesn h3 { font-size: 10px; }
+  body.imp-talleres .ac-tall-sem { font-size: 7.5px; }
+  body.imp-talleres .ac-tall-mes .ac-tall-tabla { font-size: 7px; }
+  body.imp-talleres .ac-tall-mes .ac-tall-tabla td .ac-tall-chip { font-size: 6.5px; }
+  body.imp-talleres .ac-tall-semnivel { break-inside: auto; }
+  body.imp-talleres .ac-tall-semnivel .ac-tall-grupos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

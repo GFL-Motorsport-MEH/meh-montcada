@@ -1,3 +1,4 @@
+import os
 """Prueba del calendario de TALLERES (Calendario → Talleres) con un Supabase simulado (sin red ni datos reales).
 Uso:  python3 test/test_talleres.py
 """
@@ -140,7 +141,7 @@ try:
         page.locator("button[data-g='reunion']").click(); page.wait_for_timeout(400)
         page.locator(".ac-tall-reunion input[type=date]").fill(lun.isoformat()); page.locator(".ac-tall-reunion input[type=date]").dispatch_event("change"); page.wait_for_timeout(500)
         check(page.locator(".ac-tall-grupo").count() == 10 and "Cartulinas" in page.locator(".ac-tall-compra").inner_text(), "semana: los talleres de la semana elegida con su ficha y la lista de la compra")
-        check(page.locator(".ac-tall-nivel").count() >= 1 and page.locator(".ac-comp-taller").count() >= 1, "semana: talleres por nivel y lista de la compra por taller")
+        check(page.locator(".ac-tall-semnivel").count() >= 1 and page.locator(".ac-comp-taller").count() >= 1, "semana: talleres por nivel y lista de la compra por taller")
         lin = page.locator(".ac-comp-taller", has_text="Cartulinas").first
         lin.locator("input.ac-comp-n").fill("3"); lin.locator("input.ac-comp-n").dispatch_event("change"); page.wait_for_timeout(300)
         fila = page.locator(".ac-comp-sug tr", has_text="Cartulinas").first
@@ -166,6 +167,9 @@ try:
         sem = page.locator(".ac-tall-semana").inner_text()
         page.locator("button[data-g='parrilla']").click(); page.wait_for_timeout(300)
         check(page.locator(".ac-tall-semana").inner_text() == sem, "Parrilla semanal enseña la misma semana que Talleres")
+        page.locator(".ac-par-tabla .ac-tall-chip").first.hover(); page.wait_for_timeout(200)
+        check(page.locator(".ac-tall-pop .ac-tall-prev").count() == 1, "parrilla: al pasar el ratón se ve la ficha del taller")
+        page.mouse.move(0, 0); page.wait_for_timeout(100)
         page.get_by_role("button", name="← Anterior").click(); page.wait_for_timeout(300)
         sem2 = page.locator(".ac-tall-semana").inner_text()
         page.locator("button[data-g='reunion']").click(); page.wait_for_timeout(300)
@@ -180,6 +184,7 @@ try:
         page.evaluate("() => { window.print = () => {}; }")
         page.get_by_role("button", name="🖨 Imprimir todo").click(); page.wait_for_timeout(600)
         check(page.locator(".ac-imp-todo .ac-imp-hoja").count() == 9 and page.locator(".ac-imp-todo .ac-par-tabla").count() == 1, "imprimir todo prepara 9 hojas (todos, L1–L5, Elvira, parrilla y talleres)")
+        if os.environ.get("PDF"): page.pdf(path=str(SHOTS / "talleres_todo.pdf"), format="A4", landscape=True, print_background=True, prefer_css_page_size=True)
         page.evaluate("() => window.dispatchEvent(new Event('afterprint'))"); page.wait_for_timeout(200)
         check(page.locator(".ac-imp-todo").count() == 0, "y al terminar de imprimir lo quita")
         # cosas a revisar

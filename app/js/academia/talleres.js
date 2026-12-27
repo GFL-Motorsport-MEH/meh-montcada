@@ -28,9 +28,24 @@ const TIPO_MAT = Object.fromEntries(TIPOS_MAT);
 // el pack del welcome pack ya no es una línea de materiales: va en la zona «📦 Pack del welcome pack» de la ficha (solo Arts y Science)
 const TIPOS_MAT_EDIT = TIPOS_MAT.filter(([k]) => k !== 'pack');
 const CON_PACK = new Set(['arts', 'science']);
+// vista previa flotante al pasar el ratón (parrilla semanal, recetas de las notas)
+let popTall = null;
+function conPreview(el, contenido) {
+  if (!el) return el;
+  const quitar = () => { popTall?.remove(); popTall = null; };
+  el.removeAttribute('title');
+  el.addEventListener('mouseenter', () => {
+    quitar(); popTall = h('div', { class: 'ac-tall-pop', role: 'tooltip' }, contenido()); document.body.append(popTall);
+    const r = el.getBoundingClientRect(); const w = popTall.offsetWidth; const hh = popTall.offsetHeight;
+    const x = Math.min(window.innerWidth - w - 8, Math.max(8, r.left)); const y = r.bottom + hh + 8 > window.innerHeight ? Math.max(8, r.top - hh - 6) : r.bottom + 6;
+    popTall.style.left = `${x}px`; popTall.style.top = `${y}px`;
+  });
+  el.addEventListener('mouseleave', quitar);
+  return el;
+}
 const COLOR_NIVEL = { 1: '#2563eb', 2: '#0d9488', 3: '#ca8a04', 4: '#dc2626', 5: '#7c3aed' };
 const EMOJI_T = { arts: '🎨', cooking: '🍳', drama: '🎭', science: '🔬', writers: '📚' };
-const TIPOS_NOTA = [['nota', '📝 Nota'], ['cuidado', '⚠️ Cuidado con…'], ['cambio', '🔄 Cambio de material / pack']];
+const TIPOS_NOTA = [['nota', '📝 Nota'], ['cuidado', '⚠️ Cuidado con…'], ['cambio', '🔄 Cambio de material / pack'], ['receta', '🍰 Receta (al pasar el ratón y al imprimir)']];
 const TIPO_NOTA = Object.fromEntries(TIPOS_NOTA);
 const SIN_CLASE = ['festivo', 'vacaciones', 'sin_clase', 'camp'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -88,6 +103,22 @@ export async function vistaTalleres(ctx, curso, rango) {
   const finClases = () => { if (conf?.config?.fin) return conf.config.fin; const f = `${Number(ini.slice(0, 4)) + 1}-06-30`; return f < fin ? f : fin; };
   const lectivo = (f) => dsem(f) < 5 && f >= primerDia() && f <= finClases() && !sinClase(f);
   const de = (variante, nivel, f) => plan.find((x) => x.variante === variante && x.nivel === nivel && x.fecha === f);
+  // resumen de un taller para la vista previa (parrilla semanal)
+  const previewTaller = (x) => { const ed = edicion(); const fi = fichaDe(x.nivel, x.unidad, x.taller, ed) || {};
+    const ms = ed ? materiales.filter(clave(x.nivel, x.unidad, x.taller, ed)).sort((a, b) => a.orden - b.orden) : [];
+    const ns = ed ? notas.filter(clave(x.nivel, x.unidad, x.taller, ed)) : []; const foto = (fi.fotos || [])[0] || (fi.pack_fotos || [])[0];
+    const al = x.taller === 'cooking' && x.fecha ? alergiasDia(x.variante || 'academia', x.nivel, x.fecha) : [];
+    return h('div', { class: 'ac-tall-prev', style: `--c:${T[x.taller]?.c || '#888'}` },
+      h('div', { class: 'ac-tall-prev-cab' }, h('span', { class: 'ac-niv-tag', style: `--cn:${COLOR_NIVEL[x.nivel]}` }, `L${x.nivel}`), h('b', {}, `${T[x.taller]?.n || x.taller} · u.${x.unidad}`), x.fecha ? h('span', { class: 'muted' }, ` · Día ${diaDeTaller(x.fecha)}`) : null),
+      foto ? h('img', { src: supabase.storage.from('talleres').getPublicUrl(foto).data.publicUrl, alt: '' }) : null,
+      h('div', { class: 'ac-tall-prev-nom' }, fi.nombre || h('span', { class: 'muted' }, 'Sin nombre')),
+      CON_PACK.has(x.taller) ? h('div', { class: 'small' }, fi.sin_pack ? 'Sin pack' : fi.pack_nombre ? `📦 ${fi.pack_nombre}` : '') : null,
+      al.length ? h('div', { class: 'small ac-tall-prev-al' }, `⚠ ${alergiasTxt(al)}`) : null,
+      ms.length ? h('ul', { class: 'small' }, ms.slice(0, 10).map((m) => h('li', {}, `${m.cantidad ? m.cantidad + ' ' : ''}${m.material}`)), ms.length > 10 ? h('li', { class: 'muted' }, `y ${ms.length - 10} más…`) : null) : null,
+      ns.filter((n) => n.tipo !== 'receta').slice(0, 3).map((n) => h('div', { class: 'small muted' }, `${TIPO_NOTA[n.tipo] || ''} ${n.texto.slice(0, 120)}`)),
+      ns.some((n) => n.tipo === 'receta') ? h('div', { class: 'small' }, '🍰 Tiene receta') : null,
+      x.nota ? h('div', { class: 'small muted' }, x.nota) : null);
+  };
   const chip = (x, { conNivel, compacto } = {}) => { if (!x) return null;
     const nom = x.unidad ? nombreDe(x.nivel, x.unidad, x.taller) : ''; const al = x.taller === 'cooking' && x.fecha && x.variante ? alergiasDia(x.variante, x.nivel, x.fecha) : [];
     return h('span', { class: 'ac-tall-chip', style: `--c:${T[x.taller]?.c || '#888'}`, title: `${T[x.taller]?.n || x.taller}${x.unidad ? ' · unidad ' + x.unidad : ''}${nom ? ' · ' + nom : ''}${x.nota ? ' · ' + x.nota : ''}${al.length ? '\n⚠ Alergias: ' + alergiasTxt(al) : ''}` },
@@ -99,6 +130,19 @@ export async function vistaTalleres(ctx, curso, rango) {
   // y tienen algo apuntado en «Alergias / intolerancias» de su ficha
   const numNivel = (s) => Number(String(s || '').match(/\d/)?.[0]) || null;
   const sinAlergia = (t) => !t || /^(no|no tienen?|ninguna|-|no tiene)$/i.test(t.trim());
+  // alumnos de ese nivel que hacen el taller esos días (para los packs del welcome pack: 1 por alumno)
+  function alumnosTaller(variantes, nivel, dias) {
+    const ids = new Set();
+    for (const f of dias) { const d = dsem(f) + 1;
+      for (const g of grupos) {
+        if (g.activo === false || numNivel(g.nivel) !== nivel || !(g.sesiones || []).some((x) => x.dia === d)) continue;
+        const ok = [...variantes].some((v) => (v === 'academia' ? g.modalidad === 'Kids' : g.modalidad === 'Extraescolar' && normalizar(g.colegio || '').includes(normalizar(v))));
+        if (!ok) continue;
+        for (const m of g.miembros || []) { if ((m.fecha_alta && m.fecha_alta > f) || (m.fecha_baja && m.fecha_baja <= f) || (m.dias?.length && !m.dias.includes(d))) continue;
+          const a = alumnoPor.get(m.alumno_id); if (a && a.estado !== 'baja') ids.add(a.id); }
+      } }
+    return ids.size;
+  }
   function alergiasDia(variante, nivel, f) {
     const d = dsem(f) + 1; const vistos = new Map();
     for (const g of grupos) {
@@ -213,6 +257,14 @@ export async function vistaTalleres(ctx, curso, rango) {
       // notas (editables)
       const tipoN = sel(TIPOS_NOTA, 'nota', {}); const texto = h('textarea', { rows: 2, placeholder: 'Qué hay que tener en cuenta, cuidado con…, qué cambia en el pack…' });
       const filaNota = (n) => {
+        if (n.tipo === 'receta') { // receta de repostería: en la ficha solo una etiqueta; el texto, al pasar el ratón y al imprimir
+          const t2 = h('textarea', { rows: Math.min(14, Math.max(3, n.texto.split('\n').length)), 'aria-label': 'Receta', hidden: true }, n.texto);
+          t2.addEventListener('change', async () => { if (!t2.value.trim()) { t2.value = n.texto; return; } const r = await supabase.from('ac_taller_notas').update({ texto: t2.value.trim() }).eq('id', n.id).select().single(); if (!err(r)) { Object.assign(n, r.data); toast('Receta guardada'); avisa(); } });
+          const et = conPreview(h('button', { class: 'ac-tall-receta-chip', type: 'button', title: editor ? 'Clic para editar la receta' : '', onclick: () => { if (editor) t2.hidden = !t2.hidden; } }, '🍰 Receta'),
+            () => h('pre', { class: 'ac-tall-receta-txt' }, n.texto));
+          return h('li', { class: 'nota-receta ac-tall-nota' }, et, h('pre', { class: 'ac-tall-receta-imp solo-imprimir' }, n.texto), t2,
+            editor ? h('button', { class: 'ac-x', type: 'button', title: 'Borrar la receta', 'aria-label': 'Borrar la receta', onclick: async () => { if (!await confirmar({ titulo: 'Borrar receta', texto: '¿Borrar esta receta?', ok: 'Borrar', peligro: true })) return; if (!err(await supabase.from('ac_taller_notas').delete().eq('id', n.id))) { notas = notas.filter((x) => x.id !== n.id); pintarF(); avisa(); } } }, '✕') : null);
+        }
         const t = h('textarea', { rows: Math.min(5, Math.max(1, n.texto.split('\n').length)), disabled: dis, 'aria-label': 'Nota' }, n.texto);
         t.addEventListener('change', async () => { if (!t.value.trim()) { t.value = n.texto; return; } const r = await supabase.from('ac_taller_notas').update({ texto: t.value.trim() }).eq('id', n.id).select().single(); if (!err(r)) { Object.assign(n, r.data); toast('Nota guardada'); avisa(); } });
         const tp = sel(TIPOS_NOTA, n.tipo, { disabled: dis, 'aria-label': 'Tipo de nota' }); tp.addEventListener('change', async () => { const r = await supabase.from('ac_taller_notas').update({ tipo: tp.value }).eq('id', n.id).select().single(); if (!err(r)) { Object.assign(n, r.data); pintarF(); avisa(); } });
@@ -480,7 +532,7 @@ export async function vistaTalleres(ctx, curso, rango) {
       clear(cajaCompra,
         h('h3', { class: 'sub-titulo' }, '🛒 Lista de la compra por taller (cantidades para 1 grupo)'),
         us.length ? h('div', { class: 'ac-comp-talleres' }, porTaller) : h('p', { class: 'small muted' }, 'Esa semana no hay talleres.'),
-        ps.length ? h('div', { class: 'ac-comp-packs' }, h('h4', {}, '📦 Packs del welcome pack'), h('ul', { class: 'ac-tall-lista' }, ps.map((x) => h('li', {}, h('b', {}, `L${x.u.nivel} ${T[x.u.taller].corto} u.${x.u.unidad}: `), x.fi.pack_nombre, ` × ${nGrupos(x.u)}`)))) : null,
+        ps.length ? h('div', { class: 'ac-comp-packs' }, h('h4', {}, '📦 Packs del welcome pack (1 por alumno)'), h('ul', { class: 'ac-tall-lista' }, ps.map((x) => { const na = alumnosTaller(x.u.variantes, x.u.nivel, x.u.dias); return h('li', {}, h('b', {}, `L${x.u.nivel} ${T[x.u.taller].corto} u.${x.u.unidad}: `), x.fi.pack_nombre, ` × ${na} ${na === 1 ? 'alumno' : 'alumnos'}`); }))) : null,
         h('div', { class: 'ac-fila ac-comp-sug-cab' }, h('h3', { class: 'sub-titulo' }, `🧾 Lista de la compra sugerida (${us.reduce((a, u) => a + nGrupos(u), 0)} grupos)`),
           h('button', { class: 'btn small', type: 'button', onclick: async () => { const t = texto(); try { await navigator.clipboard.writeText(t); toast('Lista copiada'); } catch { window.prompt('Copia la lista:', t); } } }, '📋 Copiar'),
           (memo.fuera.length || Object.keys(memo.cant).length || memo.extra.length || Object.keys(memo.grupos).length) ? h('button', { class: 'btn small', type: 'button', title: 'Vuelve a la lista calculada (borra lo cambiado a mano en esta semana)', onclick: async () => {
@@ -499,8 +551,8 @@ export async function vistaTalleres(ctx, curso, rango) {
         h('button', { class: 'btn small', type: 'button', onclick: () => irSemana(sumar(lunes, 7)) }, 'Siguiente →'), h('label', { class: 'small' }, 'u otra semana: ', elegir), h('b', { class: 'ac-tall-semana' }, `Semana del ${corto(lunes)} al ${corto(viernes)}`)),
       h('div', { class: 'small muted' }, 'Talleres de la semana por nivel (academia y Elvira) con su ficha. Arriba, las alergias de Cooking; abajo, la lista de la compra por taller y la sugerida para todos los grupos.'),
       cajaAlerg,
-      grupos2.length ? NIVELES.filter((n) => grupos2.some((g) => g.nivel === n)).map((n) => h('section', { class: 'ac-tall-nivel', style: `--cn:${COLOR_NIVEL[n]}` },
-        h('h3', { class: 'ac-tall-nivel-cab' }, `Level ${n}`), h('div', { class: 'ac-tall-grupos' }, grupos2.filter((g) => g.nivel === n).map((g) => h('div', { class: 'card ac-tall-grupo', style: `--c:${T[g.taller].c}` },
+      grupos2.length ? NIVELES.filter((n) => grupos2.some((g) => g.nivel === n)).map((n) => h('section', { class: 'ac-tall-semnivel', style: `--cn:${COLOR_NIVEL[n]}` },
+        h('h3', { class: 'ac-tall-semnivel-cab' }, `Level ${n}`), h('div', { class: 'ac-tall-grupos' }, grupos2.filter((g) => g.nivel === n).map((g) => h('div', { class: 'card ac-tall-grupo', style: `--c:${T[g.taller].c}` },
         h('div', { class: 'ac-fila' }, chip({ nivel: g.nivel, taller: g.taller, unidad: g.unidad }, { conNivel: true }), g.variante !== 'academia' ? h('span', { class: 'pill info' }, 'Elvira') : null,
           g.variante === 'academia' ? h('span', { class: 'pill', title: textoDia(diaDeTaller(g.dias[0])) }, `Día ${diaDeTaller(g.dias[0])}`) : null,
           h('span', { class: 'small muted' }, g.dias.map((f) => `${DSEM[dsem(f)]} ${Number(f.slice(8))}`).join(', '))),
@@ -637,7 +689,7 @@ export async function vistaTalleres(ctx, curso, rango) {
     if (vista === 'todos') cuerpo = vistaTodos('academia');
     else if (vista === 'reunion') cuerpo = vistaReunion();
     else if (vista === 'listado') cuerpo = vistaListado();
-    else if (vista === 'parrilla') cuerpo = parrillaSemanal(depLec(), { de: (n, f) => de('academia', n, f), chip: (x) => chip(x, { compacto: true }) });
+    else if (vista === 'parrilla') cuerpo = parrillaSemanal(depLec(), { de: (n, f) => de('academia', n, f), chip: (x) => conPreview(chip(x, { compacto: true }), () => previewTaller(x)) });
     else if (vista === 'teens') cuerpo = vistaLecciones(depLec(), leerV('talleres.libro', 'todos'));
     else if (vista === 'elvira') cuerpo = h('div', {}, h('div', { class: 'section-actions' }, h('span', { class: 'small muted' }, 'Cada nivel va un día fijo a la escuela y hace el taller y la unidad del bloque lunes–martes de esa semana.'),
       sel(NIVELES.map((n) => [String(n), `Level ${n}`]), String(elvNivel), { onchange: (e) => { guardarV('talleres.elvira', e.target.value); pintarCuerpo(); } })), vistaNivel('elvira', elvNivel));
@@ -778,7 +830,7 @@ export async function vistaTalleres(ctx, curso, rango) {
     const titulo = (t) => h('h2', { class: 'ac-imp-titulo' }, `${t} · Talleres ${curso.nombre || ''}`);
     const hojas = [['Todos los niveles', () => vistaTodos('academia')], ...NIVELES.map((n) => [`Level ${n}`, () => vistaNivel('academia', n)]),
       ['Extraescolares (Elvira)', () => h('div', {}, NIVELES.map((n) => h('div', {}, h('h3', {}, `Level ${n}`), vistaNivel('elvira', n))))],
-      ['Parrilla semanal', () => parrillaSemanal(depLec(), { de: (n, f) => de('academia', n, f), chip: (x) => chip(x, { compacto: true }) })],
+      ['Parrilla semanal', () => parrillaSemanal(depLec(), { de: (n, f) => de('academia', n, f), chip: (x) => conPreview(chip(x, { compacto: true }), () => previewTaller(x)) })],
       ['Talleres de la semana', () => vistaReunion()]];
     const caja = h('div', { class: 'ac-imp-todo' }, hojas.map(([t, fn]) => { let c; try { c = fn(); } catch (ex) { c = h('p', {}, 'No se ha podido preparar: ', ex.message); } return h('section', { class: 'ac-imp-hoja' }, titulo(t), c); }));
     conImpresion('imp-talleres-todo', caja);
