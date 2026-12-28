@@ -10,7 +10,7 @@ import { avisarHorario } from './fichar.js';
 
 let verPersona = '';
 
-function formContrato(c, personaId, personas) {
+export function formContrato(c, personaId, personas) {
   const d = drawer({ titulo: c ? 'Editar contrato' : 'Nuevo contrato', ancho: 460 });
   const F = { quien: sel(personas.map((u) => [u.id, nombreUsuario(u)]), c?.profile_id || personaId), tipo: sel(TIPOS_CONTRATO, c?.tipo || 'indefinido'), categoria: txt(c?.categoria, { placeholder: 'Profesora, coordinación, administración…' }),
     jornada: sel(JORNADAS, c?.jornada || 'parcial'), horas: numero(c?.horas_semana, { step: '0.5', placeholder: '20' }), inicio: fecha(c?.fecha_inicio || hoyISO()), fin: fecha(c?.fecha_fin), notas: txt(c?.notas) };

@@ -75,3 +75,44 @@ export function horasHorario(filas) {
 export const comoFranjas = (filas) => filas.map((f) => ({ dia: f.dia, hora_inicio: f.hora_inicio, hora_fin: f.hora_fin, concepto: `${f.tipo === 'clase' ? '' : (NOM_TIPO_HORARIO[f.tipo] || '') + ' · '}${f.concepto || ''}${f.fuera ? ' (fuera ×1,5)' : ''}`.replace(/ · $/, '') }));
 export const NOM_FICHAJE = { horario: 'Horario', uno_a_uno: '1to1', sustitucion: 'Sustitución' };
 export const horasFichaje = (f) => horasFranja(f);
+
+// ---- fechas y horas (hora local del navegador; la academia está en España) ----
+export const sumarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const isoDia = (iso) => new Date(iso + 'T12:00:00Z').getUTCDay() || 7; // 1 = lunes … 7 = domingo
+export const lunesDe = (iso) => sumarDias(iso, 1 - isoDia(iso));
+export const finDeMes = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+export const nombreMes = (ym) => new Date(ym + '-15').toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+export const mesSuma = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 15)); return d.toISOString().slice(0, 7); };
+export const horaDe = (ts) => (ts ? new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '');
+export const horaSeg = (ts) => new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export const durTxt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const p = (n) => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`; };
+export const esGestor = (ctx) => ['admin', 'direccion', 'coordinacion'].includes(ctx.rol());
+export const eur = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }));
+
+// Horas enteras que cuentan de un día (igual que tr_horas_enteras en la base de datos): tramos del horario sin 1to1,
+// con las clases a la media hora, y solo las horas completas dentro de cada tramo.
+export function horasEnterasDia(filas, dia) {
+  const tr = filas.filter((f) => f.dia === dia && f.tipo !== 'uno_a_uno').map((f) => [Math.round(minutos(f.hora_inicio) / 30) * 30, Math.round(minutos(f.hora_fin) / 30) * 30]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  const m = [];
+  for (const [a, b] of tr) { const u = m[m.length - 1]; if (u && a <= u[1]) u[1] = Math.max(u[1], b); else m.push([a, b]); }
+  const out = [];
+  for (const [a, b] of m) for (let g = Math.ceil(a / 60); g <= Math.floor(b / 60) - 1; g++) out.push(g);
+  return out;
+}
+// tramos de horas enteras seguidas: [15,16,17] -> «15:00–18:00»
+export const tramosTxt = (horas) => { const o = []; for (const g of horas) { const u = o[o.length - 1]; if (u && u[1] === g) u[1] = g + 1; else o.push([g, g + 1]); } return o.map(([a, b]) => `${String(a).padStart(2, '0')}:00–${String(b).padStart(2, '0')}:00`).join(' · '); };
+export const cuentaFichaje = (f) => f.tipo === 'horario';
+
+// ---- sueldo estimado del mes (todo lo que entra se enseña al lado, nada oculto) ----
+// persona con tarifa por hora: (horas de contrato a la semana × 52/12 + horas extra del mes) × tarifa · con sueldo fijo: el fijo (+ extras × tarifa general)
+export function estimarSueldo({ pago, tarifas, semanal, extras }) {
+  const modo = pago?.modo || 'hora';
+  const bh = pago?.bruto_hora ?? tarifas?.bruto_hora ?? null; const nh = pago?.neto_hora ?? tarifas?.neto_hora ?? null;
+  const mensuales = Math.round(semanal * 52 / 12 * 100) / 100;
+  const horas = modo === 'hora' ? mensuales + extras : extras;
+  const prod = (t) => (t == null ? null : Math.round(horas * Number(t) * 100) / 100);
+  const bruto = modo === 'fijo' ? (pago?.fijo_bruto == null ? null : Number(pago.fijo_bruto) + (prod(tarifas?.bruto_hora) || 0)) : prod(bh);
+  const neto = modo === 'fijo' ? (pago?.fijo_neto == null ? null : Number(pago.fijo_neto) + (prod(tarifas?.neto_hora) || 0)) : prod(nh);
+  const formula = modo === 'fijo' ? `Sueldo fijo${extras ? ` + ${fmtHoras(extras)} extra × tarifa general` : ''}` : `(${fmtHoras(semanal)} a la semana × 52/12 = ${fmtHoras(mensuales)}) + ${fmtHoras(extras)} extra = ${fmtHoras(horas)} × tarifa por hora`;
+  return { bruto, neto, horas, modo, formula, configurado: bruto != null || neto != null };
+}

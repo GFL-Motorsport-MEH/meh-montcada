@@ -43,15 +43,38 @@ try:
         check([m.split("\n")[0].strip() for m in pg.locator(".modulos .modulo").all_inner_texts()] == ["Academia", "Teachers", "Alumnos"], "profesora ve los módulos Academia, Teachers y Alumnos (no Facturación)")
         pg.close()
 
-        print("1b. profesora: módulo Teachers con lo suyo y sin Equipo")
+        print("1b. profesora: módulo Teachers con su página principal y sin lo del equipo")
         pg = abrir(b, "profesora", "tr_portal")
         t = tabs(pg); print("  ", t)
-        check(t == ["Mi portal", "Fichar", "Contrato y horario", "Bolsa de horas", "Documentos", "Configuración"], "profesora ve Mi portal, Fichar, Contrato y horario, Bolsa de horas y Documentos, sin Equipo")
+        check(t == ["Mi portal", "Fichar", "Contrato y horario", "Documentos", "Configuración"], "profesora ve Mi portal, Fichar, Contrato y horario y Documentos (sin Bolsa de horas ni Equipo)")
+        check(pg.evaluate("location.hash") == "#/tr_portal", "la profesora entra directamente en su página principal")
         pg.evaluate("window.location.hash = '#/tr_fichar'"); pg.wait_for_timeout(600)
-        check(pg.locator(".banner.error").count() == 0 and "Avisos de horario" not in pg.locator("main").inner_text() and "Equipo ·" not in pg.locator("main").inner_text(), "Fichar de la profesora: solo lo suyo (sin el resumen del equipo ni los avisos)")
+        check(pg.locator(".banner.error").count() == 0 and pg.locator(".tr-subtabs").count() == 0 and "Avisos de horario" not in pg.locator("main").inner_text(), "Fichar de la profesora: solo lo suyo (sin Panel del equipo ni Cuadrante)")
+        check(pg.locator(".tr-jornada").count() == 1 and pg.get_by_role("button", name="▶ Iniciar fichaje").count() == 1, "Fichar de la profesora: botón de iniciar fichaje")
+        pg.evaluate("window.location.hash = '#/tr_portal'"); pg.wait_for_timeout(600)
         check(pg.locator("main").inner_text().count("Hola") >= 1 and pg.locator(".banner.error").count() == 0, "Mi portal de la profesora carga sin errores")
         pg.evaluate("window.location.hash = '#/tr_equipo'"); pg.wait_for_timeout(500)
-        check(pg.evaluate("document.body.dataset.modulo") == "trabajadores" and "Equipo" not in [x.strip() for x in pg.locator(".tabs .tab[aria-current=page]").all_inner_texts()], "profesora no puede abrir Equipo (vuelve a su primera pantalla)")
+        check(pg.evaluate("document.body.dataset.modulo") == "trabajadores" and pg.locator(".tabs .tab[aria-current=page]").first.inner_text().strip() == "Mi portal", "el enlace antiguo a Equipo lleva a Mi portal")
+        # escenario: grupos hoy, alumnos (uno cumple años hoy), contrato y horas extra
+        pg.evaluate("""() => { const m = window.__mock.db; const hoy = new Date(); const iso = (d) => d.toISOString().slice(0, 10); const dw = (hoy.getDay() + 6) % 7 + 1;
+          const curso = m.cursos.find((c) => c.fecha_inicio <= iso(hoy) && iso(hoy) <= c.fecha_fin) || m.cursos.at(-1); const dd = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+          m.ac_profesoras.push({ id: 'prof-t', nombre: 'Admin Prueba', color: '#4f7cff', activa: true, orden: 1, profile_id: 'u-admin' });
+          m.ac_grupos.push({ id: 'gt1', curso_id: curso.id, nombre: 'KIDS 1', nivel: 'Kids', profesora_id: 'prof-t', activo: true, capacidad: 8, miembros: [] },
+                           { id: 'gt2', curso_id: curso.id, nombre: 'TEENS A2', nivel: 'A2', profesora_id: 'prof-t', activo: true, capacidad: 8});
+          m.ac_sesiones.push({ id: 'st1', grupo_id: 'gt1', dia: dw, hora_inicio: '17:00', hora_fin: '18:00' }, { id: 'st2', grupo_id: 'gt2', dia: dw, hora_inicio: '18:00', hora_fin: '19:30' });
+          const nac = (y) => `${y}-${iso(hoy).slice(5)}`;
+          m.ac_alumnos.push({ id: 'a1', num: 1, nombre: 'Lucía', apellidos: 'Pérez Gil', estado: 'inscrito', fecha_nacimiento: nac(2016) }, { id: 'a2', num: 2, nombre: 'Hugo', apellidos: 'Martín Soler', estado: 'inscrito', fecha_nacimiento: '2015-03-02' }, { id: 'a3', num: 3, nombre: 'Marta', apellidos: 'Ruiz Vega', estado: 'inscrito', fecha_nacimiento: '2011-09-20' });
+          m.ac_alumno_grupo.push({ id: 'm1', alumno_id: 'a1', grupo_id: 'gt1' }, { id: 'm2', alumno_id: 'a2', grupo_id: 'gt1' }, { id: 'm3', alumno_id: 'a3', grupo_id: 'gt2' });
+          m.tr_contratos.push({ id: 'ct1', profile_id: 'u-admin', tipo: 'indefinido', jornada: 'parcial', horas_semana: 20, fecha_inicio: '2026-09-01', pendiente_validar: false });
+          m.tr_horas.push({ id: 'h1', profile_id: 'u-admin', fecha: dd(-3), tipo: 'extra', horas: 3, concepto: 'Reunión de padres' });
+          return import('/js/academia/api.js').then((x) => x.invalidar()); }""")
+        pg.evaluate("window.dispatchEvent(new Event('hashchange'))"); pg.wait_for_timeout(1200)
+        txt = pg.locator("main").inner_text()
+        check(pg.locator("[data-t=portada]").count() == 1 and pg.locator("[data-t=calendario]").count() == 1 and pg.locator("[data-t=grupos-dia]").count() == 1 and pg.locator("[data-t=cumples]").count() == 1 and pg.locator("[data-t=talleres]").count() == 1 and pg.locator("[data-t=bolsa]").count() == 1 and pg.locator(".banner.error").count() == 0, "página principal: fichaje, calendario, horario del día, grupos, cumpleaños, talleres y bolsa de horas")
+        dia_ok = pg.evaluate("(new Date().getDay() + 6) % 7") < 5
+        if dia_ok: check("KIDS 1" in txt and "Lucía" in txt, "grupos del día y cumpleaños de sus alumnos de hoy")
+        pg.set_viewport_size({"width": 1280, "height": 1500}); pg.wait_for_timeout(300)
+        pg.screenshot(path=str(TEST / "shots" / "tr_portada_profesora.png"), full_page=True)
         pg.close()
 
         print("2. coordinación: academia sin pagos ni remesas")
@@ -68,7 +91,7 @@ try:
         check(not any(x.startswith("Balance") or x.startswith("Gastos") for x in t), "dirección NO ve Balance ni Gastos")
         pg.close()
         pg = abrir(b, "direccion", "tr_portal")
-        check("Equipo" in tabs(pg), "dirección ve la pestaña Equipo")
+        check(tabs(pg)[:2] == ["Mi portal", "Fichar"] and "Equipo" not in tabs(pg), "dirección: Mi portal y Fichar, sin pestañas Equipo ni Bolsa de horas")
         pg.close()
 
         print("4. administrador: matriz editable")

@@ -253,8 +253,25 @@ export function createClient() {
         const ses = db.ac_sesiones.map((s) => ({ s, g: db.ac_grupos.find((g) => g.id === s.grupo_id) })).filter(({ s, g }) => g && g.activo !== false && profs.includes(s.profesora_id || g.profesora_id))
           .map(({ s, g }) => ({ dia: s.dia, hora_inicio: s.hora_inicio, hora_fin: s.hora_fin, tipo: 'clase', concepto: g.nombre, fuera: !!g.colegio }));
         const bl = db.ac_profesora_bloqueos.filter((b) => profs.includes(b.profesora_id) && b.tipo !== 'no_disponible').map((b) => ({ dia: b.dia, hora_inicio: b.hora_inicio, hora_fin: b.hora_fin, tipo: b.tipo, concepto: b.nota || b.tipo, fuera: false }));
+        const fijo = (db.tr_pago || []).find((x) => x.profile_id === args.p_profile)?.horario_fijo;
+        if (fijo) return { data: [...(db.tr_horario || []).filter((x) => x.profile_id === args.p_profile).map((x) => ({ dia: x.dia, hora_inicio: x.hora_inicio, hora_fin: x.hora_fin, tipo: 'jornada', concepto: x.concepto || 'Jornada', fuera: false })), ...bl.filter((b) => b.tipo === 'uno_a_uno')], error: null };
         return { data: [...ses, ...bl], error: null };
       }
+      // Teachers: iniciar / parar el fichaje con hora exacta (las horas enteras del horario que cubre se copian a tr_fichajes)
+      if (fn === 'tr_jornada_iniciar') {
+        const yo = session?.user?.id; db.tr_jornadas = db.tr_jornadas || [];
+        if (db.tr_jornadas.some((j) => j.profile_id === yo && !j.fin)) return { data: null, error: { message: 'Ya tienes un fichaje iniciado. Páralo antes de iniciar otro.' } };
+        const ahora = window.__mock.ahora ? new Date(window.__mock.ahora) : new Date(); const p = (n) => String(n).padStart(2, '0');
+        const j = { id: 'id-' + (nextId++), profile_id: yo, fecha: `${ahora.getFullYear()}-${p(ahora.getMonth() + 1)}-${p(ahora.getDate())}`, inicio: ahora.toISOString(), fin: null, nota: null, created_at: ahora.toISOString() };
+        db.tr_jornadas.push(j); return { data: j, error: null };
+      }
+      if (fn === 'tr_jornada_parar') {
+        const yo = session?.user?.id; const j = (db.tr_jornadas || []).find((x) => x.profile_id === yo && !x.fin);
+        if (!j) return { data: null, error: { message: 'No hay ningún fichaje iniciado.' } };
+        j.fin = window.__mock.fin ? new Date(window.__mock.fin).toISOString() : new Date(Date.now() + 1000).toISOString();
+        return { data: j, error: null };
+      }
+      if (fn === 'tr_jornada_corregir') { const j = (db.tr_jornadas || []).find((x) => x.id === args.p_id); if (!j) return { data: null, error: { message: 'No existe esa jornada.' } }; j.inicio = args.p_inicio; j.fin = args.p_fin; return { data: 0, error: null }; }
       if (fn === 'tr_fichar_horario') {
         const yo = session?.user?.id; const d = new Date(args.p_fecha + 'T12:00:00Z').getUTCDay() || 7;
         const profs = db.ac_profesoras.filter((p) => p.profile_id === yo).map((p) => p.id);

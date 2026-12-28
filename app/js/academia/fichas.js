@@ -11,7 +11,7 @@ import { verDocumento, vistaPrevia } from '../visor-factura.js';
 export const ESTADOS = [['borrador', 'Borrador'], ['enviada', 'Enviada'], ['revisada', 'Revisada'], ['cerrada', 'Cerrada']];
 export const FIRMA_FAMILIA = { no_requiere: '', pendiente_imprimir: 'Pendiente de imprimir y firmar', pendiente_escanear: 'Pendiente de escanear la hoja firmada', firmada: 'Hoja firmada subida' };
 export const MODULOS = { tutorias: ['Tutorías', '#/ac_tutorias'], seguimiento: ['Seguimiento', '#/ac_seguimiento'], alumnos: ['Alumnos', '#/ac_alumnos'], notas: ['Alumnos › Notas', '#/al_notas'], informes: ['Alumnos › Informes', '#/al_informes'],
-  trabajadores: ['Teachers', '#/tr_equipo'], talleres: ['Talleres', '#/ac_tareas'], agenda: ['Agenda', '#/ac_tareas'], alergias: ['Alergias', '#/ac_alumnos'], autorizaciones: ['Autorizaciones', '#/ac_recogidas'], studyclub: ['Study Club', '#/al_studyclub'], cambio_curso: ['Cambio de curso', '#/ac_cambio_curso'] };
+  trabajadores: ['Teachers', '#/tr_portal'], talleres: ['Talleres', '#/ac_tareas'], agenda: ['Agenda', '#/ac_tareas'], alergias: ['Alergias', '#/ac_alumnos'], autorizaciones: ['Autorizaciones', '#/ac_recogidas'], studyclub: ['Study Club', '#/al_studyclub'], cambio_curso: ['Cambio de curso', '#/ac_cambio_curso'] };
 
 // ---------- dibujo de la ficha (editable o solo lectura) ----------
 // Devuelve { el, leer() }: leer() da los datos tal como están ahora.

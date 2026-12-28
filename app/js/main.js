@@ -174,6 +174,7 @@ function rutaActual() {
   let r = (window.location.hash.match(/^#\/(\w+)/) || [])[1];
   if (r === 'academia') r = 'ac_alumnos'; // enlace antiguo: el Resumen pasó a Facturación
   if (r === 'ac_portal') r = 'tr_documentos'; // «Mi portal» ya no está en Academia: pasó al módulo Trabajadores
+  if (r === 'tr_horas' || r === 'tr_equipo') r = 'tr_portal'; // la bolsa de horas y el equipo ya no tienen pestaña: están en Mi portal y en la ficha de cada persona
   if (r === 'ac_resumen') r = 'ingresos'; // el Resumen de Pagos ahora es el Resumen de Ingresos
   if (RUTAS[r] && puedeRuta(r)) return r;
   const mismo = RUTAS[r] && primeraRuta(RUTAS[r].modulo); // pantalla sin permiso de un módulo al que sí tiene acceso: a la primera de ese módulo
@@ -638,7 +639,10 @@ async function arrancar() {
   state.taxonomia = taxonomia;
   state.cursoId = ctx.soloEscaner() ? (cursos.find((c) => c.fecha_inicio <= hoy && hoy <= c.fecha_fin) || state.cursosVisibles.at(-1))?.id : await elegirCurso();
   await pPrefs; // pestañas, ajustes y orden de tablas ya se pidieron arriba
-  if (!window.location.hash.replace('#', '').replace('/', '') && ajustes().inicio !== 'ultimo') irAModulo(ajustes().inicio);
+  const sinHash = !window.location.hash.replace('#', '').replace('/', '');
+  // las profesoras (y coordinación) entran siempre en su página principal de Teachers
+  if (sinHash && ['profesora', 'coordinacion'].includes(ctx.rol()) && puedeRuta('tr_portal')) window.location.hash = '#/tr_portal';
+  else if (sinHash && ajustes().inicio !== 'ultimo') irAModulo(ajustes().inicio);
   state.arrancado = true;
   // cambios en vivo: lo que guarden otras personas se ve aquí al poco, sin perder el sitio
   enVivo.empezar(state.perfil?.id, async () => {
