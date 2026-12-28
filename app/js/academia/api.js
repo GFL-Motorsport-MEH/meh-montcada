@@ -13,7 +13,7 @@ const PAGE = 1000;
 // (La base de datos aplica lo mismo a los usuarios con centro fijo: esto es para que el resto vea solo el centro elegido.)
 let centroActivo = '';
 let centroPrincipal = null;
-const RAIZ = new Set(['al_teens_grupos', 'al_teens_alumnos', 'al_teens_notas', 'al_teens_config', 'al_actividades', 'ac_alumnos', 'ac_grupos', 'ac_aulas', 'ac_profesoras', 'ac_tareas', 'ac_reuniones', 'ac_documentos', 'ac_biblioteca_items', 'ac_remesas', 'ac_responsables', 'ac_wp_alumnos', 'ac_wp_movimientos', 'ac_wp_registro', 'ac_wp_packs']);
+const RAIZ = new Set(['al_ofertas', 'al_teens_grupos', 'al_teens_alumnos', 'al_teens_notas', 'al_teens_config', 'al_actividades', 'ac_alumnos', 'ac_grupos', 'ac_aulas', 'ac_profesoras', 'ac_tareas', 'ac_reuniones', 'ac_documentos', 'ac_biblioteca_items', 'ac_remesas', 'ac_responsables', 'ac_wp_alumnos', 'ac_wp_movimientos', 'ac_wp_registro', 'ac_wp_packs']);
 // calendario por centro (0188): marcas, eventos, colegios y enlaces son de un centro o comunes (centro_id vacío).
 // Con un centro elegido se ve lo suyo y lo común; lo nuevo se crea en el centro elegido (o común con «Todos los centros»), salvo que se diga otro.
 const COMUNES = new Set(['ac_calendario_marcas', 'ac_calendario_eventos', 'ac_colegios_ref', 'ac_calendario_feeds']);
@@ -100,7 +100,7 @@ const CLAVES = {
   ac_biblioteca_items: /^(bibitems|merchmov)$/, ac_merch_movimientos: /^(merchmov|bibitems)$/, ac_bajas: /^bajas$/, ac_tutorias: /^tutorias$/, ac_formularios: /^formularios$/, ac_formulario_respuestas: /^formresp/, ac_nivel_historial: /^nivelHistorial$/, ac_calendario_marcas: /^cal/, ac_calendario_eventos: /^cal/, ac_evento_asignados: /^evAsig$/,
   ac_profesoras: /^profesoras$/, ac_aulas: /^aulas$/, ac_vinculos: /^vinculos$/, ac_responsables: /^(responsables|alumnos)$/,
   ac_alumnos: /^(alumnos|bajas|prestamos|merchmov|tutorias|anot|rec|rpag|ag)/,
-  al_actividades: /^alact$/,
+  al_actividades: /^alact$/, al_ofertas: /^alof$/,
   ac_formulario_gastos: /^formgastos$/,
   ac_grupo_pendientes: /^grupos/, ac_profesora_bloqueos: /^bloqueos$/, ac_aula_usos: /^aulaUsos/,
   al_teens_grupos: /^teens$/, al_teens_alumnos: /^teens$/, al_teens_notas: /^teens$/, al_teens_config: /^teens$/,
@@ -390,6 +390,7 @@ export async function quitarDocAlumno(doc) {
 }
 export const responsables = () => memo('responsables', () => all('ac_responsables'));
 // actividades del módulo Alumnos (salidas, talleres…): tabla de centro, por eso se lee desde aquí
+export const alOfertas = () => memo('alof', () => all('al_ofertas'));
 export const alActividades = () => memo('alact', () => all('al_actividades').then((l) => l.sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')))));
 
 // TEENS Championship (módulo Alumnos): grupos, alumnos, notas en bruto y configuración de pesos/totales

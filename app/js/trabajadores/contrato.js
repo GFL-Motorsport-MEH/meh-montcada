@@ -5,7 +5,7 @@ import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO } from '../ui.js
 import * as api from './api.js';
 import { campo, sel, txt, fecha, numero, tabla, cabecera, refrescar, drawer, DIAS } from '../academia/kit.js';
 import { abrir } from './documentos.js';
-import { TIPOS_CONTRATO, NOM_CONTRATO, JORNADAS, hhmm, fmtHoras, sumaHoras, vigente, diasHasta, personasVisibles, nombreUsuario, semana, nombreDia, horasHorario, comoFranjas } from './util.js';
+import { TIPOS_CONTRATO, NOM_CONTRATO, JORNADAS, hhmm, fmtHoras, sumaHoras, vigente, diasHasta, personasVisibles, nombreUsuario, semana, nombreDia, horasHorario, comoFranjas, horasDeContrato } from './util.js';
 import { avisarHorario } from './fichar.js';
 
 let verPersona = '';
@@ -13,13 +13,18 @@ let verPersona = '';
 export function formContrato(c, personaId, personas) {
   const d = drawer({ titulo: c ? 'Editar contrato' : 'Nuevo contrato', ancho: 460 });
   const F = { quien: sel(personas.map((u) => [u.id, nombreUsuario(u)]), c?.profile_id || personaId), tipo: sel(TIPOS_CONTRATO, c?.tipo || 'indefinido'), categoria: txt(c?.categoria, { placeholder: 'Profesora, coordinación, administración…' }),
-    jornada: sel(JORNADAS, c?.jornada || 'parcial'), horas: numero(c?.horas_semana, { step: '0.5', placeholder: '20' }), inicio: fecha(c?.fecha_inicio || hoyISO()), fin: fecha(c?.fecha_fin), notas: txt(c?.notas) };
-  d.cuerpo.append(h('div', { class: 'form-section' }, campo('Trabajador', F.quien, { full: true }), campo('Tipo de contrato', F.tipo), campo('Puesto', F.categoria), campo('Jornada', F.jornada), campo('Horas por semana', F.horas),
+    jornada: sel(JORNADAS, c?.jornada || 'parcial'), inicio: fecha(c?.fecha_inicio || hoyISO()), fin: fecha(c?.fecha_fin), notas: txt(c?.notas) };
+  // las horas del contrato son siempre las del horario: no se escriben, se calculan
+  const zonaHoras = h('div', { class: 'muted' }, 'Calculando…');
+  let horasHor = null;
+  const calcular = async () => { try { horasHor = horasHorario(await api.horarioDe(F.quien.value)).contrato; } catch { horasHor = null; } zonaHoras.textContent = horasHor ? `${fmtHoras(horasHor)} (las del horario)` : 'Sin horario: se quedan vacías hasta que tenga horario'; };
+  F.quien.addEventListener('change', calcular); calcular();
+  d.cuerpo.append(h('div', { class: 'form-section' }, campo('Trabajador', F.quien, { full: true }), campo('Tipo de contrato', F.tipo), campo('Puesto', F.categoria), campo('Jornada', F.jornada), campo('Horas por semana', zonaHoras),
     campo('Fecha de inicio', F.inicio, { req: true }), campo('Fecha de fin (vacía = sin fin)', F.fin), campo('Notas', F.notas, { full: true })));
   const guardar = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
     if (!F.inicio.value) { toast('Pon la fecha de inicio.', 'error'); return; }
     if (F.fin.value && F.fin.value < F.inicio.value) { toast('La fecha de fin es anterior a la de inicio.', 'error'); return; }
-    const fila = { profile_id: F.quien.value, tipo: F.tipo.value, categoria: F.categoria.value.trim() || null, jornada: F.jornada.value, horas_semana: F.horas.value === '' ? null : Number(String(F.horas.value).replace(',', '.')),
+    const fila = { profile_id: F.quien.value, tipo: F.tipo.value, categoria: F.categoria.value.trim() || null, jornada: F.jornada.value, horas_semana: horasHor || (c?.horas_semana ?? null),
       fecha_inicio: F.inicio.value, fecha_fin: F.fin.value || null, notas: F.notas.value.trim() || null };
     guardar.disabled = true;
     try { if (c) await api.upd('tr_contratos', c.id, fila); else await api.ins('tr_contratos', fila); toast('Contrato guardado'); d.cerrar(); refrescar(); } catch (ex) { toast(ex.message, 'error'); guardar.disabled = false; }
@@ -52,11 +57,13 @@ export async function renderContrato(view, ctx) {
     const estado = (c) => (c.pendiente_validar ? 'Pendiente de validar' : c.fecha_inicio > hoy ? 'Futuro' : c.fecha_fin && c.fecha_fin < hoy ? 'Finalizado' : 'En vigor');
     const filtro = veTodos ? h('div', { class: 'filters' }, sel(personas.map((u) => [u.id, nombreUsuario(u)]), pid, { onchange: (e) => { verPersona = e.target.value; pintar(); }, 'aria-label': 'Trabajador' })) : null;
 
+    // contrato en vigor (o en borrador): las horas del horario; los antiguos, lo que se apuntó entonces
+    const horasC = (c) => (c === vig || c.pendiente_validar ? horasDeContrato(c, { contrato: ha.length ? hh.contrato : sumaHoras(fr) }) : Number(c.horas_semana || 0));
     const tablaContratos = tabla([
       { t: 'Estado', s: estado, v: (c) => h('span', { class: 'pill ' + (estado(c) === 'En vigor' ? 'ok' : c.pendiente_validar ? 'warn' : 'off') }, estado(c)) },
       { t: 'Contrato', v: (c) => NOM_CONTRATO[c.tipo] || c.tipo }, { t: 'Puesto', v: (c) => c.categoria || '' },
       { t: 'Jornada', v: (c) => (c.jornada === 'completa' ? 'Completa' : 'Parcial') },
-      { t: 'Horas/semana', num: true, s: (c) => Number(c.horas_semana || 0), v: (c) => (c.horas_semana == null ? '' : fmtHoras(c.horas_semana)) },
+      { t: 'Horas/semana', num: true, s: (c) => horasC(c), v: (c) => (horasC(c) ? fmtHoras(horasC(c)) : '') },
       { t: 'Inicio', s: (c) => c.fecha_inicio, v: (c) => fmtFecha(c.fecha_inicio) }, { t: 'Fin', s: (c) => c.fecha_fin || '', v: (c) => (c.fecha_fin ? fmtFecha(c.fecha_fin) : 'Sin fin') },
       { t: 'Notas', v: (c) => c.notas || '' },
       ...(gestiona ? [{ t: '', sin: true, v: (c) => h('span', {}, c.pendiente_validar ? h('button', { class: 'btn small primary', type: 'button', title: 'Confirmo que los datos coinciden con el contrato firmado', onclick: async () => {
@@ -69,11 +76,10 @@ export async function renderContrato(view, ctx) {
     ], cs, { vacio: 'No hay contratos registrados.', ordenable: false });
 
     const hayBorrador = gestiona && cs.some((c) => c.pendiente_validar);
-    const avisoBorrador = hayBorrador ? h('div', { class: 'banner warn', role: 'status' }, 'Hay un contrato en borrador: revisa tipo, horas y fechas con el contrato firmado (abajo, «Contratos firmados»), corrígelo con «Editar» y pulsa «Validar». Hasta entonces no cuenta como contrato en vigor ni lo ve la persona.') : null;
+    const avisoBorrador = hayBorrador ? h('div', { class: 'banner warn', role: 'status' }, 'Hay un contrato en borrador: revisa tipo y fechas con el contrato firmado (abajo, «Contratos firmados»), corrígelo con «Editar» y pulsa «Validar». Hasta entonces no cuenta como contrato en vigor ni lo ve la persona.') : null;
     const horasManual = sumaHoras(fr);
     const horasCuenta = ha.length ? hh.contrato : horasManual;
-    const aviso = vig?.horas_semana != null && (ha.length || fr.length) && Math.abs(horasCuenta - Number(vig.horas_semana)) > 0.01
-      ? h('div', { class: 'banner warn', role: 'status' }, `El horario suma ${fmtHoras(horasCuenta)} de contrato a la semana y el contrato en vigor dice ${fmtHoras(vig.horas_semana)}.`) : null;
+    const aviso = null;
     const venceEn = vig?.fecha_fin ? diasHasta(vig.fecha_fin, hoy) : null;
     const avisoFin = venceEn !== null && venceEn <= 60 ? h('div', { class: 'banner warn', role: 'status' }, `El contrato en vigor termina el ${fmtFecha(vig.fecha_fin)} (${venceEn === 0 ? 'hoy' : `en ${venceEn} días`}).`) : null;
 

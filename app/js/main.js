@@ -446,10 +446,9 @@ function pintarTabsBase(actual) {
   clear(modulosEl, mods.map((m) => h('button', { type: 'button', class: 'modulo', 'aria-pressed': String(m.id === modulo), title: m.sub, onclick: () => irAModulo(m.id) },
     h('span', { class: 'modulo-titulo' }, m.titulo))));
   const tab = (id, label) => h('a', { class: 'tab', href: `#/${id}`, 'aria-current': id === actual ? 'page' : false }, label);
-  const proximamente = (label) => h('span', { class: 'tab disabled', title: 'Próximamente' }, label, h('span', { class: 'soon' }, 'pronto'));
   subTabsEl.hidden = true; clear(subTabsEl);
   if (modulo === 'academia') {
-    clear(tabsEl, TABS_ACADEMIA.filter(([id]) => puedeRuta(id)).map(([id, label]) => (id === 'ac_recogidas' ? pestanaAutorizaciones(actual, label) : tab(id, label))), ctx.ve('ac_alumnos') ? proximamente('Asistencia') : null, tab('ajustes', 'Configuración'));
+    clear(tabsEl, TABS_ACADEMIA.filter(([id]) => puedeRuta(id)).map(([id, label]) => (id === 'ac_recogidas' ? pestanaAutorizaciones(actual, label) : tab(id, label))), tab('ajustes', 'Configuración'));
     return;
   }
   if (modulo === 'trabajadores') {

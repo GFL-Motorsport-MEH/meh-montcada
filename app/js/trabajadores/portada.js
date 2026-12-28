@@ -10,7 +10,7 @@ import { irA } from '../alumnos/util.js';
 import { calMes } from './calendario.js';
 import { tarjetaJornada } from './jornada.js';
 import { abrir } from './documentos.js';
-import { NOM_CONTRATO, NOM_TIPO_HORARIO, fmtHoras, claseSaldo, vigente, diasHasta, semana, horasHorario, comoFranjas, nombreUsuario, isoDia, mesSuma, finDeMes, nombreMes, horasEnterasDia, tramosTxt, horasFichaje } from './util.js';
+import { NOM_CONTRATO, NOM_TIPO_HORARIO, fmtHoras, claseSaldo, vigente, diasHasta, semana, horasHorario, comoFranjas, nombreUsuario, isoDia, mesSuma, finDeMes, nombreMes, horasEnterasDia, tramosTxt, horasFichaje , horasDeContrato } from './util.js';
 
 const NOM_DOC = { nomina: 'Nómina', contrato: 'Contrato', certificado: 'Certificado', otro: 'Otro' };
 const TALL = Object.fromEntries(TALLERES.map(([k, n, c]) => [k, { n, c }]));
@@ -129,7 +129,7 @@ export async function renderPortada(view, ctx, { persona = null, volver = null }
     fr.length ? semana(fr) : h('div', { class: 'muted' }, 'No hay horario registrado. Si te falta algo, avisa en Fichar › «Mi horario no es correcto».'));
   const contrato = conContrato ? h('div', { class: 'card tr-card' }, h('h3', {}, 'Mi contrato'),
     vig ? h('dl', { class: 'tr-datos' }, h('dt', {}, 'Contrato'), h('dd', {}, NOM_CONTRATO[vig.tipo] || vig.tipo), vig.categoria ? [h('dt', {}, 'Puesto'), h('dd', {}, vig.categoria)] : null,
-      h('dt', {}, 'Jornada'), h('dd', {}, `${vig.jornada === 'completa' ? 'Completa' : 'Parcial'}${vig.horas_semana != null ? ` · ${fmtHoras(vig.horas_semana)} a la semana` : ''}`),
+      h('dt', {}, 'Jornada'), h('dd', {}, `${vig.jornada === 'completa' ? 'Completa' : 'Parcial'}${horasDeContrato(vig, hh) ? ` · ${fmtHoras(horasDeContrato(vig, hh))} a la semana` : ''}`),
       h('dt', {}, 'Desde'), h('dd', {}, fmtFecha(vig.fecha_inicio)), h('dt', {}, 'Hasta'), h('dd', {}, vig.fecha_fin ? `${fmtFecha(vig.fecha_fin)}${fin <= 60 ? ` (en ${fin} días)` : ''}` : 'Sin fecha de fin'))
       : h('div', { class: 'muted' }, cs.some((c) => c.pendiente_validar) ? 'Tu contrato está pendiente de validar por dirección.' : 'No hay ningún contrato en vigor registrado.'),
     h('div', { style: 'margin-top:8px' }, h('a', { class: 'link-btn', href: '#/tr_contrato' }, 'Ver contrato y horario →'))) : null;

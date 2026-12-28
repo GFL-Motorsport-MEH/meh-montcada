@@ -116,3 +116,7 @@ export function estimarSueldo({ pago, tarifas, semanal, extras }) {
   const formula = modo === 'fijo' ? `Sueldo fijo${extras ? ` + ${fmtHoras(extras)} extra × tarifa general` : ''}` : `(${fmtHoras(semanal)} a la semana × 52/12 = ${fmtHoras(mensuales)}) + ${fmtHoras(extras)} extra = ${fmtHoras(horas)} × tarifa por hora`;
   return { bruto, neto, horas, modo, formula, configurado: bruto != null || neto != null };
 }
+
+// Regla de Gustavo (28-dic): las horas de contrato son siempre las del horario (Academia › Horarios, o el horario fijo).
+// Solo si la persona no tiene horario se usa lo apuntado en el contrato.
+export const horasDeContrato = (vig, hh) => (hh && hh.contrato > 0 ? hh.contrato : Number(vig?.horas_semana || 0));

@@ -7,7 +7,7 @@ import * as ac from '../academia/api.js';
 import { drawer, campo, sel, txt, fecha, numero, nombreCentro, refrescar, pill } from '../academia/kit.js';
 import { formContrato } from './contrato.js';
 import { abrir } from './documentos.js';
-import { NOM_CONTRATO, TIPOS_HORAS, NOM_HORAS, fmtHoras, claseSaldo, vigente, semana, horasHorario, comoFranjas, nombreUsuario, horasFichaje, NOM_FICHAJE, mesSuma, finDeMes, nombreMes, estimarSueldo, eur, saldos } from './util.js';
+import { horasDeContrato, NOM_CONTRATO, TIPOS_HORAS, NOM_HORAS, fmtHoras, claseSaldo, vigente, semana, horasHorario, comoFranjas, nombreUsuario, horasFichaje, NOM_FICHAJE, mesSuma, finDeMes, nombreMes, estimarSueldo, eur, saldos } from './util.js';
 
 const NOM_DOC = { nomina: 'Nómina', contrato: 'Contrato', certificado: 'Certificado', otro: 'Otro' };
 const NOM_ROL = { admin: 'Administración', direccion: 'Dirección', coordinacion: 'Coordinación', profesora: 'Profesora' };
@@ -35,7 +35,7 @@ export async function abrirFicha(ctx, profileId) {
       h('div', {}, h('h3', {}, nombreUsuario(u)), h('div', { class: 'small muted' }, [NOM_ROL[u.rol] || u.rol, centro ? nombreCentro(centro) : null, u.email].filter(Boolean).join(' · '))),
       veTodos && profileId !== yo.id ? h('button', { class: 'btn', type: 'button', onclick: () => { guardarV('trab.vercomo', profileId); d.cerrar(); location.hash = '#/tr_portal'; refrescar(); } }, 'Ver su página como profesora') : null);
 
-    const contrato = hoyBloque('Contrato', cs.length ? h('ul', { class: 'tr-lista' }, cs.map((c) => h('li', {}, h('span', {}, h('strong', {}, NOM_CONTRATO[c.tipo] || c.tipo), h('span', { class: 'muted' }, ` · ${c.jornada === 'completa' ? 'completa' : 'parcial'}${c.horas_semana != null ? ` · ${fmtHoras(c.horas_semana)}/sem` : ''} · desde ${fmtFecha(c.fecha_inicio)}${c.fecha_fin ? ` hasta ${fmtFecha(c.fecha_fin)}` : ''}`)),
+    const contrato = hoyBloque('Contrato', cs.length ? h('ul', { class: 'tr-lista' }, cs.map((c) => h('li', {}, h('span', {}, h('strong', {}, NOM_CONTRATO[c.tipo] || c.tipo), h('span', { class: 'muted' }, ` · ${c.jornada === 'completa' ? 'completa' : 'parcial'}${c === vig || (c.pendiente_validar && hh.contrato > 0) ? ` · ${fmtHoras(horasDeContrato(c, hh))}/sem` : c.horas_semana != null ? ` · ${fmtHoras(c.horas_semana)}/sem` : ''} · desde ${fmtFecha(c.fecha_inicio)}${c.fecha_fin ? ` hasta ${fmtFecha(c.fecha_fin)}` : ''}`)),
       h('span', {}, c.pendiente_validar ? pill('Pendiente de validar', 'warn') : c === vig ? pill('En vigor', 'ok') : pill('Otro', 'off'),
         gestiona && c.pendiente_validar ? h('button', { class: 'btn small primary', type: 'button', style: 'margin-left:6px', title: 'Confirmo que los datos coinciden con el contrato firmado', onclick: async () => { try { await api.upd('tr_contratos', c.id, { pendiente_validar: false, validado_por: yo.id, validado_el: new Date().toISOString() }); toast('Contrato validado'); volver(); } catch (ex) { toast(ex.message, 'error'); } } }, 'Validar') : null,
         gestiona ? h('button', { class: 'btn small', type: 'button', style: 'margin-left:4px', onclick: () => { d.cerrar(); formContrato(c, profileId, [u]); } }, 'Editar') : null)))) : h('div', { class: 'muted' }, 'No hay contratos registrados.'),
@@ -63,7 +63,7 @@ export async function abrirFicha(ctx, profileId) {
 
     let sueldo = null;
     if (veTodos) {
-      const semanal = hh.contrato || Number(vig?.horas_semana || 0); const ex = extrasMes(mesSuma(mes, -1)).reduce((s, f) => s + horasFichaje(f), 0);
+      const semanal = horasDeContrato(vig, hh); const ex = extrasMes(mesSuma(mes, -1)).reduce((s, f) => s + horasFichaje(f), 0);
       const est = estimarSueldo({ pago, tarifas, semanal, extras: ex });
       const P = { modo: sel([['hora', 'Por horas (tarifa por hora)'], ['fijo', 'Sueldo fijo (no va por horas)']], pago?.modo || 'hora'), bh: numero(pago?.bruto_hora ?? '', { step: '0.01', placeholder: tarifas?.bruto_hora != null ? `general ${tarifas.bruto_hora}` : 'general' }), nh: numero(pago?.neto_hora ?? '', { step: '0.01', placeholder: tarifas?.neto_hora != null ? `general ${tarifas.neto_hora}` : 'general' }),
         fb: numero(pago?.fijo_bruto ?? '', { step: '1', placeholder: 'bruto al mes' }), fn: numero(pago?.fijo_neto ?? '', { step: '1', placeholder: 'neto al mes' }), hf: h('input', { type: 'checkbox', checked: !!pago?.horario_fijo }) };

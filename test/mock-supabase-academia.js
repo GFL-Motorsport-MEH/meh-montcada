@@ -13,9 +13,9 @@ const PERMISOS_DB = [
   P('profesora', 'ac_grupos', 'propio', false), P('profesora', 'ac_calendario', 'todo', false), P('profesora', 'ac_tutorias', 'propio', true), P('profesora', 'ac_seguimiento', 'propio', true), P('profesora', 'ac_biblioteca', 'todo', true), P('profesora', 'ac_documentos', 'todo', false), P('profesora', 'ac_fichas', 'propio', true), P('profesora', 'ac_portal', 'propio', false), ...TR.map((k) => P('profesora', k, 'propio', false)),
   P('escaner', 'escaner', 'todo', true),
 ];
-const AL = ['al_ficha', 'al_notas', 'al_tareas', 'al_informes', 'al_comunicaciones', 'al_documentos', 'al_actividades', 'al_studyclub', 'al_teens', 'al_business'];
+const AL = ['al_ficha', 'al_notas', 'al_tareas', 'al_informes', 'al_comunicaciones', 'al_documentos', 'al_actividades', 'al_studyclub', 'al_teens', 'al_business', 'al_ofertas'];
 PERMISOS_DB.push(...AL.map((k) => P('direccion', k, 'todo', true)), ...AL.map((k) => P('coordinacion', k, 'todo', true)),
-  P('profesora', 'al_ficha', 'propio', false), P('profesora', 'al_studyclub', 'todo', false), P('profesora', 'al_notas', 'propio', true), P('profesora', 'al_tareas', 'propio', true), P('profesora', 'al_informes', 'propio', true), P('profesora', 'al_comunicaciones', 'propio', true), P('profesora', 'al_actividades', 'todo', false), P('profesora', 'al_teens', 'todo', true), P('profesora', 'al_business', 'propio', true));
+  P('profesora', 'al_ficha', 'propio', false), P('profesora', 'al_studyclub', 'todo', false), P('profesora', 'al_ofertas', 'todo', false), P('profesora', 'al_notas', 'propio', true), P('profesora', 'al_tareas', 'propio', true), P('profesora', 'al_informes', 'propio', true), P('profesora', 'al_comunicaciones', 'propio', true), P('profesora', 'al_actividades', 'todo', false), P('profesora', 'al_teens', 'todo', true), P('profesora', 'al_business', 'propio', true));
 const db = {
   roles: ROLES_DB, rol_permisos: PERMISOS_DB,
   dominios: [{ dominio: 'alumnos', nombre: 'Alumnos', descripcion: 'Fichas de los alumnos.', tablas: ['ac_alumnos'], orden: 1 }, { dominio: 'cuotas', nombre: 'Cuotas y remesas', descripcion: null, tablas: ['ac_cuotas'], orden: 2 }],

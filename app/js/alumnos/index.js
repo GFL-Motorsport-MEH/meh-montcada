@@ -12,6 +12,7 @@ import { renderActividades } from './actividades.js';
 import { renderStudyClub } from './studyclub.js';
 import { renderTeens } from './teens.js';
 import { renderBusiness } from './business.js';
+import { renderOfertas } from './ofertas.js';
 
 // reutiliza las hojas de estilo de Academia (tablas, formularios) y añade la suya; se cargan solo al entrar
 const CSS = ['/css/academia.css', '/css/alumnos.css'];
@@ -33,5 +34,6 @@ export const RUTAS_ALUMNOS = {
   al_studyclub: A('Study Club', renderStudyClub, 'al_studyclub'),
   al_teens: A('TEENS Championship', renderTeens, 'al_teens'),
   al_business: A('Business', renderBusiness, 'al_business'),
+  al_ofertas: A('Ofertas', renderOfertas, 'al_ofertas'),
 };
-export const TABS_ALUMNOS = [['al_ficha', 'Ficha'], ['al_notas', 'Notas'], ['al_tareas', 'Tareas y material'], ['al_informes', 'Informes y notas'], ['al_comunicaciones', 'Comunicaciones'], ['al_documentos', 'Documentación'], ['al_actividades', 'Actividades'], ['al_studyclub', 'Study Club'], ['al_teens', 'TEENS Championship'], ['al_business', 'Business']];
+export const TABS_ALUMNOS = [['al_ficha', 'Ficha'], ['al_notas', 'Notas'], ['al_tareas', 'Tareas y material'], ['al_informes', 'Informes y notas'], ['al_comunicaciones', 'Comunicaciones'], ['al_documentos', 'Documentación'], ['al_actividades', 'Actividades'], ['al_studyclub', 'Study Club'], ['al_teens', 'TEENS Championship'], ['al_business', 'Business'], ['al_ofertas', 'Ofertas']];
