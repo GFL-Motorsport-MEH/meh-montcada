@@ -165,7 +165,9 @@ export async function renderFacturacion(view, ctx) {
     try { filas = await leerHojaArchivo(file); } catch (ex) { toast('No se ha podido leer el archivo: ' + ex.message, 'error'); return; }
     const cab = (filas[0] || []).map((c) => normalizar(String(c ?? '')));
     if (!cab.some((c) => c.includes('recibo')) || filas.length < 2) { toast('El archivo no parece una exportación del CRM Franquicia (falta la columna del número de recibo).', 'error'); return; }
-    const { registros, errores } = filasCRMaRegistros(filas.slice(1));
+    const { registros, errores } = filasCRMaRegistros(filas.slice(1), filas[0]);
+    // si casi ninguna fila tiene fecha de pago, el archivo no se ha leído bien: no se importa nada (antes se importaban sin fecha y no se veían)
+    if (registros.length && errores.length > registros.length / 2) { toast(`No se importa nada: ${errores.length} de ${registros.length} líneas no tienen una fecha de pago reconocible. Puede que el CRM haya cambiado las columnas del archivo; avisa para revisarlo.`, 'error'); return; }
     const { nuevas, duplicadas } = separarNuevas(registros, lineas);
     const total = nuevas.reduce((s, r) => s + num(r.cantidad), 0);
     if (!nuevas.length) { toast(`No hay líneas nuevas: las ${duplicadas} del archivo ya estaban importadas.`); return; }

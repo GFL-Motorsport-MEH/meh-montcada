@@ -38,20 +38,43 @@ export function aNumero(v) {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
-// filas: array de arrays (sin cabecera) tal como salen de la hoja del CRM Franquicia
-export function filasCRMaRegistros(filas) {
+// Columnas por su NOMBRE en la cabecera (el CRM ha añadido columnas, p. ej. una con «Academia» tras «Centro», y por
+// posición todo se corría una columna: 28-dic-2026). Cada campo: palabras que debe tener la cabecera (sin tildes, minúsculas).
+const NOMBRES_CRM = {
+  centro: [/^centro$/, /^centro\b/, /^sede/], alumno: [/^alumno$/, /^nombre/, /^alumn[oa]\b(?!.*id)/, /^cliente$/],
+  id_crm: [/^id$/, /^id alumno/, /^id\b/, /^codigo/], fecha_pago: [/fecha.*pago/], tipo_operacion: [/tipo.*operacion/, /^operacion$/],
+  fecha_operacion: [/fecha.*operacion/], num_factura: [/factura/], num_recibo: [/recibo/], metodo_pago: [/metodo/, /forma.*pago/],
+  modalidad_pago: [/modalidad/], descripcion: [/descripcion/, /concepto/], qty: [/^qty$/, /^uds?\.?$/, /^unidades$/, /^cant\.?$/],
+  cantidad: [/^cantidad$/, /^precio/], iva: [/^iva/, /impuesto/], importe: [/^importe$/, /base/, /^subtotal/], total: [/^total/],
+};
+const sinTildes = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+// cabecera -> { campo: índice }. Si no reconoce lo esencial, devuelve null (y se usa el orden de siempre)
+export function columnasDeCabecera(cabecera) {
+  const cab = (cabecera || []).map(sinTildes); const idx = {}; const usadas = new Set();
+  // primero las coincidencias exactas/más concretas: fechas antes que «pago» o «operación» sueltos
+  for (const campo of ['fecha_pago', 'fecha_operacion', 'tipo_operacion', 'num_factura', 'num_recibo', 'metodo_pago', 'modalidad_pago', 'descripcion', 'id_crm', 'centro', 'alumno', 'qty', 'cantidad', 'iva', 'importe', 'total']) {
+    for (const re of NOMBRES_CRM[campo]) { const j = cab.findIndex((c, k) => !usadas.has(k) && c && re.test(c)); if (j >= 0) { idx[campo] = j; usadas.add(j); break; } }
+  }
+  const esenciales = ['alumno', 'fecha_pago', 'num_recibo', 'descripcion', 'total'];
+  return esenciales.every((c) => idx[c] !== undefined) ? idx : null;
+}
+
+// filas: array de arrays (sin cabecera) tal como salen de la hoja del CRM Franquicia; cabecera: la primera fila (para leer
+// las columnas por su nombre). Sin cabecera reconocible se usa el orden de siempre (COLUMNAS_CRM).
+export function filasCRMaRegistros(filas, cabecera) {
   const out = [], errores = [];
+  const idx = columnasDeCabecera(cabecera) || Object.fromEntries(COLUMNAS_CRM.map((c, j) => [c, j]));
   filas.forEach((f, i) => {
     if (!f || f.every((v) => v === null || v === undefined || String(v).trim() === '')) return;
     const r = {};
-    COLUMNAS_CRM.forEach((c, j) => {
-      const v = f[j];
+    COLUMNAS_CRM.forEach((c) => {
+      const v = idx[c] === undefined ? null : f[idx[c]];
       if (NUMERICAS.includes(c)) r[c] = aNumero(v);
       else if (FECHAS.includes(c)) r[c] = aFechaISO(v);
       else r[c] = v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim();
     });
     if (!r.num_recibo && !r.num_factura && !r.id_crm) return;
-    if (!r.fecha_pago) errores.push(`Fila ${i + 2}: fecha de pago no reconocida (${f[3] ?? 'vacía'})`);
+    if (!r.fecha_pago) errores.push(`Fila ${i + 2}: fecha de pago no reconocida (${f[idx.fecha_pago] ?? 'vacía'})`);
     r.fecha_inicio = r.fecha_pago; r.fecha_fin = r.fecha_pago; // como el FillDown del Excel (=MID(fecha_pago))
     r.mimag_comprobacion = 'False'; r.fiscontal_comprobacion = 'False';
     out.push(r);
