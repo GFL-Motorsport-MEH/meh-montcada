@@ -1669,14 +1669,14 @@ li.nota-receta textarea { width: 100%; }
 .ac-comp-sug th { text-align: left; }
 /* Stocks › Welcome Packs */
 .wp-niveles { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
-.wp-tab { border-left: 4px solid var(--cn); }
-.wp-tab.activa { background: var(--cn); border-color: var(--cn); color: #fff; }
+.wp-tab { border-left: 6px solid var(--cn); background: color-mix(in srgb, var(--cn) 40%, #fff); color: var(--cf); }
+.wp-tab.activa { background: var(--cn); border-color: var(--cf); color: var(--cf); font-weight: 700; }
 .wp-badge { margin-left: 5px; font-size: 11px; font-weight: 700; background: #16a34a; color: #fff; border-radius: 9px; padding: 0 6px; }
 .wp-punto { color: #d08a00; margin-left: 4px; font-size: 10px; }
 .wp-punto.bad { color: #c62828; }
-.wp-tab.activa .wp-punto { color: #fff; }
-.wp-nivel { display: inline-block; white-space: nowrap; font-weight: 700; color: #fff; background: var(--cn); border-radius: 6px; padding: 1px 8px; font-size: 12px; }
-.wp-nivel-vista { border-top: 4px solid var(--cn); padding-top: 8px; }
+.wp-tab.activa .wp-punto { color: var(--cf); }
+.wp-nivel { display: inline-block; white-space: nowrap; font-weight: 700; color: var(--cf); background: var(--cn); border-radius: 6px; padding: 1px 8px; font-size: 12px; }
+.wp-nivel-vista { border-top: 6px solid var(--cn); padding-top: 8px; }
 .wp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .wp-kpi { display: flex; flex-direction: column; gap: 2px; }
 .wp-kpi .pill { align-self: flex-start; margin-top: 2px; }

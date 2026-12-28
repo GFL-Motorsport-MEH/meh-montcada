@@ -1536,7 +1536,7 @@ try:
         fila = page.locator(".wp-tabla tbody tr", has_text="Level 1").first.inner_text()
         check("\t4\t1\t" in fila and "falta 1 WP" in fila, f"welcome packs: qué pedir = 2 días + el mayor de Día 1/Día 2 (4 WP) y el menor en L+M (1) ({fila!r})")
         check("Level 1: pack 4" in page.locator(".wp-disp-banner").inner_text(), "welcome packs: resumen con los packs disponibles")
-        check(page.locator(".wp-tab[data-nivel='Level 1']").get_attribute("style").startswith("--cn:#2563eb"), "welcome packs: pestaña con el color del nivel")
+        check(page.locator(".wp-tab[data-nivel='Level 1']").get_attribute("style").startswith("--cn:#f9f3b0"), "welcome packs: pestaña con el color del nivel")
         page.locator(".wp-niveles [data-nivel='Level 1']").click(); page.wait_for_timeout(400)
         check(page.locator("[data-zona=dos] tbody tr").count() == 1 and page.locator("[data-zona=uno] tbody tr").count() == 2, "welcome packs: separados los de 2 días y los de 1 día")
         check("PACK DISPONIBLE" in page.locator(".wp-disp-banner").inner_text() and "Pack 4" in page.locator(".wp-disp-banner").inner_text(), "welcome packs: «Pack disponible» bien visible")

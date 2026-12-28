@@ -8,12 +8,15 @@
 import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO, normalizar } from '../ui.js';
 import * as api from './api.js';
 import { supabase } from '../db.js';
-import { campo, txt, fecha, sel, drawer, pill, guardarBoton, refrescar } from './kit.js';
+import { campo, txt, fecha, sel, drawer, pill, guardarBoton, refrescar, COLORES_NIVEL, nivelNum } from './kit.js';
 import { leerV, guardarV } from '../vista.js';
 
 const KIDS = ['Level 1', 'Level 2', 'Level 3', 'Level 4', 'Level 5'];
-const COLOR = { 'Level 1': '#2563eb', 'Level 2': '#0d9488', 'Level 3': '#ca8a04', 'Level 4': '#dc2626', 'Level 5': '#7c3aed', Teens: '#db2777', Adults: '#475569' };
-const colorDe = (n) => COLOR[n] || COLOR[String(n).split(' ')[0]] || '#64748b';
+// colores de cada nivel: los del Horario (L1 amarillo · L2 azul · L3 rojo · L4 verde · L5 gris; Teens y Adults por MCER)
+const COLOR_MCER = { A1: '#d3f3f6', A2: '#b5e6ee', B1: '#fde2b3', B2: '#f9cdb3', C1: '#f3c4d6', C2: '#dfcdef' };
+const colores = (n) => { const k = nivelNum(String(n).replace(/^Level\s*/i, '')); if (k) return COLORES_NIVEL[k];
+  const m = (/\b([ABC][12])\b/i.exec(String(n)) || [])[1]; return [COLOR_MCER[m?.toUpperCase()] || '#e5e7eb', '#333']; };
+const estiloNivel = (n) => { const [bg, fg] = colores(n); return `--cn:${bg};--cf:${fg}`; };
 const DIA_TXT = { dos: '2 días', d1: 'Día 1', d2: 'Día 2' };
 const ART_TXT = { completo: 'Completo · BOOK-WP (materiales + libro)', materiales: 'Pack de materiales (sin libro)', libros: 'Libro y mochila · BOOK-LM (L+M)' };
 const ART_CORTO = { completo: 'completos', materiales: 'materiales', libros: 'L+M' };
@@ -145,7 +148,7 @@ export async function renderWelcomePacks(zona, ctx) {
   function pintarBarra() {
     clear(barra, h('button', { type: 'button', class: 'btn small' + (actual === 'resumen' ? ' primary' : ''), onclick: () => ir('resumen') }, '📊 Resumen'),
       niveles.map((n) => { const c = calc.get(n); const malo = c.avisos.some((a) => a.t === 'bad'); const libre = c.disponibles.length;
-        return h('button', { type: 'button', class: 'btn small wp-tab' + (actual === n ? ' activa' : ''), style: `--cn:${colorDe(n)}`, 'data-nivel': n, onclick: () => ir(n) }, n,
+        return h('button', { type: 'button', class: 'btn small wp-tab' + (actual === n ? ' activa' : ''), style: estiloNivel(n), 'data-nivel': n, onclick: () => ir(n) }, n,
           libre ? h('span', { class: 'wp-badge', title: `${plural(libre, 'pack disponible', 'packs disponibles')}` }, `🎁${libre}`) : null,
           malo ? h('span', { class: 'wp-punto bad', title: 'Hay avisos' }, '●') : c.avisos.some((a) => a.t === 'warn') ? h('span', { class: 'wp-punto', title: 'Hay avisos' }, '●') : null); }),
       h('button', { type: 'button', class: 'btn small' + (actual === 'registro' ? ' primary' : ''), onclick: () => ir('registro') }, `💬 Comentarios y cambios (${registro.length})`));
@@ -160,7 +163,7 @@ export async function renderWelcomePacks(zona, ctx) {
     const revisar = movs.filter((m) => m.revisar).length;
     return h('div', {},
       cambiosSync ? h('div', { class: 'wp-aviso ok' }, `🔄 Actualizado con la matrícula de hoy: ${plural(cambiosSync, 'cambio', 'cambios')} (bajas, cambios de día y nuevos). Están en «Comentarios y cambios».`) : null,
-      libres.length ? h('div', { class: 'wp-disp-banner' }, h('strong', {}, '🎁 PACKS DISPONIBLES: '), libres.map((c) => h('button', { type: 'button', class: 'wp-disp-chip', style: `--cn:${colorDe(c.nivel)}`, onclick: () => ir(c.nivel) }, `${c.nivel}: ${c.disponibles.map((p) => 'pack ' + p.numero).join(', ')}`))) : null,
+      libres.length ? h('div', { class: 'wp-disp-banner' }, h('strong', {}, '🎁 PACKS DISPONIBLES: '), libres.map((c) => h('button', { type: 'button', class: 'wp-disp-chip', style: estiloNivel(c.nivel), onclick: () => ir(c.nivel) }, `${c.nivel}: ${c.disponibles.map((p) => 'pack ' + p.numero).join(', ')}`))) : null,
       h('div', { class: 'card', style: 'overflow:auto' }, h('h3', { class: 'sub-titulo' }, '🛒 Qué habría que pedir con la matrícula de hoy'),
         h('p', { class: 'small muted' }, 'WP completos (BOOK-WP) = los que vienen 2 días + el mayor entre los de Día 1 y los de Día 2. Solo libro y mochila (BOOK-LM, L+M) = el menor de los dos, porque comparten el pack de materiales. Teens y Adults: un libro por alumno.'),
         h('table', { class: 'wp-tabla' },
@@ -170,7 +173,7 @@ export async function renderWelcomePacks(zona, ctx) {
             const difC = tieneC - c.necCompletos;
             const difL = c.kids ? c.pedido.libros + c.anterior.libros - c.necLM : c.pedido.libros + c.anterior.libros + c.pedido.completo + c.anterior.completo - c.necLM;
             return h('tr', { class: 'wp-fila', onclick: () => ir(c.nivel) },
-              h('td', {}, h('span', { class: 'wp-nivel', style: `--cn:${colorDe(c.nivel)}` }, c.nivel)), h('td', { class: 'num' }, c.total),
+              h('td', {}, h('span', { class: 'wp-nivel', style: estiloNivel(c.nivel) }, c.nivel)), h('td', { class: 'num' }, c.total),
               h('td', { class: 'num' }, c.kids ? c.n.dos : ''), h('td', { class: 'num' }, c.kids ? c.n.d1 : ''), h('td', { class: 'num' }, c.kids ? c.n.d2 : ''),
               h('td', { class: 'num' }, h('strong', {}, c.kids ? c.necCompletos : '')), h('td', { class: 'num' }, h('strong', {}, c.necLM)),
               h('td', { class: 'num' }, c.kids ? `${c.pedido.completo + c.pedido.materiales} WP · ${c.pedido.libros} L+M` : `${c.pedido.libros + c.pedido.completo}`),
@@ -184,7 +187,7 @@ export async function renderWelcomePacks(zona, ctx) {
         h('table', { class: 'wp-tabla' },
           h('thead', {}, h('tr', {}, ['Nivel', 'Packs en uso', 'Disponibles', 'Con un día libre', 'Pedidos / recibidos', 'Entregados', 'Avisos'].map((t) => h('th', {}, t)))),
           h('tbody', {}, filas.map((c) => h('tr', { class: 'wp-fila', onclick: () => ir(c.nivel) },
-            h('td', {}, h('span', { class: 'wp-nivel', style: `--cn:${colorDe(c.nivel)}` }, c.nivel)),
+            h('td', {}, h('span', { class: 'wp-nivel', style: estiloNivel(c.nivel) }, c.nivel)),
             h('td', { class: 'num' }, c.kids ? `${c.enUso} (mín. ${c.necCompletos})` : ''), h('td', { class: 'num' }, c.kids ? (c.disponibles.length ? h('strong', { class: 'wp-ok' }, `🎁 ${c.disponibles.length}`) : '0') : ''),
             h('td', { class: 'num' }, c.kids ? c.huecos.d1.length + c.huecos.d2.length : ''), h('td', { class: 'num' }, c.kids ? `${c.pedidos} / ${c.recibidos}` : ''),
             h('td', { class: 'num' }, `${c.entregados} / ${c.filas.length}`),
@@ -249,7 +252,7 @@ export async function renderWelcomePacks(zona, ctx) {
     const avisos = c.avisos.length || c.conflictos.length ? h('div', { class: 'wp-alarmas' }, '🔔 ', c.avisos.map((a) => h('span', { class: `pill ${a.t}` }, a.x)),
       c.conflictos.length ? h('div', { class: 'small' }, c.conflictos.map((k) => `⚠ Pack ${k.pack}: ${k.texto}`).join(' · ')) : null) : null;
     const disponibles = c.kids && c.disponibles.length ? h('div', { class: 'wp-disp-banner' }, h('strong', {}, '🎁 PACK DISPONIBLE'),
-      c.disponibles.map((p) => h('span', { class: 'wp-disp-chip grande', style: `--cn:${colorDe(c.nivel)}`, title: 'Se quedó libre por una baja o un cambio. Lo ocupa el próximo alumno que entre.' }, `Pack ${p.numero}`, selEstado(c, p))),
+      c.disponibles.map((p) => h('span', { class: 'wp-disp-chip grande', style: estiloNivel(c.nivel), title: 'Se quedó libre por una baja o un cambio. Lo ocupa el próximo alumno que entre.' }, `Pack ${p.numero}`, selEstado(c, p))),
       h('div', { class: 'small' }, 'Se quedaron libres por bajas o cambios. El próximo alumno nuevo de este nivel lo ocupa solo.')) : null;
     const masivo = editor ? h('div', { class: 'ac-fila wp-masivo' }, h('span', { class: 'small muted' }, 'Marcar todos los que falten como:'),
       c.kids ? h('button', { class: 'btn small', type: 'button', onclick: () => marcarTodos(c, 'pedido') }, '📦 Pedidos') : null,
@@ -274,7 +277,7 @@ export async function renderWelcomePacks(zona, ctx) {
       zonas = h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, `📚 Alumnos de ${c.nivel} (${c.filas.length})`), h('div', { class: 'wp-lista' }, c.filas.map((w) => chipAlumno(c, w))),
         c.sinAsignar.length ? h('div', { class: 'wp-sin' }, h('strong', {}, `Sin apuntar (${c.sinAsignar.length}): `), c.sinAsignar.map((x) => h('span', { class: 'wp-al sinpack' }, nombreDe(x.alumno)))) : null);
     }
-    return h('div', { class: 'wp-nivel-vista', style: `--cn:${colorDe(c.nivel)}` }, tarjetas, avisos, disponibles, masivo, zonas, vistaStock(c), vistaRegistro(c.nivel));
+    return h('div', { class: 'wp-nivel-vista', style: estiloNivel(c.nivel) }, tarjetas, avisos, disponibles, masivo, zonas, vistaStock(c), vistaRegistro(c.nivel));
   }
 
   // ---------- stock: apuntes por nivel (enlazables a la factura de la franquicia) ----------
@@ -316,7 +319,7 @@ export async function renderWelcomePacks(zona, ctx) {
     const pintarL = () => { const f = filtro.value || ''; guardarV('wp.reg.f', f);
       const it = deEste.filter((r) => !f || r.tipo === f);
       clear(lista, it.length ? it.map((r) => h('div', { class: 'wp-reg-l ' + r.tipo + (/DISPONIBLE/.test(r.texto) ? ' disp' : '') }, h('span', { class: 'muted small' }, fmtFecha(r.fecha)),
-        nivel === undefined ? h('span', { class: 'wp-tag', style: r.nivel ? `background:${colorDe(r.nivel)};color:#fff` : '' }, r.nivel || 'General') : null,
+        nivel === undefined ? h('span', { class: 'wp-tag', style: r.nivel ? `background:${colores(r.nivel)[0]};color:${colores(r.nivel)[1]}` : '' }, r.nivel || 'General') : null,
         h('span', { class: 'wp-tag ' + r.tipo }, r.tipo === 'cambio' ? 'cambio' : '💬'), h('span', {}, r.texto))) : h('div', { class: 'muted small' }, 'Nada todavía.')); };
     filtro.addEventListener('change', pintarL); pintarL();
     const nuevo = txt('', { placeholder: nivel ? `Comentario sobre ${nivel}…` : 'Comentario general…', style: 'flex:1' });
