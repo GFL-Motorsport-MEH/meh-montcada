@@ -1705,3 +1705,39 @@ li.nota-receta textarea { width: 100%; }
 .btn.tiny { padding: 0 5px; font-size: 11px; line-height: 16px; }
 .wp-packs select { width: auto; max-width: 260px; padding: 2px 6px; font-size: 12.5px; }
 .wp-kpi .pill { align-self: flex-start; margin-top: 2px; }
+/* lista sugerida por taller */
+.ac-comp-sec + .ac-comp-sec .ac-comp-sec-cab th { border-top: 2px dashed #9aa1b1; }
+.ac-comp-sec-cab th { background: color-mix(in srgb, var(--c, #888) 10%, transparent); text-align: left; font-weight: 600; padding: 5px 6px; border-right: none !important; }
+/* imprimir: solo la lista de la compra */
+@media print {
+  body.imp-compra :is(.page, .page *):not(:has(.ac-tall-compra)):not(.ac-tall-compra):not(.ac-tall-compra *) { display: none !important; }
+  body.imp-compra .ac-tall-compra { border: none; box-shadow: none; padding: 0; }
+  body.imp-compra .ac-tall-compra .no-print, body.imp-compra .ac-tall-compra .btn, body.imp-compra .ac-tall-compra .ac-x, body.imp-compra .ac-tall-compra .ac-comp-sug-cab + .small, body.imp-compra .ac-tall-compra > .small.muted { display: none !important; }
+  body.imp-compra .ac-tall-compra input, body.imp-compra .ac-tall-compra select { border: none; background: none; padding: 0; appearance: none; width: auto !important; min-width: 0; font-size: 11px; }
+  body.imp-compra .ac-comp-tabla, body.imp-compra .ac-comp-sug { font-size: 11px; }
+  body.imp-compra .ac-comp-taller, body.imp-compra .ac-comp-sec { break-inside: avoid; }
+  body.imp-compra .ac-comp-talleres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* imprimir los talleres de la semana: sin huecos ni campos vacíos */
+@media print {
+  body.imp-talleres-vista .ac-tall-semnivel { break-inside: auto; border-left-width: 3px; padding-left: 6px; margin: 4px 0; }
+  body.imp-talleres-vista .ac-tall-semnivel-cab { break-after: avoid; margin: 0 0 2px; font-size: 12px; }
+  body.imp-talleres-vista .ac-tall-semnivel .ac-tall-grupos { display: block; }
+  body.imp-talleres-vista .ac-tall-semnivel .ac-tall-grupo { display: inline-block; vertical-align: top; width: 32.5%; margin: 0 0 4px; break-inside: avoid; padding: 4px 6px; font-size: 9.5px; }
+  body.imp-talleres-vista .ac-tall-ficha h4 { font-size: 9.5px; margin: 2px 0; }
+  body.imp-talleres-vista .ac-tall-ficha tr.nueva, body.imp-talleres-vista .ac-tall-ficha .ac-tall-add, body.imp-talleres-vista .ac-tall-ficha th:first-child, body.imp-talleres-vista .ac-tall-ficha td:first-child,
+  body.imp-talleres-vista .ac-tall-ficha th:nth-child(5), body.imp-talleres-vista .ac-tall-ficha td:nth-child(5), body.imp-talleres-vista .ac-tall-ficha th:last-child, body.imp-talleres-vista .ac-tall-ficha td:last-child { display: none; }
+  body.imp-talleres-vista .ac-tall-ficha input::placeholder, body.imp-talleres-vista .ac-tall-ficha textarea::placeholder { color: transparent; }
+  body.imp-talleres-vista .ac-tall-ficha .ac-tall-mats { font-size: 9px; }
+  body.imp-talleres-vista .ac-tall-ficha .ac-tall-mats td { padding: 0 2px; }
+  body.imp-talleres-vista .ac-tall-ficha .ac-tall-foto { width: 46px; height: 46px; }
+  body.imp-talleres-vista .ac-tall-ficha .ac-tall-nombre { font-size: 11px; font-weight: 700; padding: 0; }
+  body.imp-talleres-vista .ac-tall-compra { break-before: page; }
+  body.imp-talleres-vista .ac-tall-alerg-sem { padding: 2px 0; border: none; }
+}
+@media print {
+  body.imp-talleres-vista .sec-fotos:not(:has(figure:not(.nueva), .ac-tall-enlace)), body.imp-talleres-vista .sec-mats:not(:has(tbody tr:not(.nueva))),
+  body.imp-talleres-vista .sec-notas:not(:has(li)), body.imp-talleres-vista .sec-nombre h4, body.imp-talleres-vista .ac-tall-ficha .ac-tall-alerg.muted { display: none !important; }
+  body.imp-talleres-vista .ac-tall-ficha .ac-tall-sec { margin: 2px 0; }
+  body.imp-talleres-vista .ac-tall-pack.sin label { font-size: 9px; }
+}

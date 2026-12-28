@@ -272,7 +272,7 @@ export async function vistaTalleres(ctx, curso, rango) {
           editor ? h('button', { class: 'ac-x', type: 'button', title: 'Borrar la nota', 'aria-label': 'Borrar la nota', onclick: async () => { if (!await confirmar({ titulo: 'Borrar nota', texto: '¿Borrar esta nota?', ok: 'Borrar', peligro: true })) return; if (!err(await supabase.from('ac_taller_notas').delete().eq('id', n.id))) { notas = notas.filter((x) => x.id !== n.id); pintarF(); avisa(); } } }, '✕') : null);
       };
       clear(caja,
-        h('div', { class: 'ac-tall-sec' }, h('h4', {}, `🎨 Taller · edición ${ed}`), nombre),
+        h('div', { class: 'ac-tall-sec sec-nombre' }, h('h4', {}, `🎨 Taller · edición ${ed}`), nombre),
         conAlerg.length ? h('div', { class: 'banner warn small ac-tall-alerg' }, h('b', {}, '⚠ Alergias e intolerancias de los alumnos de ese día: '),
           h('ul', {}, conAlerg.map((x) => h('li', {}, fechas.length > 1 ? h('b', {}, `${DSEM[dsem(x.f)]} ${corto(x.f)}: `) : null, alergiasTxt(x.l)))))
           : alerg.length ? h('div', { class: 'small muted ac-tall-alerg' }, '✓ Ningún alumno de ese día tiene alergias apuntadas.') : null,
@@ -283,7 +283,7 @@ export async function vistaTalleres(ctx, curso, rango) {
             return h('figure', { class: 'ac-tall-foto' }, h('a', { href: url, target: '_blank', rel: 'noopener', title: 'Ver la foto en grande' }, h('img', { src: url, alt: fi.pack_nombre || 'Foto del pack', loading: 'lazy' })),
               editor ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar la foto', 'aria-label': 'Quitar la foto del pack', onclick: () => quitarPackFoto(r) }, '✕') : null); }),
             editor ? h('button', { class: 'ac-tall-foto nueva', type: 'button', title: 'Añadir fotos del pack', onclick: () => inPack.click() }, '＋', h('small', {}, 'Foto')) : null, inPack)),
-        h('div', { class: 'ac-tall-sec' }, h('h4', {}, '📷 Fotos y enlaces'),
+        h('div', { class: 'ac-tall-sec sec-fotos' }, h('h4', {}, '📷 Fotos y enlaces'),
           // todo en una sola línea: fotos, enlaces (como etiquetas) y los botones para añadir
           h('div', { class: 'ac-tall-fotos ac-tall-linea' }, fotos.map((r) => { const url = supabase.storage.from('talleres').getPublicUrl(r).data.publicUrl;
             return h('figure', { class: 'ac-tall-foto' }, h('a', { href: url, target: '_blank', rel: 'noopener', title: 'Ver la foto en grande' }, h('img', { src: url, alt: fi.nombre || 'Foto del taller', loading: 'lazy' })),
@@ -293,12 +293,12 @@ export async function vistaTalleres(ctx, curso, rango) {
             editor ? h('button', { class: 'ac-tall-foto nueva', type: 'button', title: 'Añadir fotos', onclick: () => inFoto.click() }, '＋', h('small', {}, 'Foto')) : null,
             editor ? h('button', { class: 'ac-tall-foto nueva', type: 'button', title: 'Añadir un enlace', onclick: (e) => { const f = e.currentTarget.closest('.ac-tall-sec').querySelector('.ac-tall-add-enlace'); f.hidden = !f.hidden; if (!f.hidden) nuevoUrl.focus(); } }, '🔗', h('small', {}, 'Enlace')) : null, inFoto),
           editor ? h('div', { class: 'ac-tall-add fila ac-tall-add-enlace', hidden: true }, nuevoUrl, nuevoTxt, h('button', { class: 'btn small', type: 'button', onclick: anadirEnlace }, 'Añadir')) : null),
-        h('div', { class: 'ac-tall-sec' }, h('h4', {}, '🛒 Materiales y lista de la compra'),
+        h('div', { class: 'ac-tall-sec sec-mats' }, h('h4', {}, '🛒 Materiales y lista de la compra'),
           h('datalist', { id: 'dl-tall-lugar' }, lugares.map((l) => h('option', { value: l }))),
           ms.length || editor ? h('table', { class: 'ac-tall-mats' }, h('thead', {}, h('tr', {}, h('th', { title: 'Comprado este curso' }, '✓'), h('th', {}, 'Cantidad'), h('th', {}, 'Material'), h('th', {}, 'Dónde'), h('th', {}, 'Tipo'), h('th', {}, ''))),
             h('tbody', {}, ms.map(filaMat), editor ? h('tr', { class: 'nueva' }, h('td', {}), h('td', {}, nm.cant), h('td', {}, nm.mat), h('td', {}, nm.lugar), h('td', {}, nm.tipo), h('td', {}, h('button', { class: 'btn small primary', type: 'button', title: 'Añadir a la lista', 'aria-label': 'Añadir material', onclick: anadirMat }, '＋'))) : null))
             : h('div', { class: 'small muted' }, 'Sin materiales apuntados.')),
-        h('div', { class: 'ac-tall-sec' }, h('h4', {}, '📝 Notas'),
+        h('div', { class: 'ac-tall-sec sec-notas' }, h('h4', {}, '📝 Notas'),
           ns.length ? h('ul', { class: 'ac-tall-lista ac-tall-notas' }, ns.map(filaNota)) : h('div', { class: 'small muted' }, 'Sin notas.'),
           editor ? h('details', { class: 'ac-tall-mas' }, h('summary', {}, '＋ Añadir nota'), h('div', { class: 'ac-tall-add' }, tipoN, texto, h('button', { class: 'btn small', type: 'button', onclick: async () => {
             if (!texto.value.trim()) { toast('Escribe la nota.', 'error'); return; }
@@ -471,6 +471,14 @@ export async function vistaTalleres(ctx, curso, rango) {
     }
     grupos2.sort((a, b) => (a.variante === 'academia' ? 0 : 1) - (b.variante === 'academia' ? 0 : 1) || a.nivel - b.nivel || a.f0.localeCompare(b.f0));
     const ed = edicion();
+    // tarjetas de la semana: si una extraescolar hace el mismo taller (nivel, unidad y taller) que la academia, no se repite:
+    // sale como etiqueta «+ Elvira» en la tarjeta de la academia. Si hace otro (un plan distinto), tiene su propia tarjeta.
+    const nombreExtra = (v) => (v === 'elvira' ? 'Elvira' : v.charAt(0).toUpperCase() + v.slice(1));
+    const tarjetas = [];
+    for (const g of grupos2) {
+      const igual = g.variante !== 'academia' && tarjetas.find((t) => t.variante === 'academia' && t.nivel === g.nivel && t.unidad === g.unidad && t.taller === g.taller);
+      if (igual) igual.tambien = [...(igual.tambien || []), g.variante]; else tarjetas.push({ ...g });
+    }
     const etiq = (g) => `${g.variante === 'academia' ? '' : 'Elvira · '}L${g.nivel} ${T[g.taller].corto} u.${g.unidad}${nombreDe(g.nivel, g.unidad, g.taller) ? ' (' + nombreDe(g.nivel, g.unidad, g.taller) + ')' : ''}`;
     const elegir = fecha(modo === 'mano' ? lunes : '', { onchange: (e) => { if (e.target.value) irSemana(e.target.value); } });
     const seg = h('div', { class: 'segmented', role: 'tablist' }, [['0', 'Esta semana'], ['1', 'Semana que viene'], ['2', 'Dentro de 2 semanas']].map(([k, l]) => h('button', { class: 'seg-btn', role: 'tab', type: 'button', 'aria-selected': String(modo === k), onclick: () => irSemana(sumar(lunesHoy, 7 * Number(k))) }, l)));
@@ -520,14 +528,11 @@ export async function vistaTalleres(ctx, curso, rango) {
       return [...deFicha, ...c.extra.map((x) => ({ tipo: 'comprar', ...x }))];
     };
     const cambiaT = (u, fn) => { const k = kU(u); memo.t[k] = memo.t[k] || { ed: {}, fuera: [], extra: [] }; fn(memo.t[k]); guardarMemo(); };
-    const sugerida = () => { const m = new Map();
-      for (const u of unicos()) { const ng = nGrupos(u); if (!ng) continue;
-        for (const x of listaTaller(u)) { const [nb, ub] = x.n === null || x.n === undefined || x.n === '' ? [null, x.u] : base(Number(x.n), x.u);
-          const k = `${normalizar(x.material)}|${ub}`; const y = m.get(k) || { k, material: x.material, lugar: x.lugar, tipo: x.tipo, n: 0, u: ub, sinCant: false, de: [] };
-          if (nb === null) y.sinCant = true; else y.n += nb * ng; if (!y.lugar && x.lugar) y.lugar = x.lugar; y.de.push(`L${u.nivel} ${T[u.taller].corto}`); m.set(k, y); } }
-      return [...m.values()].filter((y) => !memo.fuera.includes(y.k)).map((y) => { const [n, uu] = y.n ? bonito(y.n, y.u) : [null, y.u]; return { ...y, n, u: uu, ...(memo.sug[y.k] || {}) }; })
-        .concat(memo.extra.map((x, i) => ({ ...x, k: `extra-${i}`, extraI: i, de: [] })))
-        .sort((a, b) => (a.extraI !== undefined) - (b.extraI !== undefined) || TIPOS_MAT.findIndex(([t]) => t === a.tipo) - TIPOS_MAT.findIndex(([t]) => t === b.tipo) || a.material.localeCompare(b.material, 'es')); };
+    // sugerida: por taller (cada cosa × los grupos de ese taller), con los cambios hechos aquí; al final, lo añadido a mano
+    const sugeridaDe = (u) => { const ng = nGrupos(u); if (!ng) return [];
+      return listaTaller(u).map((x) => { const k = `${kU(u)}|${x.id ?? normalizar(x.material)}`; const tiene = x.n !== null && x.n !== undefined && x.n !== '';
+        const [nb, ub] = tiene ? base(Number(x.n) * ng, x.u) : [null, x.u]; const [n, uu] = tiene ? bonito(nb, ub) : [null, x.u];
+        return { k, material: x.material, lugar: x.lugar, tipo: x.tipo, n, u: uu, sinCant: !tiene, ...(memo.sug[k] || {}) }; }).filter((y) => !memo.fuera.includes(y.k)); };
     // campos de una línea de la compra: cantidad (número) + unidad (solo las permitidas) + cosa + dónde
     const campos = (x, guardar, { conMaterial = true } = {}) => {
       const n = h('input', { type: 'number', min: 0, step: 'any', value: x.n ?? '', class: 'ac-comp-num', 'aria-label': 'Cantidad' });
@@ -543,9 +548,12 @@ export async function vistaTalleres(ctx, curso, rango) {
       const todos = unicos().sort((a, b) => a.nivel - b.nivel || ORDEN.indexOf(a.taller) - ORDEN.indexOf(b.taller));
       const us = todos.filter((u) => listaTaller(u).length || memo.anadidos.includes(kU(u)));
       const sinNada = todos.filter((u) => !us.includes(u));
-      const sug = sugerida();
+      const secciones = us.map((u) => ({ u, xs: sugeridaDe(u) })).filter((x) => x.xs.length);
+      const otros = memo.extra.map((x, i) => ({ ...x, k: `extra-${i}`, extraI: i }));
+      const sug = [...secciones.flatMap((x) => x.xs), ...otros];
       const linea = (y) => `- ${y.n !== null && y.n !== undefined && y.n !== '' ? fmt(y.n) + ' ' + (y.u === 'ud' ? 'ud.' : y.u) + ' ' : ''}${y.material}${y.lugar ? ' · ' + y.lugar : ''}`;
-      const texto = () => TIPOS_MAT_EDIT.filter(([t]) => t !== 'aula').map(([t, l]) => { const xs = sug.filter((y) => (y.tipo || 'comprar') === t); return xs.length ? `${l}\n${xs.map(linea).join('\n')}` : ''; }).filter(Boolean).join('\n\n');
+      const texto = () => [...secciones.map(({ u, xs }) => `L${u.nivel} ${T[u.taller].n} u.${u.unidad} (${nGrupos(u)} ${nGrupos(u) === 1 ? 'grupo' : 'grupos'})\n${xs.map(linea).join('\n')}`),
+        otros.length ? `Otros\n${otros.map(linea).join('\n')}` : ''].filter(Boolean).join('\n\n');
       const porTaller = us.map((u) => {
         const inp = h('input', { type: 'number', min: 0, max: 30, value: nGrupos(u), class: 'ac-comp-n', 'aria-label': `Grupos de L${u.nivel} ${T[u.taller].n}`, title: `Propuesto: ${gruposPropuestos(u)}` });
         inp.addEventListener('change', () => { memo.grupos[kU(u)] = Math.max(0, Number(inp.value) || 0); guardarMemo(); pintarCompra(); });
@@ -568,7 +576,7 @@ export async function vistaTalleres(ctx, curso, rango) {
       const otroTaller = sinNada.length ? sel([['', '＋ Añadir cosas a otro taller de la semana…'], ...sinNada.map((u) => [kU(u), `L${u.nivel} ${T[u.taller].n} · u.${u.unidad}`])], '', { 'aria-label': 'Añadir cosas a otro taller' }) : null;
       otroTaller?.addEventListener('change', () => { if (!otroTaller.value) return; memo.anadidos.push(otroTaller.value); guardarMemo(); pintarCompra(); });
       const filaSug = (y) => { const f = campos(y, (v) => { if (y.extraI !== undefined) Object.assign(memo.extra[y.extraI], v); else memo.sug[y.k] = { n: v.n, u: v.u, lugar: v.lugar }; guardarMemo(); pintarCompra(); }, { conMaterial: y.extraI !== undefined });
-        return h('tr', {}, h('td', {}, f.n, f.u, y.sinCant ? h('span', { class: 'muted small', title: 'Alguna línea no tiene cantidad' }, ' +?') : null), h('td', {}, f.mat, y.de.length ? h('div', { class: 'muted small' }, y.de.join(', ')) : null), h('td', {}, f.lug), h('td', { class: 'small' }, TIPO_MAT[y.tipo] || 'Otros'),
+        return h('tr', {}, h('td', {}, f.n, f.u, y.sinCant ? h('span', { class: 'muted small', title: 'Sin cantidad en la lista del taller' }, ' ?') : null), h('td', {}, f.mat), h('td', {}, f.lug), h('td', { class: 'small' }, TIPO_MAT[y.tipo] || 'Otros'),
           h('td', {}, h('button', { class: 'ac-x', type: 'button', title: 'Quitar de la lista sugerida', 'aria-label': `Quitar ${y.material}`, onclick: () => { if (y.extraI !== undefined) memo.extra.splice(y.extraI, 1); else memo.fuera.push(y.k); guardarMemo(); pintarCompra(); } }, '✕'))); };
       const nuevoS = { n: h('input', { type: 'number', min: 0, step: 'any', class: 'ac-comp-num', 'aria-label': 'Cantidad nueva (sugerida)' }), u: sel(UNIDADES, 'ud', { 'aria-label': 'Unidad nueva (sugerida)' }),
         mat: h('input', { type: 'text', class: 'ac-comp-mat', placeholder: 'Añadir otra cosa a la lista…', 'aria-label': 'Añadir a la lista sugerida' }), lug: h('input', { type: 'text', class: 'ac-comp-lug', placeholder: 'Dónde', 'aria-label': 'Dónde (sugerida)', list: 'dl-tall-lugar' }) };
@@ -583,24 +591,30 @@ export async function vistaTalleres(ctx, curso, rango) {
         us.length ? h('div', { class: 'ac-comp-talleres' }, porTaller) : h('p', { class: 'small muted' }, 'Esta semana ningún taller tiene nada que comprar.'),
         otroTaller ? h('div', { class: 'no-print', style: 'margin:6px 0' }, otroTaller) : null,
         ps.length ? h('div', { class: 'ac-comp-packs' }, h('h4', {}, '📦 Packs del welcome pack (1 por alumno)'), h('ul', { class: 'ac-tall-lista' }, ps.map((x) => { const na = alumnosTaller(x.u.variantes, x.u.nivel, x.u.dias); return h('li', {}, h('b', {}, `L${x.u.nivel} ${T[x.u.taller].corto} u.${x.u.unidad}: `), x.fi.pack_nombre, ` × ${na} ${na === 1 ? 'alumno' : 'alumnos'}`); }))) : null,
-        h('div', { class: 'ac-fila ac-comp-sug-cab' }, h('h3', { class: 'sub-titulo' }, `🧾 Lista de la compra sugerida (${us.reduce((a, u) => a + nGrupos(u), 0)} grupos)`),
+        h('div', { class: 'ac-fila ac-comp-sug-cab' }, h('h3', { class: 'sub-titulo' }, '🧾 Lista de la compra sugerida (por taller, para sus grupos)'),
+          h('button', { class: 'btn small', type: 'button', title: 'Imprime solo la lista de la compra de esta semana', onclick: () => conImpresion('imp-compra') }, '🖨 Imprimir lista de la compra'),
           h('button', { class: 'btn small', type: 'button', onclick: async () => { const t = texto(); try { await navigator.clipboard.writeText(t); toast('Lista copiada'); } catch { window.prompt('Copia la lista:', t); } } }, '📋 Copiar'),
           hayCambios ? h('button', { class: 'btn small', type: 'button', title: 'Vuelve a las listas calculadas (borra lo cambiado a mano en esta semana)', onclick: async () => {
             if (!await confirmar({ titulo: 'Restablecer', texto: '¿Volver a las listas calculadas? Se pierden los cambios hechos a mano en las listas de esta semana. Las fichas de los talleres no cambian.', ok: 'Restablecer' })) return;
             memo = { v: 2, grupos: {}, t: {}, sug: {}, fuera: [], extra: [], anadidos: [] }; guardarMemo(); pintarCompra(); } }, '↺ Restablecer') : null),
-        h('div', { class: 'small muted' }, 'Cada cosa × los grupos de su taller, sumando lo que se repite. Se puede cambiar la cantidad, la unidad y dónde, quitar líneas o añadir otras.'),
+        h('div', { class: 'small muted' }, 'Cada cosa de la lista del taller × sus grupos. Se puede cambiar la cantidad, la unidad y dónde, quitar líneas o añadir otras.'),
         h('table', { class: 'tabla ac-comp-sug' }, h('thead', {}, h('tr', {}, ['Cantidad', 'Qué', 'Dónde', 'Tipo', ''].map((t) => h('th', {}, t)))),
-          h('tbody', {}, sug.map(filaSug), h('tr', { class: 'nueva no-print' }, h('td', {}, nuevoS.n, nuevoS.u), h('td', {}, nuevoS.mat), h('td', {}, nuevoS.lug), h('td', {}), h('td', {}, h('button', { class: 'btn small', type: 'button', onclick: anadirS, 'aria-label': 'Añadir a la sugerida' }, '＋'))))));
+          secciones.map(({ u, xs }) => h('tbody', { class: 'ac-comp-sec', style: `--c:${T[u.taller].c};--cn:${COLOR_NIVEL[u.nivel]}` },
+            h('tr', { class: 'ac-comp-sec-cab' }, h('th', { colspan: 5 }, h('span', { class: 'ac-niv-tag' }, `L${u.nivel}`), h('span', { class: 'ac-punto', style: `background:${T[u.taller].c}` }), ` ${T[u.taller].n} · u.${u.unidad}`,
+              nombreDe(u.nivel, u.unidad, u.taller) ? h('span', { class: 'muted' }, ` · ${nombreDe(u.nivel, u.unidad, u.taller)}`) : null, h('span', { class: 'muted' }, ` · ${nGrupos(u)} ${nGrupos(u) === 1 ? 'grupo' : 'grupos'}`))),
+            xs.map(filaSug))),
+          h('tbody', { class: 'ac-comp-sec' }, otros.length ? h('tr', { class: 'ac-comp-sec-cab' }, h('th', { colspan: 5 }, 'Otros')) : null, otros.map(filaSug), h('tr', { class: 'nueva no-print' }, h('td', {}, nuevoS.n, nuevoS.u), h('td', {}, nuevoS.mat), h('td', {}, nuevoS.lug), h('td', {}), h('td', {}, h('button', { class: 'btn small', type: 'button', onclick: anadirS, 'aria-label': 'Añadir a la sugerida' }, '＋'))))));
     };
     pintarCompra();
     return h('div', { class: 'ac-tall-reunion' },
       h('div', { class: 'section-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => irSemana(sumar(lunes, -7)) }, '← Anterior'), seg,
         h('button', { class: 'btn small', type: 'button', onclick: () => irSemana(sumar(lunes, 7)) }, 'Siguiente →'), h('label', { class: 'small' }, 'u otra semana: ', elegir), h('b', { class: 'ac-tall-semana' }, `Semana del ${corto(lunes)} al ${corto(viernes)}`)),
-      h('div', { class: 'small muted' }, 'Talleres de la semana por nivel (academia y Elvira) con su ficha. Arriba, las alergias de Cooking; abajo, la lista de la compra por taller y la sugerida para todos los grupos.'),
+      h('div', { class: 'small muted' }, 'Talleres de la semana por nivel con su ficha (si una extraescolar hace el mismo taller, sale como «+ Elvira»). Arriba, las alergias de Cooking; abajo, la lista de la compra por taller y la sugerida.'),
       cajaAlerg,
-      grupos2.length ? NIVELES.filter((n) => grupos2.some((g) => g.nivel === n)).map((n) => h('section', { class: 'ac-tall-semnivel', style: `--cn:${COLOR_NIVEL[n]}` },
-        h('h3', { class: 'ac-tall-semnivel-cab' }, `Level ${n}`), h('div', { class: 'ac-tall-grupos' }, grupos2.filter((g) => g.nivel === n).map((g) => h('div', { class: 'card ac-tall-grupo', style: `--c:${T[g.taller].c}` },
-        h('div', { class: 'ac-fila' }, chip({ nivel: g.nivel, taller: g.taller, unidad: g.unidad }, { conNivel: true }), g.variante !== 'academia' ? h('span', { class: 'pill info' }, 'Elvira') : null,
+      tarjetas.length ? NIVELES.filter((n) => tarjetas.some((g) => g.nivel === n)).map((n) => h('section', { class: 'ac-tall-semnivel', style: `--cn:${COLOR_NIVEL[n]}` },
+        h('h3', { class: 'ac-tall-semnivel-cab' }, `Level ${n}`), h('div', { class: 'ac-tall-grupos' }, tarjetas.filter((g) => g.nivel === n).map((g) => h('div', { class: 'card ac-tall-grupo', style: `--c:${T[g.taller].c}` },
+        h('div', { class: 'ac-fila' }, chip({ nivel: g.nivel, taller: g.taller, unidad: g.unidad }, { conNivel: true }), g.variante !== 'academia' ? h('span', { class: 'pill info' }, nombreExtra(g.variante)) : null,
+          (g.tambien || []).map((v) => h('span', { class: 'pill info', title: `${nombreExtra(v)} hace este mismo taller` }, `+ ${nombreExtra(v)}`)),
           g.variante === 'academia' ? h('span', { class: 'pill', title: textoDia(diaDeTaller(g.dias[0])) }, `Día ${diaDeTaller(g.dias[0])}`) : null,
           h('span', { class: 'small muted' }, g.dias.map((f) => `${DSEM[dsem(f)]} ${Number(f.slice(8))}`).join(', '))),
         fichaTaller(g.nivel, g.unidad, g.taller, { alCambiar: pintarCompra, fechas: g.dias, variante: g.variante }))))))
@@ -866,22 +880,13 @@ export async function vistaTalleres(ctx, curso, rango) {
   supabase.from('ac_talleres_revisar').select('id', { count: 'exact', head: true }).eq('hecho', false).then((r) => { if (!r.error) pintarBotonRevisar(r.count || 0); });
 
   // ---------- imprimir ----------
-  // «Imprimir»: lo que se ve. «Imprimir todo»: todos los niveles, cada nivel, Elvira, la parrilla y los talleres de la semana, una hoja por vista.
+  // «Imprimir»: lo que se ve. En la lista de la compra, «Imprimir lista de la compra»: solo esa lista.
   const conImpresion = (clase, nodo) => {
     document.body.classList.add('imp-talleres', clase); if (nodo) document.body.append(nodo);
     const fin = () => { document.body.classList.remove('imp-talleres', clase); nodo?.remove(); window.removeEventListener('afterprint', fin); };
     window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 80); setTimeout(fin, 60000);
   };
   const imprimir = () => conImpresion('imp-talleres-vista');
-  function imprimirTodo() {
-    const titulo = (t) => h('h2', { class: 'ac-imp-titulo' }, `${t} · Talleres ${curso.nombre || ''}`);
-    const hojas = [['Todos los niveles', () => vistaTodos('academia')], ...NIVELES.map((n) => [`Level ${n}`, () => vistaNivel('academia', n)]),
-      ['Extraescolares (Elvira)', () => h('div', {}, NIVELES.map((n) => h('div', {}, h('h3', {}, `Level ${n}`), vistaNivel('elvira', n))))],
-      ['Parrilla semanal', () => parrillaSemanal(depLec(), { de: (n, f) => de('academia', n, f), chip: (x) => conPreview(chip(x, { compacto: true }), () => previewTaller(x)) })],
-      ['Talleres de la semana', () => vistaReunion()]];
-    const caja = h('div', { class: 'ac-imp-todo' }, hojas.map(([t, fn]) => { let c; try { c = fn(); } catch (ex) { c = h('p', {}, 'No se ha podido preparar: ', ex.message); } return h('section', { class: 'ac-imp-hoja' }, titulo(t), c); }));
-    conImpresion('imp-talleres-todo', caja);
-  }
 
   async function repintar() {
     clear(raiz, cargando());
@@ -913,7 +918,6 @@ export async function vistaTalleres(ctx, curso, rango) {
       btnRevisar,
       h('span', { class: 'ac-tall-derecha' },
         h('button', { class: 'btn small', type: 'button', title: 'Imprime lo que se ve ahora (calendario, nivel, parrilla, talleres de la semana o listado)', onclick: () => imprimir() }, '🖨 Imprimir'),
-        h('button', { class: 'btn small', type: 'button', title: 'Imprime todos los calendarios (todos los niveles, cada nivel y Elvira), la parrilla y los talleres de la semana elegida', onclick: () => imprimirTodo() }, '🖨 Imprimir todo'),
         h('button', { class: 'btn small', type: 'button', title: 'Qué días son Día 1 y Día 2 este curso (viernes y extraescolares)', onclick: () => { if (editor) configurarDias(); else toast(textoDia(1) + ' · ' + textoDia(2)); } }, '🗓 Días de taller'),
         editor ? h('button', { class: 'btn small', type: 'button', onclick: generador }, '⚙️ Generar calendario de talleres') : null)),
     segS,

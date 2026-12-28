@@ -189,13 +189,16 @@ try:
         dr.locator("select").first.select_option("1"); dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(400)
         cfg = db(page, "ac_talleres_config")[0]["config"]["dias"]
         check(cfg["viernes"] == 1 and any(e["nombre"] == "Fedac" and e["dia"] == "1" for e in cfg["extra"]) and any(e["nombre"] == "Mas Rampinyó" and e["dia"] == "normal" for e in cfg["extra"]), "días de taller: viernes y extraescolares configurables")
-        # imprimir todo: todos los calendarios, la parrilla y los talleres de la semana, una hoja por vista
+        # imprimir solo la lista de la compra
+        page.locator("button[data-g='reunion']").click(); page.wait_for_timeout(300)
         page.evaluate("() => { window.print = () => {}; }")
-        page.get_by_role("button", name="🖨 Imprimir todo").click(); page.wait_for_timeout(600)
-        check(page.locator(".ac-imp-todo .ac-imp-hoja").count() == 9 and page.locator(".ac-imp-todo .ac-par-tabla").count() == 1, "imprimir todo prepara 9 hojas (todos, L1–L5, Elvira, parrilla y talleres)")
-        if os.environ.get("PDF"): page.pdf(path=str(SHOTS / "talleres_todo.pdf"), format="A4", landscape=True, print_background=True, prefer_css_page_size=True)
+        page.get_by_role("button", name="🖨 Imprimir lista de la compra").click(); page.wait_for_timeout(300)
+        check(page.evaluate("() => document.body.classList.contains('imp-compra')"), "imprimir la lista de la compra")
+        if os.environ.get("PDF"): page.pdf(path=str(SHOTS / "talleres_compra.pdf"), format="A4", print_background=True)
         page.evaluate("() => window.dispatchEvent(new Event('afterprint'))"); page.wait_for_timeout(200)
-        check(page.locator(".ac-imp-todo").count() == 0, "y al terminar de imprimir lo quita")
+        page.evaluate("() => document.body.classList.add('imp-talleres', 'imp-talleres-vista')")
+        if os.environ.get("PDF"): page.pdf(path=str(SHOTS / "talleres_semana.pdf"), format="A4", landscape=True, print_background=True)
+        page.evaluate("() => document.body.classList.remove('imp-talleres', 'imp-talleres-vista')")
         # cosas a revisar
         page.get_by_role("button", name=re.compile("Cosas a revisar")).click(); page.wait_for_timeout(400)
         dr = page.locator(".drawer").last
