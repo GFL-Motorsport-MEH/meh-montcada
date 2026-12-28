@@ -277,8 +277,8 @@ export async function vistaTalleres(ctx, curso, rango) {
           h('ul', {}, conAlerg.map((x) => h('li', {}, fechas.length > 1 ? h('b', {}, `${DSEM[dsem(x.f)]} ${corto(x.f)}: `) : null, alergiasTxt(x.l)))))
           : alerg.length ? h('div', { class: 'small muted ac-tall-alerg' }, '✓ Ningún alumno de ese día tiene alergias apuntadas.') : null,
         !CON_PACK.has(taller) ? null : h('div', { class: 'ac-tall-sec ac-tall-pack' + (fi.sin_pack ? ' sin' : '') }, h('h4', {}, '📦 Pack del welcome pack'),
-          h('label', { class: 'small' }, sinPack, ' Este taller no lleva pack'),
-          fi.sin_pack ? null : packNom,
+          fi.sin_pack ? h('span', { class: 'muted' }, 'Este taller no lleva pack.') : h('label', { class: 'ac-tall-packnom' }, h('span', { class: 'small muted' }, 'Pack:'), packNom),
+          h('label', { class: 'small muted ac-tall-sinpack', title: 'Márcalo si este taller no lleva pack del welcome pack' }, sinPack, ' Sin pack'),
           fi.sin_pack ? null : h('div', { class: 'ac-tall-fotos' }, packFotos.map((r) => { const url = supabase.storage.from('talleres').getPublicUrl(r).data.publicUrl;
             return h('figure', { class: 'ac-tall-foto' }, h('a', { href: url, target: '_blank', rel: 'noopener', title: 'Ver la foto en grande' }, h('img', { src: url, alt: fi.pack_nombre || 'Foto del pack', loading: 'lazy' })),
               editor ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar la foto', 'aria-label': 'Quitar la foto del pack', onclick: () => quitarPackFoto(r) }, '✕') : null); }),
@@ -528,11 +528,6 @@ export async function vistaTalleres(ctx, curso, rango) {
       return [...deFicha, ...c.extra.map((x) => ({ tipo: 'comprar', ...x }))];
     };
     const cambiaT = (u, fn) => { const k = kU(u); memo.t[k] = memo.t[k] || { ed: {}, fuera: [], extra: [] }; fn(memo.t[k]); guardarMemo(); };
-    // sugerida: por taller (cada cosa × los grupos de ese taller), con los cambios hechos aquí; al final, lo añadido a mano
-    const sugeridaDe = (u) => { const ng = nGrupos(u); if (!ng) return [];
-      return listaTaller(u).map((x) => { const k = `${kU(u)}|${x.id ?? normalizar(x.material)}`; const tiene = x.n !== null && x.n !== undefined && x.n !== '';
-        const [nb, ub] = tiene ? base(Number(x.n) * ng, x.u) : [null, x.u]; const [n, uu] = tiene ? bonito(nb, ub) : [null, x.u];
-        return { k, material: x.material, lugar: x.lugar, tipo: x.tipo, n, u: uu, sinCant: !tiene, ...(memo.sug[k] || {}) }; }).filter((y) => !memo.fuera.includes(y.k)); };
     // campos de una línea de la compra: cantidad (número) + unidad (solo las permitidas) + cosa + dónde
     const campos = (x, guardar, { conMaterial = true } = {}) => {
       const n = h('input', { type: 'number', min: 0, step: 'any', value: x.n ?? '', class: 'ac-comp-num', 'aria-label': 'Cantidad' });
@@ -544,66 +539,67 @@ export async function vistaTalleres(ctx, curso, rango) {
       return { n, u, mat: conMaterial ? mat : h('span', {}, x.material), lug };
     };
     const cajaCompra = h('div', { class: 'card ac-tall-compra' });
+    // UNA sola lista: por taller, cada cosa con su cantidad para 1 grupo (editable, solo para esta semana) y al lado el total para
+    // los grupos de ese taller (se recalcula al cambiar los grupos o la cantidad; también se puede cambiar a mano).
+    const totalDe = (u, x) => { const ng = nGrupos(u); const k = `${kU(u)}|${x.id ?? normalizar(x.material)}`; const tiene = x.n !== null && x.n !== undefined && x.n !== '';
+      const [nb, ub] = tiene ? base(Number(x.n) * ng, x.u) : [null, x.u]; const [n, uu] = tiene ? bonito(nb, ub) : [null, x.u];
+      return { k, n, u: uu, ...(memo.sug[k] || {}) }; };
     const pintarCompra = () => {
       const todos = unicos().sort((a, b) => a.nivel - b.nivel || ORDEN.indexOf(a.taller) - ORDEN.indexOf(b.taller));
       const us = todos.filter((u) => listaTaller(u).length || memo.anadidos.includes(kU(u)));
       const sinNada = todos.filter((u) => !us.includes(u));
-      const secciones = us.map((u) => ({ u, xs: sugeridaDe(u) })).filter((x) => x.xs.length);
-      const otros = memo.extra.map((x, i) => ({ ...x, k: `extra-${i}`, extraI: i }));
-      const sug = [...secciones.flatMap((x) => x.xs), ...otros];
-      const linea = (y) => `- ${y.n !== null && y.n !== undefined && y.n !== '' ? fmt(y.n) + ' ' + (y.u === 'ud' ? 'ud.' : y.u) + ' ' : ''}${y.material}${y.lugar ? ' · ' + y.lugar : ''}`;
-      const texto = () => [...secciones.map(({ u, xs }) => `L${u.nivel} ${T[u.taller].n} u.${u.unidad} (${nGrupos(u)} ${nGrupos(u) === 1 ? 'grupo' : 'grupos'})\n${xs.map(linea).join('\n')}`),
-        otros.length ? `Otros\n${otros.map(linea).join('\n')}` : ''].filter(Boolean).join('\n\n');
-      const porTaller = us.map((u) => {
-        const inp = h('input', { type: 'number', min: 0, max: 30, value: nGrupos(u), class: 'ac-comp-n', 'aria-label': `Grupos de L${u.nivel} ${T[u.taller].n}`, title: `Propuesto: ${gruposPropuestos(u)}` });
-        inp.addEventListener('change', () => { memo.grupos[kU(u)] = Math.max(0, Number(inp.value) || 0); guardarMemo(); pintarCompra(); });
-        const filas = listaTaller(u).map((x) => { const esExtra = typeof x.id === 'string' && x.id.startsWith('x');
-          const f = campos(x, (v) => { cambiaT(u, (c) => { if (esExtra) Object.assign(c.extra.find((e) => e.id === x.id), v); else c.ed[x.id] = v; }); pintarCompra(); });
-          return h('tr', { class: compras.has(x.id) ? 'comprado' : '' }, h('td', {}, f.n, f.u), h('td', {}, f.mat), h('td', {}, f.lug),
-            h('td', {}, h('button', { class: 'ac-x', type: 'button', title: 'Quitar de la lista de esta semana (la ficha del taller no cambia)', 'aria-label': `Quitar ${x.material}`, onclick: () => { cambiaT(u, (c) => { if (esExtra) c.extra = c.extra.filter((e) => e.id !== x.id); else c.fuera.push(x.id); }); pintarCompra(); } }, '✕'))); });
+      const otros = memo.extra.map((x, i) => ({ ...x, extraI: i }));
+      const cant = (n, u) => (n !== null && n !== undefined && n !== '' ? `${fmt(n)} ${u === 'ud' ? 'ud.' : u} ` : '');
+      const texto = () => [...us.map((u) => { const xs = listaTaller(u); return xs.length ? `L${u.nivel} ${T[u.taller].n} u.${u.unidad} (${nGrupos(u)} ${nGrupos(u) === 1 ? 'grupo' : 'grupos'})\n${xs.map((x) => { const t = totalDe(u, x); return `- ${cant(t.n, t.u)}${x.material}${x.lugar ? ' · ' + x.lugar : ''}`; }).join('\n')}` : ''; }),
+        otros.length ? `Otros\n${otros.map((x) => `- ${cant(x.n, x.u)}${x.material}${x.lugar ? ' · ' + x.lugar : ''}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
+      const totalCampos = (t, guardar) => { const n = h('input', { type: 'number', min: 0, step: 'any', value: t.n ?? '', class: 'ac-comp-num ac-comp-total', 'aria-label': 'Total' }); const uu = sel(UNIDADES, t.u || 'ud', { 'aria-label': 'Unidad del total' });
+        [n, uu].forEach((el) => el.addEventListener('change', () => guardar({ n: n.value === '' ? null : Number(n.value), u: uu.value }))); return [n, uu]; };
+      const bloque = (u) => {
+        const ng = nGrupos(u);
+        const inp = h('input', { type: 'number', min: 0, max: 30, value: ng, class: 'ac-comp-n', 'aria-label': `Grupos de L${u.nivel} ${T[u.taller].n}`, title: `Propuesto: ${gruposPropuestos(u)}` });
+        inp.addEventListener('change', () => { memo.grupos[kU(u)] = Math.max(0, Number(inp.value) || 0); for (const k of Object.keys(memo.sug)) if (k.startsWith(kU(u) + '|')) delete memo.sug[k]; guardarMemo(); pintarCompra(); });
+        const filas = listaTaller(u).map((x) => { const esExtra = typeof x.id === 'string' && x.id.startsWith('x'); const t = totalDe(u, x);
+          const f = campos(x, (v) => { cambiaT(u, (c) => { if (esExtra) Object.assign(c.extra.find((e) => e.id === x.id), v); else c.ed[x.id] = v; }); if (v.n !== x.n || v.u !== x.u) delete memo.sug[t.k]; guardarMemo(); pintarCompra(); });
+          const [tn, tu] = totalCampos(t, (v) => { memo.sug[t.k] = v; guardarMemo(); pintarCompra(); });
+          return h('tr', { class: compras.has(x.id) ? 'comprado' : '' }, h('td', { class: 'ac-comp-c1' }, f.n, f.u), h('td', {}, f.mat), h('td', {}, f.lug), h('td', { class: 'ac-comp-tot' }, tn, tu),
+            h('td', { class: 'no-print' }, h('button', { class: 'ac-x', type: 'button', title: 'Quitar de la lista de esta semana (la ficha del taller no cambia)', 'aria-label': `Quitar ${x.material}`, onclick: () => { cambiaT(u, (c) => { if (esExtra) c.extra = c.extra.filter((e) => e.id !== x.id); else c.fuera.push(x.id); }); pintarCompra(); } }, '✕'))); });
         const nuevo = { n: h('input', { type: 'number', min: 0, step: 'any', class: 'ac-comp-num', 'aria-label': 'Cantidad nueva' }), u: sel(UNIDADES, 'ud', { 'aria-label': 'Unidad nueva' }),
-          mat: h('input', { type: 'text', class: 'ac-comp-mat', placeholder: 'Añadir algo para 1 grupo…', 'aria-label': `Añadir a la lista de L${u.nivel} ${T[u.taller].n}` }), lug: h('input', { type: 'text', class: 'ac-comp-lug', placeholder: 'Dónde', 'aria-label': 'Dónde nuevo', list: 'dl-tall-lugar' }) };
+          mat: h('input', { type: 'text', class: 'ac-comp-mat', placeholder: 'Añadir algo (cantidad para 1 grupo)…', 'aria-label': `Añadir a la lista de L${u.nivel} ${T[u.taller].n}` }), lug: h('input', { type: 'text', class: 'ac-comp-lug', placeholder: 'Dónde', 'aria-label': 'Dónde nuevo', list: 'dl-tall-lugar' }) };
         const anadir = () => { if (!nuevo.mat.value.trim()) { nuevo.mat.focus(); return; }
           cambiaT(u, (c) => c.extra.push({ id: `x${Date.now()}`, n: nuevo.n.value === '' ? null : Number(nuevo.n.value), u: nuevo.u.value, material: nuevo.mat.value.trim(), lugar: nuevo.lug.value.trim(), tipo: u.taller === 'cooking' ? 'super' : 'comprar' }));
           pintarCompra(); };
         nuevo.mat.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadir(); } });
-        return h('div', { class: 'ac-comp-taller', style: `--c:${T[u.taller].c};--cn:${COLOR_NIVEL[u.nivel]}` },
-          h('div', { class: 'ac-comp-cab' }, h('span', { class: 'ac-niv-tag' }, `L${u.nivel}`), h('span', { class: 'ac-punto', style: `background:${T[u.taller].c}` }), h('b', {}, ` ${T[u.taller].n} · u.${u.unidad}`),
-            nombreDe(u.nivel, u.unidad, u.taller) ? h('span', { class: 'muted' }, ` · ${nombreDe(u.nivel, u.unidad, u.taller)}`) : null,
-            h('label', { class: 'small ac-comp-grupos' }, 'Grupos ', inp)),
-          h('table', { class: 'ac-comp-tabla' }, h('tbody', {}, filas, h('tr', { class: 'nueva no-print' }, h('td', {}, nuevo.n, nuevo.u), h('td', {}, nuevo.mat), h('td', {}, nuevo.lug), h('td', {}, h('button', { class: 'btn small', type: 'button', onclick: anadir, 'aria-label': 'Añadir' }, '＋'))))));
-      });
+        return h('tbody', { class: 'ac-comp-sec', style: `--c:${T[u.taller].c};--cn:${COLOR_NIVEL[u.nivel]}` },
+          h('tr', { class: 'ac-comp-sec-cab' }, h('th', { colspan: 5 }, h('div', { class: 'ac-comp-cab' }, h('span', { class: 'ac-niv-tag' }, `L${u.nivel}`), h('span', { class: 'ac-punto', style: `background:${T[u.taller].c}` }), h('b', {}, ` ${T[u.taller].n} · u.${u.unidad}`),
+            nombreDe(u.nivel, u.unidad, u.taller) ? h('span', { class: 'muted' }, ` · ${nombreDe(u.nivel, u.unidad, u.taller)}`) : null, h('label', { class: 'small ac-comp-grupos' }, 'Grupos ', inp)))),
+          filas, h('tr', { class: 'nueva no-print' }, h('td', { class: 'ac-comp-c1' }, nuevo.n, nuevo.u), h('td', {}, nuevo.mat), h('td', {}, nuevo.lug), h('td', {}), h('td', {}, h('button', { class: 'btn small', type: 'button', onclick: anadir, 'aria-label': 'Añadir' }, '＋'))));
+      };
       const otroTaller = sinNada.length ? sel([['', '＋ Añadir cosas a otro taller de la semana…'], ...sinNada.map((u) => [kU(u), `L${u.nivel} ${T[u.taller].n} · u.${u.unidad}`])], '', { 'aria-label': 'Añadir cosas a otro taller' }) : null;
       otroTaller?.addEventListener('change', () => { if (!otroTaller.value) return; memo.anadidos.push(otroTaller.value); guardarMemo(); pintarCompra(); });
-      const filaSug = (y) => { const f = campos(y, (v) => { if (y.extraI !== undefined) Object.assign(memo.extra[y.extraI], v); else memo.sug[y.k] = { n: v.n, u: v.u, lugar: v.lugar }; guardarMemo(); pintarCompra(); }, { conMaterial: y.extraI !== undefined });
-        return h('tr', {}, h('td', {}, f.n, f.u, y.sinCant ? h('span', { class: 'muted small', title: 'Sin cantidad en la lista del taller' }, ' ?') : null), h('td', {}, f.mat), h('td', {}, f.lug), h('td', { class: 'small' }, TIPO_MAT[y.tipo] || 'Otros'),
-          h('td', {}, h('button', { class: 'ac-x', type: 'button', title: 'Quitar de la lista sugerida', 'aria-label': `Quitar ${y.material}`, onclick: () => { if (y.extraI !== undefined) memo.extra.splice(y.extraI, 1); else memo.fuera.push(y.k); guardarMemo(); pintarCompra(); } }, '✕'))); };
-      const nuevoS = { n: h('input', { type: 'number', min: 0, step: 'any', class: 'ac-comp-num', 'aria-label': 'Cantidad nueva (sugerida)' }), u: sel(UNIDADES, 'ud', { 'aria-label': 'Unidad nueva (sugerida)' }),
-        mat: h('input', { type: 'text', class: 'ac-comp-mat', placeholder: 'Añadir otra cosa a la lista…', 'aria-label': 'Añadir a la lista sugerida' }), lug: h('input', { type: 'text', class: 'ac-comp-lug', placeholder: 'Dónde', 'aria-label': 'Dónde (sugerida)', list: 'dl-tall-lugar' }) };
+      const filaOtro = (y) => { const f = campos(y, (v) => { Object.assign(memo.extra[y.extraI], v); guardarMemo(); pintarCompra(); });
+        return h('tr', {}, h('td', {}, f.n, f.u), h('td', {}, f.mat), h('td', {}, f.lug), h('td', {}), h('td', { class: 'no-print' }, h('button', { class: 'ac-x', type: 'button', title: 'Quitar', 'aria-label': `Quitar ${y.material}`, onclick: () => { memo.extra.splice(y.extraI, 1); guardarMemo(); pintarCompra(); } }, '✕'))); };
+      const nuevoS = { n: h('input', { type: 'number', min: 0, step: 'any', class: 'ac-comp-num', 'aria-label': 'Cantidad nueva (otros)' }), u: sel(UNIDADES, 'ud', { 'aria-label': 'Unidad nueva (otros)' }),
+        mat: h('input', { type: 'text', class: 'ac-comp-mat', placeholder: 'Añadir otra cosa a la lista (total)…', 'aria-label': 'Añadir a la lista de la compra' }), lug: h('input', { type: 'text', class: 'ac-comp-lug', placeholder: 'Dónde', 'aria-label': 'Dónde (otros)', list: 'dl-tall-lugar' }) };
       const anadirS = () => { if (!nuevoS.mat.value.trim()) { nuevoS.mat.focus(); return; } memo.extra.push({ n: nuevoS.n.value === '' ? null : Number(nuevoS.n.value), u: nuevoS.u.value, material: nuevoS.mat.value.trim(), lugar: nuevoS.lug.value.trim(), tipo: 'comprar' }); guardarMemo(); pintarCompra(); };
       nuevoS.mat.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); anadirS(); } });
       const ps = ed ? todos.filter((u) => CON_PACK.has(u.taller)).map((u) => ({ u, fi: fichaDe(u.nivel, u.unidad, u.taller, ed) })).filter((x) => x.fi?.pack_nombre && !x.fi.sin_pack) : [];
       const hayCambios = Object.keys(memo.grupos).length || Object.keys(memo.t).length || Object.keys(memo.sug).length || memo.fuera.length || memo.extra.length || memo.anadidos.length;
       clear(cajaCompra,
         h('datalist', { id: 'dl-tall-lugar' }, [...new Set(materiales.map((m) => m.lugar).filter(Boolean))].sort().map((l) => h('option', { value: l }))),
-        h('h3', { class: 'sub-titulo' }, '🛒 Lista de la compra por taller (para 1 grupo)'),
-        h('div', { class: 'small muted' }, 'Sale de los materiales de cada taller. Lo que cambies aquí es solo para la lista de esta semana: la ficha del taller no cambia.'),
-        us.length ? h('div', { class: 'ac-comp-talleres' }, porTaller) : h('p', { class: 'small muted' }, 'Esta semana ningún taller tiene nada que comprar.'),
-        otroTaller ? h('div', { class: 'no-print', style: 'margin:6px 0' }, otroTaller) : null,
-        ps.length ? h('div', { class: 'ac-comp-packs' }, h('h4', {}, '📦 Packs del welcome pack (1 por alumno)'), h('ul', { class: 'ac-tall-lista' }, ps.map((x) => { const na = alumnosTaller(x.u.variantes, x.u.nivel, x.u.dias); return h('li', {}, h('b', {}, `L${x.u.nivel} ${T[x.u.taller].corto} u.${x.u.unidad}: `), x.fi.pack_nombre, ` × ${na} ${na === 1 ? 'alumno' : 'alumnos'}`); }))) : null,
-        h('div', { class: 'ac-fila ac-comp-sug-cab' }, h('h3', { class: 'sub-titulo' }, '🧾 Lista de la compra sugerida (por taller, para sus grupos)'),
-          h('button', { class: 'btn small', type: 'button', title: 'Imprime solo la lista de la compra de esta semana', onclick: () => conImpresion('imp-compra') }, '🖨 Imprimir lista de la compra'),
+        h('div', { class: 'ac-fila ac-comp-sug-cab' }, h('h3', { class: 'sub-titulo' }, '🛒 Lista de la compra de la semana'),
           h('button', { class: 'btn small', type: 'button', onclick: async () => { const t = texto(); try { await navigator.clipboard.writeText(t); toast('Lista copiada'); } catch { window.prompt('Copia la lista:', t); } } }, '📋 Copiar'),
-          hayCambios ? h('button', { class: 'btn small', type: 'button', title: 'Vuelve a las listas calculadas (borra lo cambiado a mano en esta semana)', onclick: async () => {
-            if (!await confirmar({ titulo: 'Restablecer', texto: '¿Volver a las listas calculadas? Se pierden los cambios hechos a mano en las listas de esta semana. Las fichas de los talleres no cambian.', ok: 'Restablecer' })) return;
+          h('button', { class: 'btn small', type: 'button', title: 'Imprime solo la lista de la compra de esta semana', onclick: () => conImpresion('imp-compra') }, '🖨 Imprimir lista de la compra'),
+          hayCambios ? h('button', { class: 'btn small', type: 'button', title: 'Vuelve a la lista calculada (borra lo cambiado a mano en esta semana)', onclick: async () => {
+            if (!await confirmar({ titulo: 'Restablecer', texto: '¿Volver a la lista calculada? Se pierden los cambios hechos a mano en la lista de esta semana. Las fichas de los talleres no cambian.', ok: 'Restablecer' })) return;
             memo = { v: 2, grupos: {}, t: {}, sug: {}, fuera: [], extra: [], anadidos: [] }; guardarMemo(); pintarCompra(); } }, '↺ Restablecer') : null),
-        h('div', { class: 'small muted' }, 'Cada cosa de la lista del taller × sus grupos. Se puede cambiar la cantidad, la unidad y dónde, quitar líneas o añadir otras.'),
-        h('table', { class: 'tabla ac-comp-sug' }, h('thead', {}, h('tr', {}, ['Cantidad', 'Qué', 'Dónde', 'Tipo', ''].map((t) => h('th', {}, t)))),
-          secciones.map(({ u, xs }) => h('tbody', { class: 'ac-comp-sec', style: `--c:${T[u.taller].c};--cn:${COLOR_NIVEL[u.nivel]}` },
-            h('tr', { class: 'ac-comp-sec-cab' }, h('th', { colspan: 5 }, h('span', { class: 'ac-niv-tag' }, `L${u.nivel}`), h('span', { class: 'ac-punto', style: `background:${T[u.taller].c}` }), ` ${T[u.taller].n} · u.${u.unidad}`,
-              nombreDe(u.nivel, u.unidad, u.taller) ? h('span', { class: 'muted' }, ` · ${nombreDe(u.nivel, u.unidad, u.taller)}`) : null, h('span', { class: 'muted' }, ` · ${nGrupos(u)} ${nGrupos(u) === 1 ? 'grupo' : 'grupos'}`))),
-            xs.map(filaSug))),
-          h('tbody', { class: 'ac-comp-sec' }, otros.length ? h('tr', { class: 'ac-comp-sec-cab' }, h('th', { colspan: 5 }, 'Otros')) : null, otros.map(filaSug), h('tr', { class: 'nueva no-print' }, h('td', {}, nuevoS.n, nuevoS.u), h('td', {}, nuevoS.mat), h('td', {}, nuevoS.lug), h('td', {}), h('td', {}, h('button', { class: 'btn small', type: 'button', onclick: anadirS, 'aria-label': 'Añadir a la sugerida' }, '＋'))))));
+        h('div', { class: 'small muted no-print' }, 'Sale de los materiales de cada taller (para 1 grupo). Al poner los grupos, la columna «Total» se calcula sola; todo se puede cambiar y es solo para esta semana: las fichas de los talleres no cambian.'),
+        us.length || otros.length ? h('table', { class: 'tabla ac-comp-sug' }, h('thead', {}, h('tr', {}, h('th', {}, '1 grupo'), h('th', {}, 'Qué'), h('th', {}, 'Dónde'), h('th', {}, 'Total'), h('th', { class: 'no-print' }, ''))),
+          us.map(bloque),
+          h('tbody', { class: 'ac-comp-sec' }, h('tr', { class: 'ac-comp-sec-cab' }, h('th', { colspan: 5 }, 'Otros (cantidad total)')), otros.map(filaOtro),
+            h('tr', { class: 'nueva no-print' }, h('td', {}, nuevoS.n, nuevoS.u), h('td', {}, nuevoS.mat), h('td', {}, nuevoS.lug), h('td', {}), h('td', {}, h('button', { class: 'btn small', type: 'button', onclick: anadirS, 'aria-label': 'Añadir a otros' }, '＋')))))
+          : h('p', { class: 'small muted' }, 'Esta semana ningún taller tiene nada que comprar.'),
+        otroTaller ? h('div', { class: 'no-print', style: 'margin:6px 0' }, otroTaller) : null,
+        ps.length ? h('div', { class: 'ac-comp-packs' }, h('h4', {}, '📦 Packs del welcome pack (1 por alumno)'), h('ul', { class: 'ac-tall-lista' }, ps.map((x) => { const na = alumnosTaller(x.u.variantes, x.u.nivel, x.u.dias); return h('li', {}, h('b', {}, `L${x.u.nivel} ${T[x.u.taller].corto} u.${x.u.unidad}: `), x.fi.pack_nombre, ` × ${na} ${na === 1 ? 'alumno' : 'alumnos'}`); }))) : null);
     };
     pintarCompra();
     return h('div', { class: 'ac-tall-reunion' },

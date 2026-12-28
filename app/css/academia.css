@@ -1770,3 +1770,11 @@ button.wp-libre { cursor: pointer; font-family: inherit; }
 button.wp-libre:hover { background: #dcfce7; }
 .wp-libre.antes { border-style: solid; }
 .wp-antes { color: #64748b; font-weight: 400; cursor: help; }
+/* lista de la compra única: 1 grupo | qué | dónde | total */
+.ac-comp-sug td.ac-comp-tot { background: color-mix(in srgb, var(--c, #2563eb) 8%, transparent); white-space: nowrap; }
+.ac-comp-sug .ac-comp-total { font-weight: 700; }
+.ac-comp-sug .ac-comp-cab { display: flex; align-items: center; gap: 4px; }
+.ac-tall-packnom { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 180px; }
+.ac-tall-packnom input { flex: 1; }
+.ac-tall-sinpack { margin-left: auto; white-space: nowrap; }
+@media print { body.imp-talleres .ac-tall-sinpack { display: none; } }
