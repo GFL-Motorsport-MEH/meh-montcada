@@ -869,7 +869,8 @@ try:
         dr.get_by_role("button", name="Cerrar", exact=True).last.click(); page.wait_for_timeout(400)
         page.locator(".seg-btn[data-g='reunion']").click(); page.wait_for_timeout(400)
         page.locator(".ac-tall-reunion input[type=date]").fill(lun.isoformat()); page.locator(".ac-tall-reunion input[type=date]").dispatch_event("change"); page.wait_for_timeout(500)
-        check(page.locator(".ac-tall-grupo").count() == 10 and "Cartulinas" in page.locator(".ac-tall-compra").inner_text(), "reunión: los talleres de la semana elegida con notas y lista de la compra")
+        compra_ = page.locator(".ac-tall-compra").inner_text() + " ".join(page.locator(".ac-tall-compra input").evaluate_all("(l) => l.map((x) => x.value)"))
+        check(page.locator(".ac-tall-grupo").count() == 10 and "Cartulinas" in compra_, "reunión: los talleres de la semana elegida con notas y lista de la compra")
         page.screenshot(path=str(SHOTS / "ac_talleres_reunion.png"), full_page=True)
         (page.locator(".seg-btn[data-g='kids']").click(), page.locator(".seg-btn[data-k='2']").click()); page.wait_for_timeout(500)
         f2 = (lun + _dt.timedelta(days=21)).isoformat()
@@ -1417,10 +1418,10 @@ try:
         check(page.locator(".ac-conm [data-k=tareas]").count() == 0 and page.locator(".ac-conm [data-k=reuniones]").count() == 0, "Tareas y Reuniones ya no son vistas aparte: todo está en la Agenda")
         page.locator(".ac-conm [data-k=mejoras]").click(); page.wait_for_timeout(400)
         page.locator(".ac-mej-nueva textarea").fill("El listado debería poder exportarse")
-        page.locator(".ac-mej-nueva select").nth(0).select_option("trabajadores"); page.locator(".ac-mej-nueva select").nth(1).select_option("Bolsa de horas")
+        page.locator(".ac-mej-nueva select").nth(0).select_option("trabajadores"); page.locator(".ac-mej-nueva select").nth(1).select_option("Fichar")
         page.locator(".ac-mej-nueva .btn.primary").click(); page.wait_for_timeout(500)
         mj = db(page, "ac_mejoras_software")
-        check(len(mj) == 1 and mj[0]["modulo"] == "trabajadores" and mj[0]["pestana"] == "Bolsa de horas", "mejora software guardada con módulo y pestaña")
+        check(len(mj) == 1 and mj[0]["modulo"] == "trabajadores" and mj[0]["pestana"] == "Fichar", "mejora software guardada con módulo y pestaña")
         check(page.locator(".ac-mej").count() == 1, "la mejora aparece en el listado")
         page.get_by_role("button", name=re.compile(r"Registro de cambios · 3 sin leer")).click()
         page.wait_for_selector(".ac-log-dia", timeout=5000)
@@ -1612,7 +1613,7 @@ try:
           d.ac_recogidas.length = 0;
           d.ac_recogidas.push({ id: 'rx1', alumno_id: 'ax1', curso_id: cur.id, servicio: 'tarde', centro: 'Mas Rampinyo', dias: [1, 3], hora_recogida: '17:00', activa: true, observaciones: 'Clase: 5ºA' }, { id: 'rx2', alumno_id: 'ax2', curso_id: cur.id, servicio: 'extraescolar', centro: 'Elvira Cuyas', dias: [2, 4], activa: true }, { id: 'rx3', alumno_id: 'ax3', curso_id: cur.id, servicio: 'extraescolar', centro: 'Elvira Cuyas', dias: [2], activa: true, observaciones: 'otra nota' });
           return import('/js/academia/api.js').then((m) => m.invalidar()); }""")
-        ir(page, "ac_recogidas")
+        ir(page, "ac_recogidas"); page.evaluate("window.dispatchEvent(new Event('hashchange'))"); page.wait_for_timeout(600)  # ya estaba en Recogidas: volver a pintar con los datos nuevos
         page.get_by_role("tab", name="Agenda").click(); page.wait_for_timeout(500)
         check(page.locator(".ac-rag .ac-cum-dia").count() == 5 and page.locator(".ac-rag .ac-rag-r").count() >= 2, "agenda semanal: solo lunes a viernes, con las recogidas")
         check("5ºA" in page.locator(".ac-rag").inner_text() and "Level" not in page.locator(".ac-rag").inner_text(), "agenda: clase del colegio de Notas y sin el nivel de la academia")
@@ -1740,7 +1741,7 @@ try:
         check(page.locator(".drawer [data-t=doc-relleno]").count() >= 1, "ficha del alumno: documentos base para imprimir ya rellenos")
         page.locator(".drawer").last.get_by_role("button", name="Cerrar", exact=True).first.click(); page.wait_for_timeout(300)
         page.evaluate("""() => { const d = window.__mock.db; d.ac_recogidas.length = 0; d.ac_recogidas.push(...window.__bak.rec); d.ac_alumnos.length = window.__bak.nal; d.ac_autorizaciones_salida.length = 0; return import('/js/academia/api.js').then((m) => m.invalidar()); }""")
-        ir(page, "ac_recogidas")
+        ir(page, "ac_recogidas"); page.evaluate("window.dispatchEvent(new Event('hashchange'))"); page.wait_for_timeout(600)
 
         print("12c2. recogidas: documentos obligatorios y pagos de 10 €")
         ir(page, "ac_recogidas")
