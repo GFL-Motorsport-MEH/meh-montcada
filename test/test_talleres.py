@@ -188,7 +188,7 @@ try:
         dr = page.locator(".drawer").last
         dr.locator("select").first.select_option("1"); dr.get_by_role("button", name="Guardar").click(); page.wait_for_timeout(400)
         cfg = db(page, "ac_talleres_config")[0]["config"]["dias"]
-        check(cfg["viernes"] == 1 and any(e["nombre"] == "Fedac" and e["dia"] == "1" for e in cfg["extra"]) and any(e["nombre"] == "Mas Rampinyó" and e["dia"] == "normal" for e in cfg["extra"]), "días de taller: viernes y extraescolares configurables")
+        check(cfg["viernes"] == 1 and any(e["nombre"] == "Elvira" and e["dia"] == "1" for e in cfg["extra"]) and any(e["nombre"] == "Mas Rampinyó" and e["dia"] == "normal" for e in cfg["extra"]), "días de taller: viernes y extraescolares configurables")
         # imprimir solo la lista de la compra
         page.locator("button[data-g='reunion']").click(); page.wait_for_timeout(300)
         page.evaluate("() => { window.print = () => {}; }")

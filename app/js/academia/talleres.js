@@ -761,7 +761,7 @@ export async function vistaTalleres(ctx, curso, rango) {
   // ---------- Día 1 / Día 2 de taller ----------
   // Día 1 = lunes y martes; Día 2 = miércoles y jueves. El viernes y las extraescolares cambian cada curso: se configuran
   // en «🗓 Días de taller» (config.dias de ac_talleres_config). Más Rampinyó va como una clase normal (según su día de la semana).
-  const DIAS_DEF = { viernes: 2, extra: [{ nombre: 'Fedac', dia: '1' }, { nombre: 'Elvira', dia: '2' }, { nombre: 'Mas Rampinyó', dia: 'normal' }] };
+  const DIAS_DEF = { viernes: 2, extra: [{ nombre: 'Elvira', dia: '1' }, { nombre: 'Fedac', dia: '2' }, { nombre: 'Mas Rampinyó', dia: 'normal' }] }; // como el Excel de Welcome Packs (28-dic)
   const diasCfg = () => ({ ...DIAS_DEF, ...(conf?.config?.dias || {}) });
   const diaDeTaller = (f) => { const d = dsem(f); return d <= 1 ? 1 : d <= 3 ? 2 : Number(diasCfg().viernes) || 2; };
   const textoDia = (n) => { const c = diasCfg(); const dd = n === 1 ? ['lunes', 'martes'] : ['miércoles', 'jueves']; if (Number(c.viernes) === n) dd.push('viernes');

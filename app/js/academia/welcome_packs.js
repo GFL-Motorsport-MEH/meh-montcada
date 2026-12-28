@@ -1,34 +1,37 @@
 // Stocks › Welcome Packs (28-dic-2026): control de los packs de material y de los libros de cada nivel.
 // Talleres: Día 1 = lunes y martes (y la extraescolar de Elvira); Día 2 = miércoles, jueves y viernes (y Fedac). Un mismo pack de
 // materiales sirve a un alumno de Día 1 y a otro de Día 2 (al segundo solo se le dan libros, L+M); quien viene los 2 días tiene su pack.
-// Lo de cada alumno sale de sus grupos de este curso (matrícula real); lo guardado es el pack que tiene asignado (ac_wp_alumnos).
-// Stock por nivel (ac_wp_movimientos): completos (materiales + libros), packs de materiales sueltos y libros (L+M).
-// Comentarios y registro de cambios en ac_wp_registro (los cambios los apunta la base de datos sola).
+// Al abrir (quien puede editar) se sincroniza con la matrícula de hoy en la base de datos (ac_wp_sincronizar): las bajas salen y su pack
+// queda DISPONIBLE, los cambios de día se apuntan (y si chocan se mueven a un hueco) y los nuevos entran en el hueco que les toca.
+// Packs (ac_wp_packs): número por nivel, pedido / recibido. Alumnos (ac_wp_alumnos): pack, día y entregado.
+// Stock (ac_wp_movimientos): completos (BOOK-WP), packs de materiales sueltos y libros (L+M, BOOK-LM). Comentarios y cambios: ac_wp_registro.
 import { h, clear, cargando, toast, confirmar, fmtFecha, hoyISO, normalizar } from '../ui.js';
 import * as api from './api.js';
 import { supabase } from '../db.js';
-import { campo, txt, fecha, sel, drawer, cabecera, pill, guardarBoton, refrescar } from './kit.js';
+import { campo, txt, fecha, sel, drawer, pill, guardarBoton, refrescar } from './kit.js';
 import { leerV, guardarV } from '../vista.js';
 
 const KIDS = ['Level 1', 'Level 2', 'Level 3', 'Level 4', 'Level 5'];
+const COLOR = { 'Level 1': '#2563eb', 'Level 2': '#0d9488', 'Level 3': '#ca8a04', 'Level 4': '#dc2626', 'Level 5': '#7c3aed', Teens: '#db2777', Adults: '#475569' };
+const colorDe = (n) => COLOR[n] || COLOR[String(n).split(' ')[0]] || '#64748b';
 const DIA_TXT = { dos: '2 días', d1: 'Día 1', d2: 'Día 2' };
-const ART_TXT = { completo: 'Completo (materiales + libros)', materiales: 'Pack de materiales (sin libros)', libros: 'Libros (L+M)' };
+const ART_TXT = { completo: 'Completo · BOOK-WP (materiales + libro)', materiales: 'Pack de materiales (sin libro)', libros: 'Libro y mochila · BOOK-LM (L+M)' };
 const ART_CORTO = { completo: 'completos', materiales: 'materiales', libros: 'L+M' };
 const TIPO_TXT = { stock_anterior: 'Stock anterior', pedido: 'Pedido a la franquicia', ajuste: 'Ajuste / recuento', devolucion: 'Devolución' };
 // Día de taller de las extraescolares (Excel de WP: Elvira = Día 1, Fedac = Día 2; Mas Rampinyó como una clase normal).
-// Si en Talleres › «🗓 Días de taller» se ha guardado otra cosa para este curso, manda eso.
 const EXTRA_DEF = [{ nombre: 'Elvira', dia: '1' }, { nombre: 'Fedac', dia: '2' }, { nombre: 'Mas Rampinyó', dia: 'normal' }];
 const nombreDe = (a) => (a ? `${a.nombre} ${a.apellidos || ''}`.trim() : '—');
 const esKids = (n) => KIDS.includes(n);
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
-// ---------- matrícula real: nivel y días de taller de cada alumno ----------
-function matricula({ grupos, alumnos, diasCfg }) {
+// ---------- matrícula real: nivel y días de taller de cada alumno (igual que ac_wp_matricula en la base de datos) ----------
+export function matricula({ grupos, alumnos, diasCfg }) {
   const hoy = hoyISO();
   const alu = new Map(alumnos.map((a) => [a.id, a]));
   const viernes = Number(diasCfg.viernes) === 1 ? 'd1' : 'd2';
   const diaSemana = (d) => (d <= 2 ? 'd1' : d <= 4 ? 'd2' : viernes);
   const extra = (colegio) => (diasCfg.extra || []).find((e) => e.nombre && normalizar(colegio || '').includes(normalizar(e.nombre).split(' ')[0]));
-  const out = new Map(); // clave `${nivel}|${alumno}` → { alumno, nivel, dias:Set, grupos:[] }
+  const out = new Map();
   for (const g of grupos) {
     if (g.activo === false) continue;
     let nivel = null;
@@ -51,10 +54,9 @@ function matricula({ grupos, alumnos, diasCfg }) {
   for (const x of out.values()) x.cat = x.dias.size >= 2 ? 'dos' : x.dias.has('d1') ? 'd1' : x.dias.has('d2') ? 'd2' : null;
   return out;
 }
-const mismoNivel = (wp, real) => wp === real || wp.replace(/\+$/, '') === real;
 
 // ---------- cálculo por nivel ----------
-export function calcularNivel(nivel, { mat, asig, movs }) {
+export function calcularNivel(nivel, { mat, asig, movs, packsT }) {
   // «Adults B2+» va en grupos de B2: son suyos los de B2 apuntados a B2+ (y no cuentan en B2)
   const base = nivel.replace(/\+$/, ''); const plus = base !== nivel;
   const enPlus = new Set(asig.filter((w) => w.nivel === `${base}+`).map((w) => w.alumno_id));
@@ -62,93 +64,79 @@ export function calcularNivel(nivel, { mat, asig, movs }) {
   const realDe = new Map(reales.map((x) => [x.alumno.id, x]));
   const filas = asig.filter((w) => w.nivel === nivel);
   const asignados = new Set(filas.map((w) => w.alumno_id));
-  const stock = { completo: 0, materiales: 0, libros: 0 };
-  for (const m of movs.filter((x) => x.nivel === nivel)) stock[m.articulo] += m.cantidad;
+  const kids = esKids(nivel);
+  const cero = () => ({ completo: 0, materiales: 0, libros: 0 });
+  const stock = cero(); const pedido = cero(); const anterior = cero();
+  for (const m of movs.filter((x) => x.nivel === nivel)) { stock[m.articulo] += m.cantidad; if (m.tipo === 'pedido') pedido[m.articulo] += m.cantidad; if (m.tipo === 'stock_anterior') anterior[m.articulo] += m.cantidad; }
   const dispMat = stock.completo + stock.materiales; const dispLib = stock.completo + stock.libros;
   const n = { dos: 0, d1: 0, d2: 0, sin: 0 }; for (const x of reales) n[x.cat || 'sin']++;
   const total = reales.length;
-  const kids = esKids(nivel);
-  const necMat = kids ? n.dos + Math.max(n.d1, n.d2) + n.sin : 0; // lo mínimo con la matrícula de hoy (emparejando todo lo posible)
-  const necLib = total;
-  // packs tal como están asignados
-  const packs = new Map();
-  for (const w of filas) if (w.pack) (packs.get(w.pack) || packs.set(w.pack, []).get(w.pack)).push(w);
-  const avisos = [];
-  const estado = new Map(); // alumno_id → { tipo, texto }
+  // lo que habría que pedir con la matrícula de hoy: completos = 2 días + el mayor de Día 1 / Día 2; L+M = el menor
+  const necCompletos = kids ? n.dos + Math.max(n.d1, n.d2) + n.sin : 0;
+  const necLM = kids ? Math.min(n.d1, n.d2) : total;
+  // packs tal como están
+  const numeros = new Set([...packsT.filter((p) => p.nivel === nivel).map((p) => p.numero), ...filas.filter((w) => w.pack).map((w) => w.pack)]);
+  const packs = new Map([...numeros].sort((a, b) => a - b).map((p) => [p, { numero: p, fila: packsT.find((x) => x.nivel === nivel && x.numero === p) || null, ws: filas.filter((w) => w.pack === p) }]));
+  const estado = new Map();
   for (const w of filas) {
     const r = realDe.get(w.alumno_id);
-    if (!r) { estado.set(w.alumno_id, { tipo: 'fuera', texto: 'Ya no está en este nivel (baja o cambio)' }); continue; }
-    if (kids && r.cat && w.dia && r.cat !== w.dia) estado.set(w.alumno_id, { tipo: 'dia', texto: `Ahora va ${DIA_TXT[r.cat]} (asignado como ${DIA_TXT[w.dia]})` });
-    else if (kids && !w.pack) estado.set(w.alumno_id, { tipo: 'sinpack', texto: 'Sin pack asignado' });
+    if (!r) estado.set(w.alumno_id, { tipo: 'fuera', texto: 'Ya no está en este nivel (baja o cambio): sale al sincronizar' });
+    else if (kids && r.cat && w.dia && r.cat !== w.dia) estado.set(w.alumno_id, { tipo: 'dia', texto: `Ahora va ${DIA_TXT[r.cat]} (apuntado como ${DIA_TXT[w.dia]}): se cambia al sincronizar` });
   }
   const sinAsignar = reales.filter((x) => !asignados.has(x.alumno.id));
-  // conflictos de pack: con los días reales
-  const conflictos = [];
-  const libres = { vacios: [], d1: [], d2: [] }; // packs sin nadie (con alumnos que ya no están) y packs con un hueco para Día 1 / Día 2
-  for (const [p, ws] of [...packs].sort((a, b) => a[0] - b[0])) {
-    const vivos = ws.filter((w) => realDe.has(w.alumno_id));
-    const cats = vivos.map((w) => realDe.get(w.alumno_id).cat || w.dia);
-    if (!vivos.length) { libres.vacios.push(p); continue; }
-    if (cats.includes('dos') && vivos.length > 1) conflictos.push({ pack: p, texto: 'un alumno de 2 días comparte pack' });
-    else if (cats.filter((c) => c === 'd1').length > 1) conflictos.push({ pack: p, texto: 'dos alumnos de Día 1 en el mismo pack' });
-    else if (cats.filter((c) => c === 'd2').length > 1) conflictos.push({ pack: p, texto: 'dos alumnos de Día 2 en el mismo pack' });
-    else if (vivos.length === 1 && cats[0] === 'd1') libres.d2.push(p);
-    else if (vivos.length === 1 && cats[0] === 'd2') libres.d1.push(p);
+  const dos = []; const uno = []; const disponibles = []; const conflictos = []; const huecos = { d1: [], d2: [] };
+  for (const p of packs.values()) {
+    if (!p.ws.length) { disponibles.push(p); continue; }
+    const dias = p.ws.map((w) => w.dia);
+    if (dias.includes('dos')) { dos.push(p); if (p.ws.length > 1) conflictos.push({ pack: p.numero, texto: 'un alumno de 2 días comparte pack' }); continue; }
+    uno.push(p);
+    if (dias.filter((d) => d === 'd1').length > 1) conflictos.push({ pack: p.numero, texto: 'dos alumnos de Día 1 en el mismo pack' });
+    else if (dias.filter((d) => d === 'd2').length > 1) conflictos.push({ pack: p.numero, texto: 'dos alumnos de Día 2 en el mismo pack' });
+    else if (!dias.includes('d1')) huecos.d1.push(p.numero);
+    else if (!dias.includes('d2')) huecos.d2.push(p.numero);
   }
-  const usados = [...packs.values()].filter((ws) => ws.some((w) => realDe.has(w.alumno_id))).length;
+  const enUso = dos.length + uno.length;
+  const avisos = [];
   if (kids) {
-    const fuera = filas.filter((w) => estado.get(w.alumno_id)?.tipo === 'fuera').length;
-    if (sinAsignar.length) avisos.push(`${sinAsignar.length} matriculado${sinAsignar.length === 1 ? '' : 's'} sin pack`);
-    if (fuera) avisos.push(`${fuera} con pack que ya no está${fuera === 1 ? '' : 'n'}`);
-    const cd = [...estado.values()].filter((e) => e.tipo === 'dia').length;
-    if (cd) avisos.push(`${cd} cambio${cd === 1 ? '' : 's'} de día`);
-    if (conflictos.length) avisos.push(`${conflictos.length} pack${conflictos.length === 1 ? '' : 's'} con choque`);
-  } else {
-    const fuera = filas.filter((w) => !realDe.has(w.alumno_id)).length;
-    if (sinAsignar.length) avisos.push(`${sinAsignar.length} sin libro apuntado`);
-    if (fuera) avisos.push(`${fuera} apuntado${fuera === 1 ? '' : 's'} que ya no está${fuera === 1 ? '' : 'n'}`);
-  }
-  return { nivel, kids, reales, realDe, filas, estado, sinAsignar, packs, conflictos, libres, usados, n, total, stock, dispMat, dispLib, necMat, necLib,
-    sobraMat: dispMat - necMat, sobraLib: dispLib - necLib, avisos };
-}
-
-// propuesta de emparejamientos para los que no tienen pack: primero los huecos libres de packs ya usados, luego packs vacíos y nuevos
-export function proponer(c) {
-  if (!c.kids) return [];
-  const libres = { d1: [...c.libres.d1], d2: [...c.libres.d2] };
-  const vacios = [...c.libres.vacios];
-  let siguiente = Math.max(0, ...c.packs.keys()) + 1;
-  const nuevoPack = () => (vacios.length ? vacios.shift() : siguiente++);
-  const out = [];
-  const pend = { dos: [], d1: [], d2: [] };
-  for (const x of c.sinAsignar) if (x.cat) pend[x.cat].push(x);
-  for (const x of pend.dos) out.push({ x, pack: nuevoPack(), dia: 'dos' });
-  for (const k of ['d1', 'd2']) while (pend[k].length && libres[k].length) out.push({ x: pend[k].shift(), pack: libres[k].shift(), dia: k });
-  while (pend.d1.length || pend.d2.length) {
-    const p = nuevoPack();
-    if (pend.d1.length) out.push({ x: pend.d1.shift(), pack: p, dia: 'd1' });
-    if (pend.d2.length) out.push({ x: pend.d2.shift(), pack: p, dia: 'd2' });
-  }
-  return out;
+    if (disponibles.length) avisos.push({ t: 'ok', x: `${plural(disponibles.length, 'pack disponible', 'packs disponibles')}` });
+    if (huecos.d1.length + huecos.d2.length) avisos.push({ t: 'warn', x: `${plural(huecos.d1.length + huecos.d2.length, 'pack con un día libre', 'packs con un día libre')} (${huecos.d1.length} de Día 1, ${huecos.d2.length} de Día 2)` });
+    if (conflictos.length) avisos.push({ t: 'bad', x: plural(conflictos.length, 'pack con choque', 'packs con choque') });
+    if (sinAsignar.length) avisos.push({ t: 'bad', x: `${plural(sinAsignar.length, 'matriculado', 'matriculados')} sin pack` });
+  } else if (sinAsignar.length) avisos.push({ t: 'bad', x: `${sinAsignar.length} sin libro apuntado` });
+  const fuera = filas.filter((w) => estado.get(w.alumno_id)?.tipo === 'fuera').length;
+  if (fuera) avisos.push({ t: 'bad', x: `${fuera} que ya no está${fuera === 1 ? '' : 'n'}` });
+  const cd = [...estado.values()].filter((e) => e.tipo === 'dia').length;
+  if (cd) avisos.push({ t: 'warn', x: plural(cd, 'cambio de día pendiente', 'cambios de día pendientes') });
+  return { nivel, kids, reales, realDe, filas, estado, sinAsignar, packs, dos, uno, disponibles, huecos, conflictos, enUso, n, total, stock, pedido, anterior,
+    dispMat, dispLib, necCompletos, necLM, avisos,
+    entregados: filas.filter((w) => w.entregado).length, recibidos: [...packs.values()].filter((p) => p.fila?.recibido).length, pedidos: [...packs.values()].filter((p) => p.fila?.pedido).length };
 }
 
 const signo = (v) => (v > 0 ? `+${v}` : String(v));
 const pillSobra = (v, que) => { const q = Math.abs(v) === 1 ? que.replace(/s$/, '') : que; return v === 0 ? pill('justo', 'ok') : v > 0 ? pill(`sobra${v === 1 ? '' : 'n'} ${v} ${q}`, 'warn') : pill(`falta${v === -1 ? '' : 'n'} ${-v} ${q}`, 'bad'); };
+const ESTADO_PACK = [['', 'Sin pedir'], ['pedido', '📦 Pedido'], ['recibido', '✅ Recibido']];
+const estadoPack = (f) => (f?.recibido ? 'recibido' : f?.pedido ? 'pedido' : '');
+const sincronizados = new Set(); // cursos ya sincronizados hace menos de un minuto
 
 export async function renderWelcomePacks(zona, ctx) {
   clear(zona, cargando());
   const curso = ctx.cursoActual(); const editor = ctx.edita('ac_biblioteca');
-  const [grupos, alumnos, asig, movs, registro, conf] = await Promise.all([api.grupos(curso.id), api.alumnos(), api.wpAlumnos(curso.id), api.wpMovimientos(curso.id), api.wpRegistro(curso.id),
+  // 1) sincronizar con la matrícula de hoy (bajas fuera, cambios de día, nuevos dentro): lo hace la base de datos y queda en el registro
+  let cambiosSync = 0;
+  if (editor && !sincronizados.has(curso.id)) {
+    sincronizados.add(curso.id); setTimeout(() => sincronizados.delete(curso.id), 60000);
+    try { const { data, error } = await supabase.rpc('ac_wp_sincronizar', { p_curso: curso.id }); if (!error) cambiosSync = Number(data) || 0; } catch { /* sin conexión: se ve lo guardado */ }
+    if (cambiosSync) api.invalidar();
+  }
+  const [grupos, alumnos, asig, movs, registro, packsT, conf] = await Promise.all([api.grupos(curso.id), api.alumnos(), api.wpAlumnos(curso.id), api.wpMovimientos(curso.id), api.wpRegistro(curso.id), api.wpPacks(curso.id),
     supabase.from('ac_talleres_config').select('config').eq('curso_id', curso.id).maybeSingle().then((r) => r.data).catch(() => null)]);
   const diasCfg = { viernes: 2, extra: EXTRA_DEF, ...(conf?.config?.dias || {}) };
   const mat = matricula({ grupos, alumnos, diasCfg });
   const alu = new Map(alumnos.map((a) => [a.id, a]));
   const niveles = [...new Set([...KIDS, ...asig.map((w) => w.nivel), ...movs.map((m) => m.nivel), ...[...mat.values()].map((x) => x.nivel)])]
-    .filter((n) => esKids(n) || asig.some((w) => w.nivel === n) || movs.some((m) => m.nivel === n) || [...mat.values()].some((x) => mismoNivel(n, x.nivel)))
     .sort((a, b) => (esKids(b) - esKids(a)) || a.localeCompare(b, 'es'));
-  // un nivel real que ya cubre otro guardado (Adults B2 ↔ B2+) no se duplica si no tiene nada propio
-  const calc = new Map(niveles.map((n) => [n, calcularNivel(n, { mat, asig, movs })]));
-  let actual = leerV('wp.nivel', 'resumen'); if (actual !== 'resumen' && !calc.has(actual)) actual = 'resumen';
+  const calc = new Map(niveles.map((n) => [n, calcularNivel(n, { mat, asig, movs, packsT })]));
+  let actual = leerV('wp.nivel', 'resumen'); if (!['resumen', 'registro'].includes(actual) && !calc.has(actual)) actual = 'resumen';
   const recargar = () => { api.invalidar(); refrescar(); };
   const ir = (n) => { actual = n; guardarV('wp.nivel', n); pintar(); };
 
@@ -156,112 +144,137 @@ export async function renderWelcomePacks(zona, ctx) {
   const barra = h('div', { class: 'wp-niveles' });
   function pintarBarra() {
     clear(barra, h('button', { type: 'button', class: 'btn small' + (actual === 'resumen' ? ' primary' : ''), onclick: () => ir('resumen') }, '📊 Resumen'),
-      niveles.map((n) => { const c = calc.get(n); const malo = c.sobraMat < 0 || c.sobraLib < 0 || c.conflictos.length;
-        return h('button', { type: 'button', class: 'btn small' + (actual === n ? ' primary' : ''), 'data-nivel': n, onclick: () => ir(n) }, n, c.avisos.length || malo ? h('span', { class: 'wp-punto' + (malo ? ' bad' : '') }, '●') : null); }),
+      niveles.map((n) => { const c = calc.get(n); const malo = c.avisos.some((a) => a.t === 'bad'); const libre = c.disponibles.length;
+        return h('button', { type: 'button', class: 'btn small wp-tab' + (actual === n ? ' activa' : ''), style: `--cn:${colorDe(n)}`, 'data-nivel': n, onclick: () => ir(n) }, n,
+          libre ? h('span', { class: 'wp-badge', title: `${plural(libre, 'pack disponible', 'packs disponibles')}` }, `🎁${libre}`) : null,
+          malo ? h('span', { class: 'wp-punto bad', title: 'Hay avisos' }, '●') : c.avisos.some((a) => a.t === 'warn') ? h('span', { class: 'wp-punto', title: 'Hay avisos' }, '●') : null); }),
       h('button', { type: 'button', class: 'btn small' + (actual === 'registro' ? ' primary' : ''), onclick: () => ir('registro') }, `💬 Comentarios y cambios (${registro.length})`));
   }
 
-  // ---------- resumen de todos los niveles: qué sobra y de qué ----------
+  // ---------- resumen ----------
   function vistaResumen() {
     const filas = niveles.map((n) => calc.get(n));
-    const tot = (f) => filas.reduce((s, c) => s + f(c), 0);
-    const sobran = filas.flatMap((c) => [c.kids && c.sobraMat > 0 ? `${c.sobraMat} pack${c.sobraMat === 1 ? '' : 's'} de materiales de ${c.nivel}` : null, c.sobraLib > 0 ? `${c.sobraLib} libro${c.sobraLib === 1 ? '' : 's'} de ${c.nivel}` : null]).filter(Boolean);
-    const faltan = filas.flatMap((c) => [c.kids && c.sobraMat < 0 ? `${-c.sobraMat} pack${c.sobraMat === -1 ? '' : 's'} de materiales de ${c.nivel}` : null, c.sobraLib < 0 ? `${-c.sobraLib} libro${c.sobraLib === -1 ? '' : 's'} de ${c.nivel}` : null]).filter(Boolean);
+    const kids = filas.filter((c) => c.kids); const resto = filas.filter((c) => !c.kids);
+    const tot = (lista, f) => lista.reduce((s, c) => s + f(c), 0);
+    const libres = kids.filter((c) => c.disponibles.length);
     const revisar = movs.filter((m) => m.revisar).length;
     return h('div', {},
-      h('p', { class: 'small muted' }, 'Con la matrícula de hoy (los grupos de este curso). Packs de materiales necesarios = alumnos de 2 días + el mayor de Día 1 y Día 2 (cada pack lo comparten uno de Día 1 y uno de Día 2). Libros = uno por alumno. Disponible = stock anterior + pedidos ± ajustes.'),
-      revisar ? h('div', { class: 'wp-aviso' }, `⚠ ${revisar} apunte${revisar === 1 ? '' : 's'} de stock vienen del Excel y están por revisar: haced un recuento y corregidlos en cada nivel (pestaña del nivel › Stock).`) : null,
-      h('div', { class: 'wp-sobra-falta' },
-        h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, '🟠 Sobra'), sobran.length ? h('ul', {}, sobran.map((s) => h('li', {}, s))) : h('div', { class: 'muted small' }, 'Nada.')),
-        h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, '🔴 Falta'), faltan.length ? h('ul', {}, faltan.map((s) => h('li', {}, s))) : h('div', { class: 'muted small' }, 'Nada.'))),
-      h('div', { class: 'card', style: 'overflow:auto' }, h('table', { class: 'wp-tabla' },
-        h('thead', {}, h('tr', {}, ['Nivel', 'Alumnos', '2 días', 'Día 1', 'Día 2', 'Packs necesarios', 'Materiales disponibles', '', 'Libros necesarios', 'Libros disponibles', '', 'Avisos'].map((t) => h('th', {}, t)))),
-        h('tbody', {}, filas.map((c) => h('tr', { class: 'wp-fila', onclick: () => ir(c.nivel) },
-          h('td', {}, h('strong', {}, c.nivel)), h('td', { class: 'num' }, c.total),
-          h('td', { class: 'num' }, c.kids ? c.n.dos : ''), h('td', { class: 'num' }, c.kids ? c.n.d1 : ''), h('td', { class: 'num' }, c.kids ? c.n.d2 : ''),
-          h('td', { class: 'num' }, c.kids ? c.necMat : ''), h('td', { class: 'num' }, c.kids ? c.dispMat : ''), h('td', {}, c.kids ? pillSobra(c.sobraMat, 'packs') : ''),
-          h('td', { class: 'num' }, c.necLib), h('td', { class: 'num' }, c.dispLib), h('td', {}, pillSobra(c.sobraLib, 'libros')),
-          h('td', { class: 'small' }, c.avisos.join(' · '))))),
-        h('tfoot', {}, h('tr', {}, h('td', {}, 'Total'), h('td', { class: 'num' }, tot((c) => c.total)), h('td', {}), h('td', {}), h('td', {}),
-          h('td', { class: 'num' }, tot((c) => c.necMat)), h('td', { class: 'num' }, tot((c) => (c.kids ? c.dispMat : 0))), h('td', {}),
-          h('td', { class: 'num' }, tot((c) => c.necLib)), h('td', { class: 'num' }, tot((c) => c.dispLib)), h('td', {}), h('td', {}))))));
+      cambiosSync ? h('div', { class: 'wp-aviso ok' }, `🔄 Actualizado con la matrícula de hoy: ${plural(cambiosSync, 'cambio', 'cambios')} (bajas, cambios de día y nuevos). Están en «Comentarios y cambios».`) : null,
+      libres.length ? h('div', { class: 'wp-disp-banner' }, h('strong', {}, '🎁 PACKS DISPONIBLES: '), libres.map((c) => h('button', { type: 'button', class: 'wp-disp-chip', style: `--cn:${colorDe(c.nivel)}`, onclick: () => ir(c.nivel) }, `${c.nivel}: ${c.disponibles.map((p) => 'pack ' + p.numero).join(', ')}`))) : null,
+      h('div', { class: 'card', style: 'overflow:auto' }, h('h3', { class: 'sub-titulo' }, '🛒 Qué habría que pedir con la matrícula de hoy'),
+        h('p', { class: 'small muted' }, 'WP completos (BOOK-WP) = los que vienen 2 días + el mayor entre los de Día 1 y los de Día 2. Solo libro y mochila (BOOK-LM, L+M) = el menor de los dos, porque comparten el pack de materiales. Teens y Adults: un libro por alumno.'),
+        h('table', { class: 'wp-tabla' },
+          h('thead', {}, h('tr', {}, ['Nivel', 'Alumnos', '2 días', 'Día 1', 'Día 2', 'WP completos', 'Solo L+M / libros', 'Ya pedido', 'Stock anterior', 'Diferencia'].map((t) => h('th', {}, t)))),
+          h('tbody', {}, filas.map((c) => {
+            const tieneC = c.pedido.completo + c.pedido.materiales + c.anterior.completo + c.anterior.materiales;
+            const difC = tieneC - c.necCompletos;
+            const difL = c.kids ? c.pedido.libros + c.anterior.libros - c.necLM : c.pedido.libros + c.anterior.libros + c.pedido.completo + c.anterior.completo - c.necLM;
+            return h('tr', { class: 'wp-fila', onclick: () => ir(c.nivel) },
+              h('td', {}, h('span', { class: 'wp-nivel', style: `--cn:${colorDe(c.nivel)}` }, c.nivel)), h('td', { class: 'num' }, c.total),
+              h('td', { class: 'num' }, c.kids ? c.n.dos : ''), h('td', { class: 'num' }, c.kids ? c.n.d1 : ''), h('td', { class: 'num' }, c.kids ? c.n.d2 : ''),
+              h('td', { class: 'num' }, h('strong', {}, c.kids ? c.necCompletos : '')), h('td', { class: 'num' }, h('strong', {}, c.necLM)),
+              h('td', { class: 'num' }, c.kids ? `${c.pedido.completo + c.pedido.materiales} WP · ${c.pedido.libros} L+M` : `${c.pedido.libros + c.pedido.completo}`),
+              h('td', { class: 'num' }, c.kids ? `${c.anterior.completo + c.anterior.materiales} · ${c.anterior.libros}` : `${c.anterior.libros + c.anterior.completo}`),
+              h('td', {}, c.kids ? [pillSobra(difC, 'WP'), ' ', pillSobra(difL, 'L+M')] : pillSobra(difL, 'libros')));
+          })),
+          h('tfoot', {}, h('tr', {}, h('td', {}, 'Total'), h('td', { class: 'num' }, tot(filas, (c) => c.total)), h('td', {}), h('td', {}), h('td', {}),
+            h('td', { class: 'num' }, tot(kids, (c) => c.necCompletos)), h('td', { class: 'num' }, `${tot(kids, (c) => c.necLM)} L+M · ${tot(resto, (c) => c.necLM)} libros`), h('td', {}), h('td', {}), h('td', {})))),
+        h('div', { class: 'wp-aviso' }, `⚠ El stock real todavía no se sabe: lo «ya pedido» sale del Excel de principio de curso${revisar ? ` (${plural(revisar, 'apunte por revisar', 'apuntes por revisar')})` : ''}. Cuando se apunten los pedidos con sus facturas de la franquicia (BOOK-WP = completo, BOOK-LM = libro y mochila), todo tiene que cuadrar.`)),
+      h('div', { class: 'card', style: 'overflow:auto' }, h('h3', { class: 'sub-titulo' }, '🔔 Estado de cada nivel'),
+        h('table', { class: 'wp-tabla' },
+          h('thead', {}, h('tr', {}, ['Nivel', 'Packs en uso', 'Disponibles', 'Con un día libre', 'Pedidos / recibidos', 'Entregados', 'Avisos'].map((t) => h('th', {}, t)))),
+          h('tbody', {}, filas.map((c) => h('tr', { class: 'wp-fila', onclick: () => ir(c.nivel) },
+            h('td', {}, h('span', { class: 'wp-nivel', style: `--cn:${colorDe(c.nivel)}` }, c.nivel)),
+            h('td', { class: 'num' }, c.kids ? `${c.enUso} (mín. ${c.necCompletos})` : ''), h('td', { class: 'num' }, c.kids ? (c.disponibles.length ? h('strong', { class: 'wp-ok' }, `🎁 ${c.disponibles.length}`) : '0') : ''),
+            h('td', { class: 'num' }, c.kids ? c.huecos.d1.length + c.huecos.d2.length : ''), h('td', { class: 'num' }, c.kids ? `${c.pedidos} / ${c.recibidos}` : ''),
+            h('td', { class: 'num' }, `${c.entregados} / ${c.filas.length}`),
+            h('td', {}, c.avisos.map((a) => h('span', { class: `pill ${a.t}`, style: 'margin:1px 3px 1px 0' }, a.x)))))))));
   }
 
-  // ---------- un nivel ----------
-  async function asignar(lista, texto) {
-    if (!lista.length) return;
-    if (!(await confirmar({ titulo: 'Asignar packs', texto, ok: 'Asignar' }))) return;
-    try {
-      for (const { x, pack, dia } of lista) {
-        const ya = asig.find((w) => w.alumno_id === x.alumno.id && w.nivel === (x.nivelWp || x.nivel));
-        if (ya) await api.upd('ac_wp_alumnos', ya.id, { pack, dia }); else await api.ins('ac_wp_alumnos', { curso_id: curso.id, alumno_id: x.alumno.id, nivel: x.nivelWp || x.nivel, pack, dia });
-      }
-      toast('Packs asignados'); recargar();
-    } catch (ex) { toast(ex.message, 'error'); }
+  // ---------- acciones ----------
+  const guarda = async (fn, ok) => { try { await fn(); if (ok) toast(ok); recargar(); } catch (ex) { toast(ex.message, 'error'); } };
+  const parcheEstado = (fila, valor) => { const hoy = hoyISO();
+    return valor === 'recibido' ? { pedido: true, pedido_at: fila?.pedido ? fila.pedido_at : hoy, recibido: true, recibido_at: hoy }
+      : valor === 'pedido' ? { pedido: true, pedido_at: fila?.pedido_at || hoy, recibido: false, recibido_at: null } : { pedido: false, pedido_at: null, recibido: false, recibido_at: null }; };
+  const guardarPack = (c, p, parche) => (p.fila ? api.upd('ac_wp_packs', p.fila.id, parche) : api.ins('ac_wp_packs', { curso_id: curso.id, nivel: c.nivel, numero: p.numero, ...parche }));
+  async function marcarTodos(c, que) {
+    if (que === 'entregado') {
+      const ws = c.filas.filter((w) => !w.entregado); if (!ws.length) { toast('Ya están todos entregados'); return; }
+      if (!(await confirmar({ titulo: 'Marcar como entregado', texto: `${plural(ws.length, 'alumno', 'alumnos')} de ${c.nivel} pasan a «entregado».`, ok: 'Marcar' }))) return;
+      await guarda(async () => { for (const w of ws) await api.upd('ac_wp_alumnos', w.id, { entregado: true, fecha_entrega: hoyISO() }); }, 'Marcados como entregados');
+    } else {
+      const ps = [...c.packs.values()].filter((p) => !p.fila?.[que]); if (!ps.length) { toast(`Ya están todos ${que === 'pedido' ? 'pedidos' : 'recibidos'}`); return; }
+      if (!(await confirmar({ titulo: `Marcar como ${que}`, texto: `${plural(ps.length, 'pack', 'packs')} de ${c.nivel} pasan a «${que}» con fecha de hoy.`, ok: 'Marcar' }))) return;
+      await guarda(async () => { for (const p of ps) await guardarPack(c, p, parcheEstado(p.fila, que)); }, 'Hecho');
+    }
   }
-  async function quitar(ws, texto) {
-    if (!(await confirmar({ titulo: 'Quitar del pack', texto, ok: 'Quitar', peligro: true }))) return;
-    try { for (const w of ws) await api.del('ac_wp_alumnos', w.id); toast('Quitado'); recargar(); } catch (ex) { toast(ex.message, 'error'); }
+  function moverAlumno(c, w) {
+    const a = alu.get(w.alumno_id); const dia = w.dia;
+    const opciones = [];
+    if (dia === 'd1' || dia === 'd2') for (const p of c.huecos[dia]) if (p !== w.pack) opciones.push([String(p), `Pack ${p} · hueco de ${DIA_TXT[dia]}`]);
+    for (const p of c.disponibles) opciones.push([String(p.numero), `Pack ${p.numero} · disponible`]);
+    const nuevo = Math.max(0, ...c.packs.keys()) + 1; opciones.push([String(nuevo), `Pack ${nuevo} · nuevo`]);
+    const d = drawer({ titulo: `Mover a ${nombreDe(a)} (${DIA_TXT[dia] || ''})`, ancho: 460 });
+    const s = sel(opciones, opciones[0][0]);
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo(`Ahora en el pack ${w.pack || '—'}. Pasa a:`, s, { full: true })));
+    d.pie.append(guardarBoton('Mover', async () => {
+      if (!(await confirmar({ titulo: 'Mover de pack', texto: `${nombreDe(a)}: pack ${w.pack || '—'} → ${s.value}.`, ok: 'Mover' }))) return;
+      d.cerrar();
+      await guarda(async () => { const num = Number(s.value); await api.upd('ac_wp_alumnos', w.id, { pack: num }); if (!c.packs.has(num)) await api.ins('ac_wp_packs', { curso_id: curso.id, nivel: c.nivel, numero: num }); }, 'Movido');
+    }));
   }
-  async function cambiarFila(w, parche) { try { await api.upd('ac_wp_alumnos', w.id, parche); recargar(); } catch (ex) { toast(ex.message, 'error'); } }
 
   function chipAlumno(c, w) {
     const a = alu.get(w.alumno_id); const e = c.estado.get(w.alumno_id); const r = c.realDe.get(w.alumno_id);
     return h('span', { class: 'wp-al' + (e ? ` ${e.tipo}` : ''), title: [e?.texto, r ? r.grupos.join(' · ') : '', w.nota].filter(Boolean).join('\n') },
-      editor ? h('input', { type: 'checkbox', checked: w.entregado, title: 'Entregado', 'aria-label': 'Entregado', onchange: (ev) => cambiarFila(w, { entregado: ev.target.checked, fecha_entrega: ev.target.checked ? hoyISO() : null }) }) : (w.entregado ? '✓ ' : ''),
-      h('span', {}, nombreDe(a)), e ? h('span', { class: 'wp-al-aviso' }, e.tipo === 'fuera' ? '✕ ya no está' : e.tipo === 'dia' ? `→ ${DIA_TXT[r.cat]}` : '') : null,
-      editor && e?.tipo === 'dia' ? h('button', { class: 'btn tiny', type: 'button', title: 'Apuntar el día de ahora', onclick: () => cambiarFila(w, { dia: r.cat }) }, '↻') : null,
-      editor ? h('button', { class: 'ac-x', type: 'button', title: 'Quitar del pack', 'aria-label': 'Quitar', onclick: () => quitar([w], `${nombreDe(a)} deja el pack ${w.pack || ''} de ${w.nivel}.`) }, '×') : null);
+      h('span', {}, nombreDe(a)), e ? h('span', { class: 'wp-al-aviso' }, e.tipo === 'fuera' ? '✕ ya no está' : `→ ${DIA_TXT[r.cat]}`) : null,
+      h('button', { type: 'button', class: 'wp-ent' + (w.entregado ? ' si' : ''), disabled: !editor, 'data-t': 'entregado', title: w.entregado ? `Entregado${w.fecha_entrega ? ' el ' + fmtFecha(w.fecha_entrega) : ''} · pulsa para quitarlo` : 'Sin entregar · pulsa para marcarlo',
+        onclick: () => guarda(() => api.upd('ac_wp_alumnos', w.id, { entregado: !w.entregado, fecha_entrega: !w.entregado ? hoyISO() : null })) }, w.entregado ? '✓' : '○'),
+      editor && c.kids ? h('button', { class: 'wp-mov', type: 'button', title: 'Mover a otro pack', 'aria-label': 'Mover a otro pack', onclick: () => moverAlumno(c, w) }, '⇄') : null);
   }
-  function hueco(c, pack, dia) {
-    if (!editor) return h('span', { class: 'wp-hueco muted' }, 'libre');
-    const cand = c.sinAsignar.filter((x) => x.cat === dia);
-    if (!cand.length) return h('span', { class: 'wp-hueco muted' }, 'libre');
-    const s = sel(cand.map((x) => [x.alumno.id, nombreDe(x.alumno)]), '', { vacio: `＋ ${DIA_TXT[dia]} libre…`, 'aria-label': `Añadir alumno de ${DIA_TXT[dia]} al pack ${pack}` });
-    s.addEventListener('change', () => { const x = cand.find((y) => y.alumno.id === s.value); if (x) asignar([{ x: { ...x, nivelWp: c.nivel }, pack, dia }], `${nombreDe(x.alumno)} (${DIA_TXT[dia]}) usará el pack ${pack} de ${c.nivel}. Solo necesita libros.`); else s.value = ''; });
-    return s;
-  }
+  const selEstado = (c, p) => { const v = estadoPack(p.fila);
+    const s = sel(ESTADO_PACK, v, { class: 'wp-estado ' + (v || 'nada'), disabled: !editor, 'aria-label': `Estado del pack ${p.numero}`,
+      title: [p.fila?.pedido ? `Pedido${p.fila.pedido_at ? ' el ' + fmtFecha(p.fila.pedido_at) : ''}` : '', p.fila?.recibido ? `Recibido${p.fila.recibido_at ? ' el ' + fmtFecha(p.fila.recibido_at) : ''}` : ''].filter(Boolean).join(' · ') || 'Sin pedir' });
+    s.addEventListener('change', () => guarda(() => guardarPack(c, p, parcheEstado(p.fila, s.value)))); return s; };
+  const libreCelda = (dia) => h('span', { class: 'wp-libre' }, `🎁 ${DIA_TXT[dia]} libre`);
+
   function vistaNivel(c) {
-    const hechos = c.filas.filter((w) => w.entregado).length;
-    const prop = proponer(c);
     const tarjetas = h('div', { class: 'wp-cards' },
       h('div', { class: 'card wp-kpi' }, h('div', { class: 'muted small' }, 'Alumnos ahora'), h('div', { class: 'wp-num' }, c.total),
-        c.kids ? h('div', { class: 'small' }, `${c.n.dos} de 2 días · ${c.n.d1} Día 1 · ${c.n.d2} Día 2${c.n.sin ? ` · ${c.n.sin} sin día` : ''}`) : null),
-      c.kids ? h('div', { class: 'card wp-kpi' }, h('div', { class: 'muted small' }, 'Packs de materiales'), h('div', { class: 'wp-num' }, `${c.dispMat} / ${c.necMat}`), h('div', { class: 'small' }, 'disponibles / necesarios'), pillSobra(c.sobraMat, 'packs')) : null,
-      h('div', { class: 'card wp-kpi' }, h('div', { class: 'muted small' }, 'Libros (L+M)'), h('div', { class: 'wp-num' }, `${c.dispLib} / ${c.necLib}`), h('div', { class: 'small' }, 'disponibles / necesarios'), pillSobra(c.sobraLib, 'libros')),
-      h('div', { class: 'card wp-kpi' }, h('div', { class: 'muted small' }, 'Entregados'), h('div', { class: 'wp-num' }, `${hechos} / ${c.filas.length}`), c.kids ? h('div', { class: 'small' }, `${c.usados} packs en uso`) : null));
-    const avisos = c.avisos.length || c.conflictos.length ? h('div', { class: 'wp-aviso' }, '⚠ ', c.avisos.join(' · '),
-      c.conflictos.length ? h('div', { class: 'small' }, c.conflictos.map((k) => `Pack ${k.pack}: ${k.texto}`).join(' · ')) : null) : null;
-    const acciones = editor ? h('div', { class: 'ac-fila' },
-      c.kids && prop.length ? h('button', { class: 'btn small primary', type: 'button', onclick: () => asignar(prop, `Propuesta para ${c.nivel}:\n` + prop.map((p) => `· ${nombreDe(p.x.alumno)} (${DIA_TXT[p.dia]}) → pack ${p.pack}`).join('\n')) }, `✨ Proponer packs para los ${prop.length} sin pack`) : null,
-      !c.kids && c.sinAsignar.length ? h('button', { class: 'btn small primary', type: 'button', onclick: () => asignar(c.sinAsignar.map((x) => ({ x: { ...x, nivelWp: c.nivel }, pack: null, dia: null })), `Apuntar ${c.sinAsignar.length} alumno${c.sinAsignar.length === 1 ? '' : 's'} a los libros de ${c.nivel}.`) }, `＋ Apuntar a los ${c.sinAsignar.length} que faltan`) : null,
-      c.filas.some((w) => !c.realDe.has(w.alumno_id)) ? h('button', { class: 'btn small', type: 'button', onclick: () => { const ws = c.filas.filter((w) => !c.realDe.has(w.alumno_id)); quitar(ws, `Quitar a ${ws.length} que ya no están en ${c.nivel}:\n` + ws.map((w) => '· ' + nombreDe(alu.get(w.alumno_id))).join('\n') + (c.kids ? '\nSus packs quedan libres para otros.' : '')); } }, '🧹 Quitar a los que ya no están') : null) : null;
-    // packs
-    let zonaPacks;
+        c.kids ? h('div', { class: 'small' }, `${c.n.dos} de 2 días · ${c.n.d1} Día 1 · ${c.n.d2} Día 2`) : null),
+      c.kids ? h('div', { class: 'card wp-kpi' }, h('div', { class: 'muted small' }, 'Packs'), h('div', { class: 'wp-num' }, c.enUso), h('div', { class: 'small' }, `en uso · mínimo con esta matrícula: ${c.necCompletos}`),
+        c.disponibles.length ? pill(plural(c.disponibles.length, 'disponible', 'disponibles'), 'ok') : null) : null,
+      h('div', { class: 'card wp-kpi' }, h('div', { class: 'muted small' }, 'Pedir con esta matrícula'), h('div', { class: 'wp-num' }, c.kids ? `${c.necCompletos} + ${c.necLM}` : c.necLM), h('div', { class: 'small' }, c.kids ? 'WP completos + solo L+M' : 'libros')),
+      h('div', { class: 'card wp-kpi' }, h('div', { class: 'muted small' }, 'Entregados'), h('div', { class: 'wp-num' }, `${c.entregados} / ${c.filas.length}`), c.kids ? h('div', { class: 'small' }, `packs pedidos ${c.pedidos} · recibidos ${c.recibidos}`) : null));
+    const avisos = c.avisos.length || c.conflictos.length ? h('div', { class: 'wp-alarmas' }, '🔔 ', c.avisos.map((a) => h('span', { class: `pill ${a.t}` }, a.x)),
+      c.conflictos.length ? h('div', { class: 'small' }, c.conflictos.map((k) => `⚠ Pack ${k.pack}: ${k.texto}`).join(' · ')) : null) : null;
+    const disponibles = c.kids && c.disponibles.length ? h('div', { class: 'wp-disp-banner' }, h('strong', {}, '🎁 PACK DISPONIBLE'),
+      c.disponibles.map((p) => h('span', { class: 'wp-disp-chip grande', style: `--cn:${colorDe(c.nivel)}`, title: 'Se quedó libre por una baja o un cambio. Lo ocupa el próximo alumno que entre.' }, `Pack ${p.numero}`, selEstado(c, p))),
+      h('div', { class: 'small' }, 'Se quedaron libres por bajas o cambios. El próximo alumno nuevo de este nivel lo ocupa solo.')) : null;
+    const masivo = editor ? h('div', { class: 'ac-fila wp-masivo' }, h('span', { class: 'small muted' }, 'Marcar todos los que falten como:'),
+      c.kids ? h('button', { class: 'btn small', type: 'button', onclick: () => marcarTodos(c, 'pedido') }, '📦 Pedidos') : null,
+      c.kids ? h('button', { class: 'btn small', type: 'button', onclick: () => marcarTodos(c, 'recibido') }, '✅ Recibidos') : null,
+      h('button', { class: 'btn small', type: 'button', onclick: () => marcarTodos(c, 'entregado') }, '🤝 Entregados'),
+      h('span', { class: 'small muted' }, '· en cada pack, su estado; en cada alumno, ✓ = entregado')) : null;
+    let zonas;
     if (c.kids) {
-      const filasP = [...c.packs.keys()].sort((a, b) => a - b).map((p) => {
-        const ws = c.packs.get(p);
-        const de = (d) => ws.filter((w) => (c.realDe.get(w.alumno_id)?.cat || w.dia) === d || (!c.realDe.has(w.alumno_id) && w.dia === d));
-        const dos = de('dos'); const d1 = de('d1').filter((w) => !dos.includes(w)); const d2 = de('d2').filter((w) => !dos.includes(w) && !d1.includes(w));
-        const resto = ws.filter((w) => !dos.includes(w) && !d1.includes(w) && !d2.includes(w));
-        const choque = c.conflictos.find((k) => k.pack === p);
-        const vivos = ws.filter((w) => c.realDe.has(w.alumno_id)).length;
-        return h('tr', { class: choque ? 'choque' : !vivos ? 'vacio' : '' },
-          h('td', { class: 'num' }, h('strong', {}, p)),
-          dos.length ? h('td', { colspan: 2 }, h('span', { class: 'wp-tag dos' }, '2 días'), dos.map((w) => chipAlumno(c, w)), [...d1, ...d2, ...resto].map((w) => chipAlumno(c, w)))
-            : [h('td', {}, d1.length ? d1.map((w) => chipAlumno(c, w)) : hueco(c, p, 'd1')), h('td', {}, d2.length ? d2.map((w) => chipAlumno(c, w)) : hueco(c, p, 'd2'), resto.map((w) => chipAlumno(c, w)))],
-          h('td', { class: 'small muted' }, choque ? `⚠ ${choque.texto}` : !vivos ? 'Pack libre' : ''));
-      });
-      zonaPacks = h('div', { class: 'card', style: 'overflow:auto' }, h('h3', { class: 'sub-titulo' }, `📦 Packs de ${c.nivel}`),
-        h('table', { class: 'wp-tabla wp-packs' }, h('thead', {}, h('tr', {}, h('th', {}, 'Pack'), h('th', {}, 'Día 1 (L-M · Elvira)'), h('th', {}, 'Día 2 (X-J-V · Fedac)'), h('th', {}, ''))), h('tbody', {}, filasP)),
-        c.sinAsignar.length ? h('div', { class: 'wp-sin' }, h('strong', {}, `Matriculados sin pack (${c.sinAsignar.length}): `),
-          c.sinAsignar.map((x) => h('span', { class: 'wp-al sinpack', title: x.grupos.join(' · ') }, nombreDe(x.alumno), ' ', h('span', { class: 'wp-tag' }, x.cat ? DIA_TXT[x.cat] : 'sin día')))) : null);
+      const fila2 = (p) => h('tr', { class: c.conflictos.some((k) => k.pack === p.numero) ? 'choque' : '' }, h('td', { class: 'num' }, h('strong', {}, p.numero)), h('td', {}, p.ws.map((w) => chipAlumno(c, w))), h('td', {}, selEstado(c, p)));
+      const fila1 = (p) => { const d1 = p.ws.filter((w) => w.dia === 'd1'); const d2 = p.ws.filter((w) => w.dia !== 'd1');
+        return h('tr', { class: c.conflictos.some((k) => k.pack === p.numero) ? 'choque' : (!d1.length || !d2.length ? 'hueco' : '') },
+          h('td', { class: 'num' }, h('strong', {}, p.numero)), h('td', {}, d1.length ? d1.map((w) => chipAlumno(c, w)) : libreCelda('d1')), h('td', {}, d2.length ? d2.map((w) => chipAlumno(c, w)) : libreCelda('d2')), h('td', {}, selEstado(c, p))); };
+      zonas = h('div', { class: 'wp-zonas' },
+        h('div', { class: 'card wp-zona dos', 'data-zona': 'dos' }, h('h3', { class: 'sub-titulo' }, `🟢 Vienen 2 días · pack propio (${c.dos.length})`),
+          h('table', { class: 'wp-tabla wp-packs' }, h('thead', {}, h('tr', {}, h('th', {}, 'Pack'), h('th', {}, 'Alumno'), h('th', {}, 'Estado del pack'))), h('tbody', {}, c.dos.map(fila2)))),
+        h('div', { class: 'card wp-zona uno', 'data-zona': 'uno' }, h('h3', { class: 'sub-titulo' }, `🔵 Vienen 1 día · comparten pack (${c.uno.length} packs${c.huecos.d1.length + c.huecos.d2.length ? `, ${c.huecos.d1.length + c.huecos.d2.length} con un día libre` : ''})`),
+          h('table', { class: 'wp-tabla wp-packs' }, h('thead', {}, h('tr', {}, h('th', {}, 'Pack'), h('th', {}, 'Día 1 (L-M · Elvira)'), h('th', {}, 'Día 2 (X-J-V · Fedac)'), h('th', {}, 'Estado del pack'))), h('tbody', {}, c.uno.map(fila1)))),
+        c.sinAsignar.length ? h('div', { class: 'card wp-sin' }, h('strong', {}, `Matriculados sin pack (${c.sinAsignar.length}): `),
+          c.sinAsignar.map((x) => h('span', { class: 'wp-al sinpack', title: x.grupos.join(' · ') }, nombreDe(x.alumno), ' ', h('span', { class: 'wp-tag' }, x.cat ? DIA_TXT[x.cat] : 'sin día'))),
+          h('div', { class: 'small muted' }, 'Se asignan solos al abrir Welcome Packs alguien que pueda editar Stocks.')) : null);
     } else {
-      zonaPacks = h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, `📚 Alumnos de ${c.nivel}`),
-        h('div', { class: 'wp-lista' }, c.filas.map((w) => chipAlumno(c, w))),
-        c.sinAsignar.length ? h('div', { class: 'wp-sin' }, h('strong', {}, `En ${c.nivel} y sin apuntar (${c.sinAsignar.length}): `), c.sinAsignar.map((x) => h('span', { class: 'wp-al sinpack' }, nombreDe(x.alumno)))) : null);
+      zonas = h('div', { class: 'card' }, h('h3', { class: 'sub-titulo' }, `📚 Alumnos de ${c.nivel} (${c.filas.length})`), h('div', { class: 'wp-lista' }, c.filas.map((w) => chipAlumno(c, w))),
+        c.sinAsignar.length ? h('div', { class: 'wp-sin' }, h('strong', {}, `Sin apuntar (${c.sinAsignar.length}): `), c.sinAsignar.map((x) => h('span', { class: 'wp-al sinpack' }, nombreDe(x.alumno)))) : null);
     }
-    return h('div', {}, tarjetas, avisos, acciones, zonaPacks, vistaStock(c), vistaRegistro(c.nivel));
+    return h('div', { class: 'wp-nivel-vista', style: `--cn:${colorDe(c.nivel)}` }, tarjetas, avisos, disponibles, masivo, zonas, vistaStock(c), vistaRegistro(c.nivel));
   }
 
   // ---------- stock: apuntes por nivel (enlazables a la factura de la franquicia) ----------
@@ -269,13 +282,12 @@ export async function renderWelcomePacks(zona, ctx) {
   const gastosFranquicia = async () => gastosCache || (gastosCache = (await supabase.from('gastos').select('id,fecha_factura,empresa,factura_nr,concepto,cantidad').eq('curso_id', curso.id).ilike('empresa', '%english house%').order('fecha_factura', { ascending: false })).data || []);
   function vistaStock(c) {
     const lista = movs.filter((m) => m.nivel === c.nivel).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    const caja = h('div', { class: 'card' }, h('div', { class: 'ac-fila', style: 'justify-content:space-between' }, h('h3', { class: 'sub-titulo' }, `🗃 Stock de ${c.nivel}`),
+    return h('div', { class: 'card' }, h('div', { class: 'ac-fila', style: 'justify-content:space-between' }, h('h3', { class: 'sub-titulo' }, `🗃 Stock y pedidos de ${c.nivel}`),
       editor ? h('button', { class: 'btn small', type: 'button', onclick: () => abrirMov(c.nivel, null) }, '＋ Apunte (pedido, stock, ajuste)') : null),
       h('div', { class: 'small muted' }, `Completos ${c.stock.completo} · materiales sueltos ${c.stock.materiales} · L+M ${c.stock.libros}`),
       lista.length ? h('table', { class: 'wp-tabla' }, h('tbody', {}, lista.map((m) => h('tr', { class: 'wp-fila' + (m.revisar ? ' revisar' : ''), onclick: editor ? () => abrirMov(c.nivel, m) : null },
         h('td', {}, fmtFecha(m.fecha)), h('td', {}, TIPO_TXT[m.tipo]), h('td', { class: 'num' }, h('strong', {}, signo(m.cantidad))), h('td', {}, ART_CORTO[m.articulo]),
         h('td', { class: 'small' }, m.nota || ''), h('td', { class: 'small' }, m.gasto_id ? '🧾 factura' : ''), h('td', {}, m.revisar ? pill('revisar', 'warn') : ''))))) : h('div', { class: 'muted small' }, 'Sin apuntes todavía.'));
-    return caja;
   }
   async function abrirMov(nivel, m) {
     const d = drawer({ titulo: m ? `Apunte de stock · ${nivel}` : `Nuevo apunte de stock · ${nivel}`, ancho: 560 });
@@ -286,7 +298,7 @@ export async function renderWelcomePacks(zona, ctx) {
     clear(F.gasto, h('option', { value: '' }, '— sin factura —'), gs.map((g) => h('option', { value: g.id, selected: g.id === m?.gasto_id }, `${fmtFecha(g.fecha_factura)} · ${g.factura_nr || ''} · ${g.concepto || ''} · ${g.cantidad} €`)));
     d.cuerpo.append(h('div', { class: 'form-section' }, campo('Fecha', F.fecha), campo('Tipo', F.tipo), campo('Qué', F.articulo), campo('Cantidad', F.cantidad),
       campo('Factura de la franquicia (Gastos)', F.gasto, { full: true }), campo('Nota', F.nota, { full: true }), h('label', { class: 'check full' }, F.revisar, ' Por revisar'),
-      h('p', { class: 'small muted full' }, 'Completo = pack de materiales con sus libros. «Pack de materiales» = sin libros (p. ej. material de años anteriores). L+M = solo libros, para el segundo alumno que comparte pack. Para corregir el stock tras un recuento, apunta un ajuste con la diferencia (+ o −).')));
+      h('p', { class: 'small muted full' }, 'En las facturas: «BOOK-WP» = pack completo; «BOOK-LM» = solo libro y mochila (L+M); sin nivel = libros de Teens/Adults. Los precios de la factura son sin IVA. Para corregir el stock tras un recuento, apunta un ajuste con la diferencia (+ o −).')));
     const borrar = m ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmar({ titulo: 'Borrar apunte', texto: `${TIPO_TXT[m.tipo]} ${signo(m.cantidad)} ${ART_CORTO[m.articulo]} (${nivel})`, ok: 'Borrar', peligro: true })) { try { await api.del('ac_wp_movimientos', m.id); d.cerrar(); recargar(); } catch (ex) { toast(ex.message, 'error'); } } } }, 'Borrar') : h('span');
     d.pie.append(borrar, guardarBoton('Guardar', async () => {
       const cant = Number(F.cantidad.value);
@@ -299,13 +311,14 @@ export async function renderWelcomePacks(zona, ctx) {
   // ---------- comentarios y registro de cambios ----------
   function vistaRegistro(nivel) {
     const deEste = registro.filter((r) => (nivel === undefined ? true : (r.nivel || null) === nivel)).sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const filtro = nivel === undefined ? sel([['', 'Todo'], ['comentario', 'Solo comentarios'], ['cambio', 'Solo cambios']], leerV('wp.reg.f', ''), { 'aria-label': 'Ver' }) : null;
+    const filtro = sel([['', 'Todo'], ['comentario', 'Solo comentarios'], ['cambio', 'Solo cambios']], leerV('wp.reg.f', ''), { 'aria-label': 'Ver' });
     const lista = h('div', { class: 'wp-reg' });
-    const pintarL = () => { const f = filtro?.value || ''; if (filtro) guardarV('wp.reg.f', f);
+    const pintarL = () => { const f = filtro.value || ''; guardarV('wp.reg.f', f);
       const it = deEste.filter((r) => !f || r.tipo === f);
-      clear(lista, it.length ? it.map((r) => h('div', { class: 'wp-reg-l ' + r.tipo }, h('span', { class: 'muted small' }, fmtFecha(r.fecha)), nivel === undefined ? h('span', { class: 'wp-tag' }, r.nivel || 'General') : null,
+      clear(lista, it.length ? it.map((r) => h('div', { class: 'wp-reg-l ' + r.tipo + (/DISPONIBLE/.test(r.texto) ? ' disp' : '') }, h('span', { class: 'muted small' }, fmtFecha(r.fecha)),
+        nivel === undefined ? h('span', { class: 'wp-tag', style: r.nivel ? `background:${colorDe(r.nivel)};color:#fff` : '' }, r.nivel || 'General') : null,
         h('span', { class: 'wp-tag ' + r.tipo }, r.tipo === 'cambio' ? 'cambio' : '💬'), h('span', {}, r.texto))) : h('div', { class: 'muted small' }, 'Nada todavía.')); };
-    filtro?.addEventListener('change', pintarL); pintarL();
+    filtro.addEventListener('change', pintarL); pintarL();
     const nuevo = txt('', { placeholder: nivel ? `Comentario sobre ${nivel}…` : 'Comentario general…', style: 'flex:1' });
     const anadir = async () => { if (!nuevo.value.trim()) return; try { await api.ins('ac_wp_registro', { curso_id: curso.id, nivel: nivel || null, tipo: 'comentario', texto: nuevo.value.trim() }); recargar(); } catch (ex) { toast(ex.message, 'error'); } };
     nuevo.addEventListener('keydown', (e) => { if (e.key === 'Enter') anadir(); });

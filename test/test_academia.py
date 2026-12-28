@@ -1518,50 +1518,56 @@ try:
         check(page.locator(".bib-card img").count() == 1 and "0 de 1" in page.locator(".bib-card").inner_text() or "1 de 1" in page.locator(".bib-card").inner_text(), "stock: tarjeta con portada y disponibilidad")
         page.screenshot(path=str(SHOTS / "ac_biblioteca_stock.png"))
 
-        print("12b3. stocks: welcome packs (packs compartidos Día 1 + Día 2, stock, qué sobra)")
+        print("12b3. stocks: welcome packs (2 días / 1 día, pack disponible, estados, qué pedir)")
         page.evaluate("""async () => { const d = window.__mock.db; const A = (id, n) => ({ id, nombre: n, apellidos: 'WP', estado: 'inscrito', nivel: 'Level 1' });
           d.ac_alumnos.push(A('wa', 'Ana'), A('wb', 'Bea'), A('wc', 'Carla'), A('wd', 'Dani'), A('we', 'Eva'), { ...A('wf', 'Fede'), estado: 'baja' });
           d.ac_grupos.push({ id: 'wg1', curso_id: 'c2', nombre: 'KIDS · L-X · L1', modalidad: 'Kids', nivel: 'Level 1', activo: true }, { id: 'wg2', curso_id: 'c2', nombre: 'EXTRA ELVIRA · J · L1', modalidad: 'Extraescolar', nivel: 'Level 1', colegio: 'Elvira Cuyàs', activo: true });
           d.ac_sesiones.push({ id: 'ws1', grupo_id: 'wg1', dia: 1 }, { id: 'ws2', grupo_id: 'wg1', dia: 3 }, { id: 'ws3', grupo_id: 'wg2', dia: 4 });
           d.ac_alumno_grupo.push({ id: 'wm1', grupo_id: 'wg1', alumno_id: 'wa', dias: null }, { id: 'wm2', grupo_id: 'wg1', alumno_id: 'wb', dias: [1] }, { id: 'wm3', grupo_id: 'wg1', alumno_id: 'wc', dias: [3] },
             { id: 'wm4', grupo_id: 'wg1', alumno_id: 'wd', dias: [1] }, { id: 'wm5', grupo_id: 'wg2', alumno_id: 'we', dias: null });
-          d.ac_wp_alumnos.push({ id: 'wp1', curso_id: 'c2', alumno_id: 'wa', nivel: 'Level 1', pack: 1, dia: 'dos', entregado: false }, { id: 'wp2', curso_id: 'c2', alumno_id: 'wb', nivel: 'Level 1', pack: 2, dia: 'd1', entregado: false },
-            { id: 'wp3', curso_id: 'c2', alumno_id: 'wf', nivel: 'Level 1', pack: 2, dia: 'd2', entregado: false }, { id: 'wp4', curso_id: 'c2', alumno_id: 'wc', nivel: 'Level 1', pack: 3, dia: 'd1', entregado: false });
+          const W = (id, al, pack, dia, ent) => ({ id, curso_id: 'c2', alumno_id: al, nivel: 'Level 1', pack, dia, entregado: ent });
+          d.ac_wp_alumnos.push(W('wp1', 'wa', 1, 'dos', false), W('wp2', 'wb', 2, 'd1', true), W('wp3', 'wf', 2, 'd2', true), W('wp4', 'wc', 3, 'd1', false));
+          d.ac_wp_packs.push(...[1, 2, 3, 4].map((n) => ({ id: 'wk' + n, curso_id: 'c2', nivel: 'Level 1', numero: n, pedido: true, recibido: n !== 3 })));
           d.ac_wp_movimientos.push({ id: 'wv1', curso_id: 'c2', nivel: 'Level 1', articulo: 'completo', cantidad: 3, tipo: 'pedido', fecha: '2026-06-22', revisar: true }, { id: 'wv2', curso_id: 'c2', nivel: 'Level 1', articulo: 'libros', cantidad: 1, tipo: 'pedido', fecha: '2026-06-22', revisar: false });
-          d.ac_wp_registro.push({ id: 'wr1', curso_id: 'c2', nivel: 'Level 1', tipo: 'comentario', texto: 'Falta 1 pack', fecha: '2026-09-04', created_at: '2026-09-04T10:00:00Z' });
-          (await import('/js/academia/api.js')).invalidar(); }""")
-        page.evaluate("""async () => { const v = await import('/js/vista.js'); v.guardarV('biblioteca.vista', 'wp'); v.guardarV('wp.nivel', 'resumen'); }""")
+          d.ac_wp_registro.push({ id: 'wr1', curso_id: 'c2', nivel: 'Level 1', tipo: 'cambio', texto: 'Fede WP: sale (baja o cambio de nivel) · PACK 4 DISPONIBLE', fecha: '2026-12-28', created_at: '2026-12-28T10:00:00Z' });
+          (await import('/js/academia/api.js')).invalidar(); const v = await import('/js/vista.js'); v.guardarV('biblioteca.vista', 'wp'); v.guardarV('wp.nivel', 'resumen'); }""")
         ir(page, "ac_resumen"); ir(page, "ac_biblioteca"); page.wait_for_selector(".wp-niveles", timeout=8000)
-        fila = page.locator(".wp-tabla tbody tr", has_text="Level 1").inner_text()
-        check("falta 1 pack" in fila and "falta 1 libro" in fila, f"welcome packs: resumen con lo que falta en Level 1 ({fila!r})")
-        check("1 apunte de stock" in page.locator(".wp-aviso").first.inner_text(), "welcome packs: avisa de los apuntes del Excel por revisar")
+        check(any(c.get("rpc") == "ac_wp_sincronizar" for c in page.evaluate("window.__mock.calls")), "welcome packs: al abrir se sincroniza con la matrícula (en la base de datos)")
+        fila = page.locator(".wp-tabla tbody tr", has_text="Level 1").first.inner_text()
+        check("\t4\t1\t" in fila and "falta 1 WP" in fila, f"welcome packs: qué pedir = 2 días + el mayor de Día 1/Día 2 (4 WP) y el menor en L+M (1) ({fila!r})")
+        check("Level 1: pack 4" in page.locator(".wp-disp-banner").inner_text(), "welcome packs: resumen con los packs disponibles")
+        check(page.locator(".wp-tab[data-nivel='Level 1']").get_attribute("style").startswith("--cn:#2563eb"), "welcome packs: pestaña con el color del nivel")
         page.locator(".wp-niveles [data-nivel='Level 1']").click(); page.wait_for_timeout(400)
-        kp = page.locator(".wp-cards").inner_text()
-        check("1 de 2 días · 3 Día 1 · 1 Día 2" in kp and "3 / 4" in kp and "4 / 5" in kp, f"welcome packs: matrícula real (Elvira = Día 1) y packs 3/4, libros 4/5 ({kp!r})")
-        av = page.locator(".wp-aviso").inner_text()
-        check("2 matriculados sin pack" in av and "1 con pack que ya no está" in av and "1 cambio de día" in av, f"welcome packs: avisos de sin pack, bajas y cambio de día ({av!r})")
-        check(page.locator(".wp-al.fuera").count() == 1 and page.locator(".wp-al.dia").count() == 1, "welcome packs: marca al que ya no está y al que cambió de día")
-        page.get_by_role("button", name=re.compile("Proponer packs para los 2")).click(); page.wait_for_timeout(300)
-        page.locator(".dialog").get_by_role("button", name="Asignar").click(); page.wait_for_timeout(800)
-        wp = {x["alumno_id"]: x for x in db(page, "ac_wp_alumnos")}
-        check(wp.get("wd", {}).get("pack") == 3 and wp["wd"]["dia"] == "d1" and wp.get("we", {}).get("pack") == 4, f"welcome packs: propuesta usa el hueco libre del pack 3 y abre el 4 ({wp.get('wd')}, {wp.get('we')})")
-        page.wait_for_selector(".wp-cards", timeout=5000)
-        page.locator(".wp-al.dia button[title='Apuntar el día de ahora']").click(); page.wait_for_timeout(600)
-        check(next(x for x in db(page, "ac_wp_alumnos") if x["alumno_id"] == "wc")["dia"] == "d2", "welcome packs: apuntar el día de ahora")
-        page.wait_for_selector(".wp-cards", timeout=5000)
-        page.get_by_role("button", name="🧹 Quitar a los que ya no están").click(); page.wait_for_timeout(300)
-        page.locator(".dialog").get_by_role("button", name="Quitar").click(); page.wait_for_timeout(800)
-        check(not any(x["alumno_id"] == "wf" for x in db(page, "ac_wp_alumnos")), "welcome packs: quitar a los que ya no están (con confirmación)")
-        page.wait_for_selector(".wp-cards", timeout=5000)
+        check(page.locator("[data-zona=dos] tbody tr").count() == 1 and page.locator("[data-zona=uno] tbody tr").count() == 2, "welcome packs: separados los de 2 días y los de 1 día")
+        check("PACK DISPONIBLE" in page.locator(".wp-disp-banner").inner_text() and "Pack 4" in page.locator(".wp-disp-banner").inner_text(), "welcome packs: «Pack disponible» bien visible")
+        al = page.locator(".wp-alarmas").inner_text()
+        check("1 pack disponible" in al and "2 matriculados sin pack" in al and "1 que ya no está" in al and "1 cambio de día pendiente" in al, f"welcome packs: alarmas ({al!r})")
+        check(page.locator("[data-zona=uno] .wp-libre").count() == 1 and page.locator(".wp-al.fuera").count() == 1, "welcome packs: hueco libre de un día y el que ya no está marcado hasta sincronizar")
+        page.locator(".wp-al", has_text="Ana WP").locator("[data-t=entregado]").click(); page.wait_for_timeout(600)
+        check(next(x for x in db(page, "ac_wp_alumnos") if x["alumno_id"] == "wa")["entregado"] is True, "welcome packs: ✓ entregado con un clic")
+        page.wait_for_selector(".wp-zonas", timeout=5000)
+        page.locator("select[aria-label='Estado del pack 3']").select_option("recibido"); page.wait_for_timeout(600)
+        k3 = next(x for x in db(page, "ac_wp_packs") if x["numero"] == 3)
+        check(k3["recibido"] is True and k3.get("recibido_at"), "welcome packs: estado del pack (pedido / recibido) con fecha")
+        page.wait_for_selector(".wp-zonas", timeout=5000)
+        page.locator(".wp-al", has_text="Bea WP").locator(".wp-mov").click(); page.wait_for_timeout(300)
+        page.locator(".drawer select").select_option("4"); page.locator(".drawer").get_by_role("button", name="Mover").click(); page.wait_for_timeout(300)
+        page.locator(".dialog").get_by_role("button", name="Mover").click(); page.wait_for_timeout(800)
+        check(next(x for x in db(page, "ac_wp_alumnos") if x["alumno_id"] == "wb")["pack"] == 4, "welcome packs: mover a un pack disponible (con confirmación)")
+        page.wait_for_selector(".wp-zonas", timeout=5000)
+        page.get_by_role("button", name="🤝 Entregados").click(); page.wait_for_timeout(300)
+        page.locator(".dialog").get_by_role("button", name="Marcar").click(); page.wait_for_timeout(800)
+        check(all(x["entregado"] for x in db(page, "ac_wp_alumnos")), "welcome packs: marcar todos como entregados")
+        page.wait_for_selector(".wp-zonas", timeout=5000)
         page.get_by_role("button", name="＋ Apunte (pedido, stock, ajuste)").click(); page.wait_for_timeout(400)
         page.locator(".drawer input[type=number]").fill("2"); page.locator(".drawer").get_by_role("button", name="Guardar").click(); page.wait_for_timeout(800)
         mv = db(page, "ac_wp_movimientos")
         check(len(mv) == 3 and mv[-1]["cantidad"] == 2 and mv[-1]["articulo"] == "completo" and mv[-1]["nivel"] == "Level 1", "welcome packs: apunte de pedido de completos")
-        page.wait_for_selector(".wp-cards", timeout=5000)
-        check("5 / 4" in page.locator(".wp-cards").inner_text() and "sobra 1 pack" in page.locator(".wp-cards").inner_text(), "welcome packs: el stock se recalcula")
+        page.wait_for_selector(".wp-zonas", timeout=5000)
         page.locator(".card", has_text="Comentarios y cambios de Level 1").locator("input[type=text]").fill("Revisado con Paula")
         page.locator(".card", has_text="Comentarios y cambios de Level 1").get_by_role("button", name="Añadir comentario").click(); page.wait_for_timeout(600)
         check(any(r["texto"] == "Revisado con Paula" and r["nivel"] == "Level 1" for r in db(page, "ac_wp_registro")), "welcome packs: comentario por nivel")
+        check(page.locator(".wp-reg-l.disp").count() == 1, "welcome packs: en el registro se resalta cuando un pack queda disponible")
         page.evaluate("async () => { (await import('/js/vista.js')).guardarV('biblioteca.vista', 'prestamos'); }")
 
         print("12c. recogidas: importar con mapeo, hoja del día y autorizados")
