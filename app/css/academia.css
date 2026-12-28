@@ -1766,3 +1766,7 @@ li.nota-receta textarea { width: 100%; }
   body.imp-talleres-vista .ac-tall-ficha .ac-tall-sec { margin: 2px 0; }
   body.imp-talleres-vista .ac-tall-pack.sin label { font-size: 9px; }
 }
+button.wp-libre { cursor: pointer; font-family: inherit; }
+button.wp-libre:hover { background: #dcfce7; }
+.wp-libre.antes { border-style: solid; }
+.wp-antes { color: #64748b; font-weight: 400; cursor: help; }

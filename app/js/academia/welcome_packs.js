@@ -239,7 +239,38 @@ export async function renderWelcomePacks(zona, ctx) {
     const s = sel(ESTADO_PACK, v, { class: 'wp-estado ' + (v || 'nada'), disabled: !editor, 'aria-label': `Estado del pack ${p.numero}`,
       title: [p.fila?.pedido ? `Pedido${p.fila.pedido_at ? ' el ' + fmtFecha(p.fila.pedido_at) : ''}` : '', p.fila?.recibido ? `Recibido${p.fila.recibido_at ? ' el ' + fmtFecha(p.fila.recibido_at) : ''}` : ''].filter(Boolean).join(' · ') || 'Sin pedir' });
     s.addEventListener('change', () => guarda(() => guardarPack(c, p, parcheEstado(p.fila, s.value)))); return s; };
-  const libreCelda = (dia) => h('span', { class: 'wp-libre' }, `🎁 ${DIA_TXT[dia]} libre`);
+  // quién estuvo antes en un pack o hueco libre (del registro: al salir, moverse de pack o cambiar de día)
+  const motivo = (t) => { if (/: sale/.test(t)) return 'baja o cambio de nivel'; const m = /cambia de ([^·]+?) a ([^·]+?)(?: ·|$)/.exec(t); const mv = /pack \d+ → (\d+|sin pack)/.exec(t);
+    return [m ? `pasó de ${m[1].trim()} a ${m[2].trim()}` : '', mv ? `se fue al pack ${mv[1]}` : ''].filter(Boolean).join(' y ') || 'cambio'; };
+  const antes = (nivel, numero) => registro.filter((r) => r.nivel === nivel && r.pack_deja === numero).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const textoAntes = (nivel, numero) => { const l = antes(nivel, numero);
+    return l.length ? 'Antes en este pack:\n' + l.map((r) => `· ${r.texto.split(':')[0]} — ${motivo(r.texto)} (${fmtFecha(r.fecha)})`).join('\n') : 'Libre desde el principio de curso (en el listado no había nadie)'; };
+  const huboAlguien = (nivel, numero) => antes(nivel, numero).length > 0;
+  // asignar un alumno a un hueco libre o a un pack disponible: los que no tienen pack y los que están solos en otro pack (ese pack queda disponible)
+  function asignarHueco(c, p, dia) {
+    const cand = [];
+    for (const x of c.sinAsignar) if (x.cat && (!dia || x.cat === dia)) cand.push({ id: 'n:' + x.alumno.id, txt: `${nombreDe(x.alumno)} · ${DIA_TXT[x.cat]} · sin pack`, x });
+    for (const q of c.uno) { if (q.numero === p.numero || q.ws.length !== 1) continue; const w = q.ws[0]; if (dia && w.dia !== dia) continue;
+      cand.push({ id: 'w:' + w.id, txt: `${nombreDe(alu.get(w.alumno_id))} · ${DIA_TXT[w.dia]} · solo en el pack ${q.numero} (quedaría disponible)`, w }); }
+    if (!dia) for (const q of c.dos) { if (q.ws.length !== 1) continue; const w = q.ws[0]; cand.push({ id: 'w:' + w.id, txt: `${nombreDe(alu.get(w.alumno_id))} · 2 días · pack ${q.numero} (quedaría disponible)`, w }); }
+    if (!cand.length) { toast(dia ? `No hay nadie de ${DIA_TXT[dia]} sin pack o solo en otro pack.` : 'No hay nadie para este pack.', 'error'); return; }
+    const d = drawer({ titulo: `${dia ? `Hueco de ${DIA_TXT[dia]}` : 'Pack disponible'} · pack ${p.numero} · ${c.nivel}`, ancho: 520 });
+    const s2 = sel(cand.map((k) => [k.id, k.txt]), cand[0].id);
+    d.cuerpo.append(h('div', { class: 'form-section' }, campo('Quién va a este pack', s2, { full: true }),
+      h('p', { class: 'small muted full', style: 'white-space:pre-line' }, textoAntes(c.nivel, p.numero, dia))));
+    d.pie.append(guardarBoton('Asignar', async () => {
+      const k = cand.find((z) => z.id === s2.value); if (!k) return;
+      if (!(await confirmar({ titulo: 'Asignar al pack', texto: `${k.txt.split(' · ')[0]} → pack ${p.numero} de ${c.nivel}.`, ok: 'Asignar' }))) return;
+      d.cerrar();
+      await guarda(async () => {
+        if (k.w) await api.upd('ac_wp_alumnos', k.w.id, { pack: p.numero });
+        else await api.ins('ac_wp_alumnos', { curso_id: curso.id, alumno_id: k.x.alumno.id, nivel: c.nivel, pack: p.numero, dia: k.x.cat });
+        if (!p.fila) await api.ins('ac_wp_packs', { curso_id: curso.id, nivel: c.nivel, numero: p.numero });
+      }, 'Asignado');
+    }));
+  }
+  const libreCelda = (c, p, dia) => h(editor ? 'button' : 'span', { type: editor ? 'button' : undefined, class: 'wp-libre' + (huboAlguien(c.nivel, p.numero) ? ' antes' : ''), title: textoAntes(c.nivel, p.numero, dia) + (editor ? '\n\nPulsa para asignar a alguien' : ''),
+    onclick: editor ? () => asignarHueco(c, p, dia) : null }, `🎁 ${DIA_TXT[dia]} libre`, huboAlguien(c.nivel, p.numero) ? h('span', { class: 'wp-antes' }, ' ⓘ') : null);
 
   function vistaNivel(c) {
     const tarjetas = h('div', { class: 'wp-cards' },
@@ -252,7 +283,9 @@ export async function renderWelcomePacks(zona, ctx) {
     const avisos = c.avisos.length || c.conflictos.length ? h('div', { class: 'wp-alarmas' }, '🔔 ', c.avisos.map((a) => h('span', { class: `pill ${a.t}` }, a.x)),
       c.conflictos.length ? h('div', { class: 'small' }, c.conflictos.map((k) => `⚠ Pack ${k.pack}: ${k.texto}`).join(' · ')) : null) : null;
     const disponibles = c.kids && c.disponibles.length ? h('div', { class: 'wp-disp-banner' }, h('strong', {}, '🎁 PACK DISPONIBLE'),
-      c.disponibles.map((p) => h('span', { class: 'wp-disp-chip grande', style: estiloNivel(c.nivel), title: 'Se quedó libre por una baja o un cambio. Lo ocupa el próximo alumno que entre.' }, `Pack ${p.numero}`, selEstado(c, p))),
+      c.disponibles.map((p) => h('span', { class: 'wp-disp-chip grande', style: estiloNivel(c.nivel), title: textoAntes(c.nivel, p.numero, null) + '\n\nLo ocupa solo el próximo alumno que entre' + (editor ? ', o pulsa «Asignar».' : '.') },
+        `Pack ${p.numero}`, huboAlguien(c.nivel, p.numero) ? h('span', { class: 'wp-antes' }, 'ⓘ') : null, selEstado(c, p),
+        editor ? h('button', { type: 'button', class: 'btn tiny', onclick: () => asignarHueco(c, p, null) }, 'Asignar') : null)),
       h('div', { class: 'small' }, 'Se quedaron libres por bajas o cambios. El próximo alumno nuevo de este nivel lo ocupa solo.')) : null;
     const masivo = editor ? h('div', { class: 'ac-fila wp-masivo' }, h('span', { class: 'small muted' }, 'Marcar todos los que falten como:'),
       c.kids ? h('button', { class: 'btn small', type: 'button', onclick: () => marcarTodos(c, 'pedido') }, '📦 Pedidos') : null,
@@ -264,7 +297,7 @@ export async function renderWelcomePacks(zona, ctx) {
       const fila2 = (p) => h('tr', { class: c.conflictos.some((k) => k.pack === p.numero) ? 'choque' : '' }, h('td', { class: 'num' }, h('strong', {}, p.numero)), h('td', {}, p.ws.map((w) => chipAlumno(c, w))), h('td', {}, selEstado(c, p)));
       const fila1 = (p) => { const d1 = p.ws.filter((w) => w.dia === 'd1'); const d2 = p.ws.filter((w) => w.dia !== 'd1');
         return h('tr', { class: c.conflictos.some((k) => k.pack === p.numero) ? 'choque' : (!d1.length || !d2.length ? 'hueco' : '') },
-          h('td', { class: 'num' }, h('strong', {}, p.numero)), h('td', {}, d1.length ? d1.map((w) => chipAlumno(c, w)) : libreCelda('d1')), h('td', {}, d2.length ? d2.map((w) => chipAlumno(c, w)) : libreCelda('d2')), h('td', {}, selEstado(c, p))); };
+          h('td', { class: 'num' }, h('strong', {}, p.numero)), h('td', {}, d1.length ? d1.map((w) => chipAlumno(c, w)) : libreCelda(c, p, 'd1')), h('td', {}, d2.length ? d2.map((w) => chipAlumno(c, w)) : libreCelda(c, p, 'd2')), h('td', {}, selEstado(c, p))); };
       zonas = h('div', { class: 'wp-zonas' },
         h('div', { class: 'card wp-zona dos', 'data-zona': 'dos' }, h('h3', { class: 'sub-titulo' }, `🟢 Vienen 2 días · pack propio (${c.dos.length})`),
           h('table', { class: 'wp-tabla wp-packs' }, h('thead', {}, h('tr', {}, h('th', {}, 'Pack'), h('th', {}, 'Alumno'), h('th', {}, 'Estado del pack'))), h('tbody', {}, c.dos.map(fila2)))),
