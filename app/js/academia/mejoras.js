@@ -9,7 +9,7 @@ const OTRA = 'General / otra';
 const PESTANAS = {
   facturacion: ['Panel', 'Gastos', 'Escáner', 'Ingresos', 'Pagos', 'Remesas', 'Balance', 'Control', 'Listados y datos', 'Configuración', 'Usuarios', OTRA],
   academia: ['Alumnos', 'Seguimiento', 'Tutorías', 'Bajas', 'Grupos', 'Horarios', 'Calendario', 'Recogidas', 'Tareas', 'Stocks', 'Protocolos', 'Programaciones', OTRA],
-  trabajadores: ['Mi portal', 'Fichar', 'Contrato y horario', 'Bolsa de horas', 'Documentos', 'Equipo', OTRA],
+  trabajadores: ['Mi portal', 'Fichar', 'Contrato y horario', 'Documentos', OTRA],
 };
 const F = vista('mejoras.f', { modulo: 'all', estado: 'pend', q: '', ver: 'mejoras' });
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
